@@ -6,6 +6,8 @@
 prometheusOperator:
   admissionWebhooks:
     enabled: false
+  tls:
+    enabled: false              # sans webhook, pas de certificat à générer (sinon le chart refuse)
 
 grafana:
   adminPassword: admin-tp           # à changer
