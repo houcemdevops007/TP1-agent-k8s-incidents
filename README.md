@@ -66,6 +66,6 @@ mot de passe formateur). Mode projecteur et affichage adapté au téléphone.
 
 ### Partie 8 — Pour aller plus loin
 
-Six exercices guidés dans l'énoncé (alerte au niveau du Deployment, action `augmenter_cpu`, un email par panne, Gmail, métriques et tableau Grafana, changer de moteur LLM). Corrections dans `corrections/` : `git apply corrections/08-agent.patch` applique le code des exercices 8.1, 8.2, 8.3 et 8.5 et leurs tests (8.4 et 8.6 se font par configuration).
+Sept exercices guidés dans l'énoncé (alerte au niveau du Deployment, action `augmenter_cpu`, un email par panne, Gmail, métriques et tableau Grafana, changer de moteur LLM, sécurité : injection de prompt et secrets dans les logs). Corrections dans `corrections/` : `git apply corrections/08-agent.patch` applique le code des exercices 8.1, 8.2, 8.3 et 8.5 et leurs tests (8.4 et 8.6 se font par configuration) ; `git apply corrections/08-7-securite.patch` celui de l'exercice 8.7 (scénario : `manifests/scenarios/04-rapport-piege.yaml`).
 
 Khlifi Houcem — Lead DevSecOps & Cloud

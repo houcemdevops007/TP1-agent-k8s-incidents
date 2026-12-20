@@ -592,7 +592,7 @@ const ETAPES = {alerte_recue:["Alerte reçue","var(--bleu)"], faits_collectes:["
   diagnostic:["Diagnostic du modèle","var(--violet)"], diagnostic_impossible:["Diagnostic impossible","var(--rouge)"], garde_fous:["Garde-fous","var(--ambre)"],
   email_envoye:["Email envoyé","var(--doux)"], email_echec:["Email non envoyé","var(--rouge)"], approuvee:["Approuvée","var(--vert)"],
   refusee:["Refusée par un humain","#7a8791"], action_appliquee:["Action appliquée","var(--violet)"], action_echec:["Échec de l'action","var(--rouge)"],
-  avis:["Avis sur le diagnostic","var(--bleu)"], resolue:["Résolue","var(--vert)"]};
+  avis:["Avis sur le diagnostic","var(--bleu)"], resolue:["Résolue","var(--vert)"], injection_suspectee:["Injection de prompt suspectée","var(--rouge)"]};
 let incidentsCache = [], filtre = "tous", configEnregistree = null, scenarios = {}, scenarioChoisi = "oom", promptBase = "";
 let ROLE = "formateur", PROTEGE = false, periode = 6, ficheOuverte = null, dernierResume = null;
 
@@ -814,6 +814,7 @@ async function ouvrirIncident(id, silencieux) {
       <div class="boutons"><button class="bouton vert" type="button" id="f-approuver">Approuver et appliquer</button><button class="bouton rouge" type="button" id="f-refuser">Refuser</button></div>
       <div class="message" id="f-message" role="status"></div></div>` : ""}
     ${(i.decision || {}).decision ? `<div class="verdict ${i.decision.decision === "approuvee" ? "oui" : "peut"}">${i.decision.decision === "approuvee" ? "Approuvée" : "Refusée"} par ${esc(i.decision.par)}${i.decision.raison ? ` : ${esc(i.decision.raison)}` : ""}</div>` : ""}
+    ${d.avertissement ? `<div class="verdict non"><b>Attention :</b> ${esc(d.avertissement)}</div>` : ""}
     <h3>Chronologie</h3>${chronologie(i)}
     <h3>Diagnostic du modèle</h3>
     <p><b>${esc(d.cause || "–")}</b></p><p>${esc(d.explication || "")}</p>
@@ -877,6 +878,7 @@ async function chargerPannes() {
   $("#p-ns").textContent = r.namespace;
   const couleur = {saine: "var(--vert)", en_panne: "var(--rouge)", absente: "var(--trait-fort)", inconnu: "var(--ambre)"};
   const texte = {saine: "saine", en_panne: "en panne", absente: "absente", inconnu: "inconnu"};
+  $("#cartes-pannes").style.gridTemplateColumns = r.pannes.length > 3 ? "repeat(auto-fill,minmax(280px,1fr))" : "";
   $("#cartes-pannes").innerHTML = r.pannes.map((p) => `<div class="carte" style="--c:${couleur[p.etat]}">
     <div class="boutons"><h3>${esc(p.titre)}</h3>${etiquette(p.etat === "en_panne" ? "critical" : p.etat === "saine" ? "Appliquee" : "absente", texte[p.etat])}</div>
     <p>${esc(p.explication || "")}</p>
