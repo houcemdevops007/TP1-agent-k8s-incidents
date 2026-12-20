@@ -381,13 +381,336 @@ kubectl -n demo logs deploy/api-commandes      # « Connecté à postgres.demo.s
 </table>
 
 <h2 id="s8"><span class="n">8</span>Pour aller plus loin</h2>
-<ol>
-<li><b>Une nouvelle alerte.</b> Ajoutez <code>DeploymentIndisponible</code> : <code>kube_deployment_status_replicas_available == 0</code> alors que <code>kube_deployment_spec_replicas &gt; 0</code>. Que doit faire l'agent quand le label <code>pod</code> est absent ?</li>
-<li><b>Une nouvelle action.</b> Ajoutez <code>augmenter_cpu</code> à la liste blanche, avec sa borne dans <code>valider</code>, son code dans <code>appliquer</code>, une ligne dans le prompt, et un test.</li>
-<li><b>Moins de bruit.</b> Regroupez les alertes par Deployment au lieu de par pod (<code>group_by</code> et une étiquette calculée dans la règle) pour n'avoir qu'un email par panne.</li>
-<li><b>Une vraie messagerie.</b> Remplacez Mailpit par un SMTP réel (Gmail avec mot de passe d'application) en ne changeant que la ConfigMap et les valeurs Helm.</li>
-<li><b>Mesurer.</b> Exposez sur <code>/metrics</code> le nombre d'incidents, d'actions approuvées et le temps de résolution, puis faites-en un tableau Grafana.</li>
-</ol>
+<p>Six exercices indépendants, à faire dans l'ordre de votre choix (le 8.3 s'appuie sur le 8.1). Chacun suit le même schéma : on observe la limite actuelle, on modifie, on vérifie. Les corrections sont dans le dossier <code>corrections/</code> du dépôt :</p>
+<table>
+<tr><th>Fichier</th><th>Contenu</th></tr>
+<tr><td><code>corrections/08-agent.patch</code></td><td>Tout le code Python des exercices (8.1, 8.2, 8.3, 8.4, 8.5, 8.6) et leurs tests</td></tr>
+<tr><td><code>corrections/08-1-*.yaml</code></td><td>Règle <code>DeploymentIndisponible</code> et Deployment de test</td></tr>
+<tr><td><code>corrections/08-3-*.yaml</code></td><td>Règles avec l'étiquette <code>deployment</code> et regroupement Alertmanager</td></tr>
+<tr><td><code>corrections/08-4-values-gmail.yaml</code></td><td>Alertmanager vers Gmail</td></tr>
+<tr><td><code>corrections/08-5-supervision-agent.yaml</code></td><td>ServiceMonitor et tableau Grafana</td></tr>
+</table>
+<div class="attention">Essayez d'abord sans regarder. Si vous êtes bloqué, <code>git apply corrections/08-agent.patch</code> applique toute la correction du code d'un coup ; <code>git checkout agent/</code> revient au code d'origine.</div>
+
+<h3>Avant chaque exercice qui touche au code : reconstruire et redéployer</h3>
+<p>Chaque modification de <code>agent/</code> se termine par les mêmes commandes. Changez le numéro de version à chaque fois (1.1, 1.2…) : avec le même tag, on ne sait plus quelle version tourne.</p>
+<div class="bloc"><pre><code>cd agent &amp;&amp; python -m pytest -q &amp;&amp; cd ..        # les tests passent avant de construire
+export IMAGE=registry.efi-academy.com/$CANDIDAT/agent-ia:1.1
+docker build --platform linux/amd64 -t $IMAGE agent/ &amp;&amp; docker push $IMAGE
+kubectl -n agent-ia set image deploy/agent-ia agent=$IMAGE
+kubectl -n agent-ia rollout status deploy/agent-ia</code></pre></div>
+
+<!-- ============================================================ 8.1 -->
+<h3 id="s8-1">8.1 Une alerte au niveau du Deployment</h3>
+<p>Toutes nos règles parlent d'un <b>pod</b>. Mais certaines pannes ne concernent aucun pod en erreur : un Deployment dont le pod ne trouve pas de nœud reste <code>Pending</code>, sans crash ni erreur d'image. Aucune de nos alertes ne le voit.</p>
+
+<label class="etape"><input type="checkbox"><span>Ajouter la règle DeploymentIndisponible</span></label>
+<p>Elle se déclenche quand un Deployment demande au moins un réplica (<code>kube_deployment_spec_replicas &gt; 0</code>) mais n'en a aucun de disponible (<code>kube_deployment_status_replicas_available == 0</code>). Écrivez-la dans une nouvelle PrometheusRule, avec les labels <code>severity: critical</code> et <code>source: tp-agent</code> pour qu'elle parte vers l'agent.</p>
+<details class="reponse"><summary>Correction</summary><pre><code>- alert: DeploymentIndisponible
+  expr: |
+    max by (namespace, deployment) (kube_deployment_spec_replicas{namespace!~"kube-system|monitoring"}) &gt; 0
+    and on (namespace, deployment)
+    max by (namespace, deployment) (kube_deployment_status_replicas_available) == 0
+  for: 2m
+  labels:
+    severity: critical
+    source: tp-agent</code></pre><p>Fichier complet : <code>kubectl apply -f corrections/08-1-regle-deployment-indisponible.yaml</code>. Dans Prometheus → Status → Rules, le groupe <code>tp-agent-ia.deployments</code> apparaît.</p></details>
+
+<label class="etape"><input type="checkbox"><span>Provoquer la panne</span></label>
+<div class="bloc"><pre><code>kubectl apply -f corrections/08-1-deployment-introuvable.yaml   # nodeSelector impossible
+kubectl -n demo get pods -l app=introuvable                     # Pending
+kubectl -n demo describe pod -l app=introuvable | tail -3      # FailedScheduling</code></pre></div>
+<p>Après 2 minutes, l'alerte est <b>firing</b> dans Prometheus et l'email brut arrive dans Mailpit. Regardez maintenant l'agent :</p>
+<div class="bloc"><pre><code>kubectl -n agent-ia logs deploy/agent-ia | grep DeploymentIndisponible
+# alerte DeploymentIndisponible ignorée : pas de pod</code></pre></div>
+<div class="question"><b>Question.</b> L'agent ignore l'alerte. Que devrait-il faire quand le label <code>pod</code> est absent ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Tout l'agent est construit autour des faits d'un pod (statut, événements, logs). Le plus simple est de <b>choisir un pod du Deployment</b>, de préférence un pod qui n'est pas prêt, et de garder le reste du traitement inchangé. Ici, les événements du pod <code>Pending</code> (<code>FailedScheduling</code> : aucun nœud ne correspond au nodeSelector) suffisent au modèle pour trouver la cause. Il doit répondre <code>aucune</code> : aucune action de la liste blanche ne corrige un nodeSelector.</p></details>
+
+<label class="etape"><input type="checkbox"><span>Coder : trouver un pod du Deployment</span></label>
+<p>Dans <code>agent/app/k8s.py</code>, ajoutez <code>pod_du_deployment(namespace, deployment)</code> : lire le Deployment, lister ses pods avec son sélecteur, renvoyer le nom d'un pod pas prêt (ou à défaut le premier). Puis dans <code>main.py</code>, fonction <code>recevoir</code>, utilisez-la quand l'alerte a un label <code>deployment</code> mais pas de label <code>pod</code>. Le ClusterRole de l'agent autorise déjà <code>get</code> sur les Deployments et <code>list</code> sur les pods.</p>
+<details class="reponse"><summary>Correction</summary><pre><code># k8s.py
+def pod_du_deployment(namespace: str, deployment: str) -&gt; str | None:
+    dep = _apps().read_namespaced_deployment(deployment, namespace)
+    selecteur = ",".join(f"{k}={v}" for k, v in (dep.spec.selector.match_labels or {}).items())
+    pods = _core().list_namespaced_pod(namespace, label_selector=selecteur).items
+    if not pods:
+        return None
+    def pret(p) -&gt; bool:
+        statuts = p.status.container_statuses or []
+        return bool(statuts) and all(s.ready for s in statuts)   # Pending : aucun statut, donc pas prêt
+    pods.sort(key=pret)            # False (pas prêt) passe en premier
+    return pods[0].metadata.name
+
+# main.py, dans recevoir(), juste avant « if not etiquettes.get("pod") … »
+etiquettes = dict(alerte.get("labels", {}))
+if not etiquettes.get("pod") and etiquettes.get("deployment") and etiquettes.get("namespace"):
+    try:
+        pod = k8s.pod_du_deployment(etiquettes["namespace"], etiquettes["deployment"])
+    except Exception as e:
+        log.warning("pods de %s illisibles : %s", etiquettes["deployment"], e)
+        pod = None
+    if pod:
+        etiquettes["pod"] = pod</code></pre><p>Piège : <code>all([])</code> vaut <code>True</code> en Python. Sans le <code>bool(statuts)</code>, un pod Pending serait considéré comme prêt.</p></details>
+
+<label class="etape"><input type="checkbox"><span>Vérifier, puis nettoyer</span></label>
+<p>Reconstruisez l'agent (version 1.1). Un email <code>[INCIDENT] DeploymentIndisponible — demo/introuvable-…</code> arrive, avec la cause « aucun nœud ne correspond » et aucune action proposée.</p>
+<div class="bloc"><pre><code>kubectl -n demo delete deploy introuvable      # l'alerte se résout, email [RÉSOLU]</code></pre></div>
+<div class="question"><b>Question.</b> Cassez <code>web</code> avec une image inexistante (<code>set image</code>, comme à l'étape 3) : <code>DeploymentIndisponible</code> ne se déclenche pas. Pourquoi ? Créez ensuite un Deployment cassé dès le départ : <code>kubectl -n demo create deployment vide --image=nginx:9.99-nexiste-pas</code>. Combien d'alertes cette fois ? Est-ce un problème ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Pour <code>web</code>, la mise à jour progressive (rolling update) garde les anciens pods tant que les nouveaux ne sont pas prêts : le service reste disponible, il n'y a donc pas lieu d'alerter au niveau du Deployment. Pour <code>vide</code>, deux alertes : <code>PodImageIntrouvable</code> (le pod) et <code>DeploymentIndisponible</code> (le Deployment n'a plus aucun réplica disponible), donc deux incidents pour une seule panne. C'est le compromis habituel : une alerte « symptôme » (le service est indisponible) attrape les pannes qu'on n'a pas prévues ; des alertes « cause » donnent un meilleur diagnostic. En production, on les relie avec une règle d'inhibition d'Alertmanager (<code>inhibit_rules</code>) : si une alerte « cause » est active sur le même Deployment, l'alerte « symptôme » est mise en sourdine. Nettoyage : <code>kubectl -n demo delete deploy vide</code>.</p></details>
+
+<!-- ============================================================ 8.2 -->
+<h3 id="s8-2">8.2 Une nouvelle action : augmenter_cpu</h3>
+<p>Ajouter une action, c'est toucher les quatre endroits où une action existe. C'est volontaire : chaque endroit a un rôle de sécurité différent.</p>
+<table>
+<tr><th>Fichier</th><th>Rôle</th><th>À ajouter</th></tr>
+<tr><td><code>k8s.py</code> — <code>ACTIONS</code></td><td>Liste blanche : ce qui n'y est pas est refusé</td><td><code>"augmenter_cpu"</code></td></tr>
+<tr><td><code>k8s.py</code> — <code>valider</code></td><td>Garde-fou : borne les paramètres proposés par le modèle</td><td>Valeur lisible (<code>500m</code>, <code>1</code>, <code>1.5</code>), au plus <code>CPU_MAX_M</code>, au plus le double de la limite actuelle</td></tr>
+<tr><td><code>k8s.py</code> — <code>appliquer</code></td><td>L'action elle-même</td><td>Patch de <code>resources.limits.cpu</code> du conteneur</td></tr>
+<tr><td><code>llm.py</code> — prompt</td><td>Quand le modèle doit la proposer</td><td>Une règle, avec le format des paramètres</td></tr>
+</table>
+
+<label class="etape"><input type="checkbox"><span>Écrire le test d'abord</span></label>
+<p>Dans <code>agent/tests/</code>, écrivez un test qui accepte <code>400m</code> pour une limite actuelle de <code>200m</code>, et qui refuse <code>1</code> (plus du double), <code>abc</code> (illisible) et un conteneur inconnu. Il échoue tant que l'action n'existe pas.</p>
+<details class="reponse"><summary>Correction</summary><pre><code>def test_augmenter_cpu():
+    faits = dict(FAITS_OOM, limites={"stress": {"cpu": "200m", "memory": "32Mi"}})
+    assert k8s.valider("augmenter_cpu", {"conteneur": "stress", "cpu": "400m"}, faits) == \
+        {"cpu": "400m", "conteneur": "stress"}
+    for mauvais in ({"cpu": "1"}, {"cpu": "abc"}, {"cpu": "300m", "conteneur": "inconnu"}):
+        with pytest.raises(k8s.ActionRefusee):
+            k8s.valider("augmenter_cpu", mauvais, faits)</code></pre></details>
+
+<label class="etape"><input type="checkbox"><span>Coder l'action</span></label>
+<details class="reponse"><summary>Correction</summary><pre><code># config.py : nouvelle borne (et "cpu_max_m": CPU_MAX_M dans reglages())
+CPU_MAX_M = _int("CPU_MAX_M", 2000)
+
+# k8s.py
+ACTIONS = ("redemarrer", "revenir_version_precedente", "augmenter_memoire", "augmenter_cpu",
+           "ajuster_replicas", "aucune")
+
+def _cpu_m(valeur: str) -&gt; int:
+    """« 500m » → 500 ; « 1 » ou « 1.5 » (cœurs) → 1000 ou 1500."""
+    v = str(valeur).strip()
+    m = re.fullmatch(r"(\d+)m", v) or re.fullmatch(r"(\d+(?:\.\d+)?)", v)
+    if not m:
+        raise ActionRefusee(f"CPU invalide : {valeur!r}")
+    return int(m.group(1)) if v.endswith("m") else int(float(m.group(1)) * 1000)
+
+# dans valider()
+if action == "augmenter_cpu":
+    cpu = _cpu_m(parametres.get("cpu", ""))
+    if cpu &gt; r["cpu_max_m"]:
+        raise ActionRefusee(f"{cpu}m dépasse le maximum autorisé ({r['cpu_max_m']}m)")
+    conteneur = parametres.get("conteneur") or (faits["conteneurs"] or [{}])[0].get("nom")
+    if conteneur not in faits["limites"]:
+        raise ActionRefusee(f"conteneur inconnu : {conteneur}")
+    actuelle = faits["limites"][conteneur].get("cpu")
+    if actuelle and cpu &gt; 2 * _cpu_m(actuelle):
+        raise ActionRefusee(f"{cpu}m : plus du double de la limite actuelle ({actuelle})")
+    return {"cpu": f"{cpu}m", "conteneur": conteneur}
+
+# dans appliquer()
+if action == "augmenter_cpu":
+    conteneurs = [{"name": parametres["conteneur"], "resources": {"limits": {"cpu": parametres["cpu"]}}}]
+    apps.patch_namespaced_deployment(deployment, namespace, {"spec": {"template": {"spec": {"containers": conteneurs}}}})
+    return f"Limite CPU de {parametres['conteneur']} portée à {parametres['cpu']}"</code></pre></details>
+
+<label class="etape"><input type="checkbox"><span>Expliquer l'action au modèle</span></label>
+<p>Ajoutez une règle au prompt système de <code>llm.py</code>, sur le modèle de <code>augmenter_memoire</code>. Les accolades sont doublées : le prompt est une f-string.</p>
+<details class="reponse"><summary>Correction</summary><pre><code>- augmenter_cpu : seulement si les faits montrent un conteneur trop lent à cause d'une limite CPU basse
+  (sonde de santé en échec, « throttling ») ; parametres = {{"conteneur": "...", "cpu": "500m"}}
+  (au plus le double de la limite actuelle).</code></pre></details>
+<div class="question"><b>Question.</b> Le modèle peut-il savoir qu'un conteneur est « throttlé » avec les faits que l'agent lui envoie aujourd'hui ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Non. <code>faits_du_pod</code> donne les statuts, événements, logs et limites, mais pas la consommation CPU. Le modèle ne peut que deviner (une sonde en échec avec une limite très basse). Pour bien faire, l'agent devrait ajouter aux faits la métrique <code>container_cpu_cfs_throttled_periods_total</code> lue dans Prometheus. C'est exactement ce que fait l'outil <code>top_pods</code> du TP2 avec MCP. Retenez la règle : <b>une action n'est fiable que si les faits qui la justifient sont fournis au modèle</b>.</p></details>
+<p>Lancez <code>python -m pytest -q</code> : tous les tests passent, y compris l'ancien <code>test_valider</code>.</p>
+
+<!-- ============================================================ 8.3 -->
+<h3 id="s8-3">8.3 Moins de bruit : un email par panne</h3>
+<label class="etape"><input type="checkbox"><span>Constater le bruit</span></label>
+<div class="bloc"><pre><code>kubectl -n demo create deployment casse --image=nginx:9.99-nexiste-pas --replicas=3</code></pre></div>
+<p>Après 1 min 30 : trois emails bruts dans Mailpit et trois emails <code>[INCIDENT]</code> de l'agent, un par pod. C'est pourtant une seule panne. Alertmanager regroupe par <code>[alertname, namespace, pod]</code> (voir <code>01-prometheus-values.yaml</code>) : trois pods, trois groupes.</p>
+
+<label class="etape"><input type="checkbox"><span>Ajouter l'étiquette deployment aux alertes</span></label>
+<p>Les métriques <code>kube_pod_container_status_*</code> connaissent le pod, pas le Deployment. Mais <code>kube_pod_owner</code> donne le ReplicaSet propriétaire du pod, par exemple <code>casse-7d4b9c8f6</code>. Il suffit de retirer le suffixe avec <code>label_replace</code>, puis de recopier l'étiquette sur l'alerte avec une jointure.</p>
+<div class="bloc"><pre><code># à tester d'abord dans Prometheus → Query
+label_replace(kube_pod_owner{owner_kind="ReplicaSet", namespace="demo"},
+              "deployment", "$1", "owner_name", "(.+)-[a-z0-9]+")</code></pre></div>
+<p>Ajoutez-la ensuite à chacune des trois règles. Attention aux priorités : <code>*</code> passe avant <code>==</code> et <code>and</code>, d'où les parenthèses autour de l'expression d'origine.</p>
+<details class="reponse"><summary>Correction</summary><pre><code>(
+  max by (namespace, pod, container) (
+    kube_pod_container_status_waiting_reason{reason=~"ImagePullBackOff|ErrImagePull", namespace!~"kube-system|monitoring"}
+  ) == 1
+)
+* on (namespace, pod) group_left (deployment)
+max by (namespace, pod, deployment) (
+  label_replace(kube_pod_owner{owner_kind="ReplicaSet"}, "deployment", "$1", "owner_name", "(.+)-[a-z0-9]+")
+)</code></pre><p>Le côté droit vaut 1, donc l'alerte garde la valeur 1. <code>group_left (deployment)</code> recopie l'étiquette. Les trois règles complètes : <code>kubectl apply -f corrections/08-3-regles-par-deployment.yaml</code> (elle remplace la PrometheusRule <code>tp-agent-ia</code>).</p></details>
+
+<label class="etape"><input type="checkbox"><span>Regrouper dans Alertmanager</span></label>
+<div class="bloc"><pre><code>helm upgrade monitoring prometheus-community/kube-prometheus-stack -n monitoring \
+  -f manifests/01-prometheus-values.yaml -f corrections/08-3-values-regroupement.yaml
+# ce second fichier ne contient que : route.group_by: [alertname, namespace, deployment]</code></pre></div>
+<p>Helm fusionne les deux fichiers : seul <code>group_by</code> change. L'email brut devient <code>[FIRING:3] PodImageIntrouvable</code> avec trois pods dans le même message.</p>
+
+<label class="etape"><input type="checkbox"><span>Faire de même dans l'agent</span></label>
+<p>Alertmanager envoie maintenant un seul webhook, mais il contient trois alertes, chacune avec sa propre empreinte : l'agent ouvre encore trois incidents. Changez la clé d'un incident : <code>alertname:namespace:deployment</code> quand l'étiquette <code>deployment</code> existe, l'empreinte sinon.</p>
+<div class="question"><b>Question.</b> Un des trois pods est supprimé : Alertmanager envoie un paquet où son alerte est <code>resolved</code> et les deux autres <code>firing</code>. Que se passe-t-il si l'agent résout l'incident dès qu'il voit une alerte <code>resolved</code> ?</div>
+<details class="reponse"><summary>Réponse</summary><p>L'agent enverrait un email <code>[RÉSOLU]</code> alors que la panne continue, puis ouvrirait aussitôt un nouvel incident pour les alertes encore actives. Il ne faut résoudre une clé que si <b>aucune</b> alerte du paquet n'est encore active pour elle. Alertmanager joint toujours au paquet toutes les alertes du groupe, actives comprises : c'est ce qui rend ce test possible.</p></details>
+<details class="reponse"><summary>Correction</summary><pre><code>def cle(alerte: dict) -&gt; str:
+    e = alerte.get("labels", {})
+    if e.get("deployment"):
+        return f"{e.get('alertname', '?')}:{e.get('namespace', '?')}:{e['deployment']}"
+    return alerte.get("fingerprint") or str(hash(frozenset(e.items())))
+
+# dans recevoir()
+alertes = paquet.get("alerts", [])
+actives = {cle(a) for a in alertes if a.get("status") != "resolved"}
+for alerte in alertes:
+    empreinte = cle(alerte)
+    if alerte.get("status") == "resolved":
+        if empreinte not in actives:
+            taches.add_task(resoudre, empreinte)
+        continue
+    ...</code></pre><p>La clé ne contient pas de <code>/</code> : elle sert aussi dans l'URL <code>/approuver/{empreinte}</code>.</p></details>
+<p>Après reconstruction : un seul email <code>[INCIDENT]</code> pour les trois pods. Nettoyage : <code>kubectl -n demo delete deploy casse</code>, puis un seul <code>[RÉSOLU]</code>.</p>
+
+<!-- ============================================================ 8.4 -->
+<h3 id="s8-4">8.4 Une vraie messagerie : Gmail</h3>
+<p>Pour Gmail, il faut un <b>mot de passe d'application</b> : compte Google → Sécurité → validation en deux étapes activée → Mots de passe des applications. C'est un code de 16 lettres, propre à cette utilisation et révocable à tout moment, jamais le mot de passe du compte.</p>
+<div class="attention">Le cluster doit pouvoir joindre <code>smtp.gmail.com</code> sur le port 587. Testez d'abord : <code>kubectl run t --rm -it --image=busybox --restart=Never -- nc -zv -w 5 smtp.gmail.com 587</code>. Si le réseau du lab bloque la sortie, faites l'exercice sur papier.</div>
+
+<label class="etape"><input type="checkbox"><span>Alertmanager : valeurs Helm et secret</span></label>
+<div class="bloc"><pre><code>kubectl -n monitoring create secret generic smtp-gmail \
+  --from-literal=mot-de-passe='abcd efgh ijkl mnop'          # votre mot de passe d'application
+# éditez les 3 adresses dans corrections/08-4-values-gmail.yaml, puis :
+helm upgrade monitoring prometheus-community/kube-prometheus-stack -n monitoring \
+  -f manifests/01-prometheus-values.yaml -f corrections/08-4-values-gmail.yaml</code></pre></div>
+<p>Le mot de passe n'apparaît pas dans les valeurs Helm : <code>alertmanagerSpec.secrets</code> monte le secret dans le pod, et <code>smtp_auth_password_file</code> le lit. Les valeurs Helm finissent souvent dans Git : un mot de passe n'y a pas sa place.</p>
+
+<label class="etape"><input type="checkbox"><span>L'agent : ConfigMap, secret… et un peu de code</span></label>
+<div class="question"><b>Question.</b> Peut-on brancher l'agent sur Gmail en ne changeant que sa ConfigMap ? Lisez <code>_envoyer</code> dans <code>mail.py</code>.</div>
+<details class="reponse"><summary>Réponse</summary><p>Non. Le code ouvre une connexion SMTP en clair, sans authentification : c'est suffisant pour Mailpit, mais Gmail exige le chiffrement (STARTTLS) et un identifiant. Il faut trois nouvelles options (<code>SMTP_TLS</code>, <code>SMTP_UTILISATEUR</code>, <code>SMTP_MOT_DE_PASSE</code>) et quatre lignes de code. Ensuite, passer de Mailpit à Gmail (ou à Office 365, ou au relais SMTP de l'entreprise) ne demande plus que de la configuration.</p></details>
+<details class="reponse"><summary>Correction</summary><pre><code># config.py
+SMTP_TLS = os.environ.get("SMTP_TLS", "false").lower() in ("1", "true", "oui")
+SMTP_UTILISATEUR = os.environ.get("SMTP_UTILISATEUR", "")
+SMTP_MOT_DE_PASSE = os.environ.get("SMTP_MOT_DE_PASSE", "")
+
+# mail.py, dans _envoyer()
+with smtplib.SMTP(config.SMTP_HOTE, config.SMTP_PORT, timeout=15) as s:
+    if config.SMTP_TLS:
+        s.starttls()
+    if config.SMTP_UTILISATEUR:
+        s.login(config.SMTP_UTILISATEUR, config.SMTP_MOT_DE_PASSE)
+    s.send_message(msg)</code></pre></details>
+<p>Reconstruisez l'agent, puis branchez-le sur Gmail sans toucher au manifeste d'origine :</p>
+<div class="bloc"><pre><code>kubectl -n agent-ia create secret generic agent-ia-smtp \
+  --from-literal=SMTP_UTILISATEUR='vous@gmail.com' --from-literal=SMTP_MOT_DE_PASSE='abcd efgh ijkl mnop'
+kubectl -n agent-ia patch configmap agent-ia --type merge -p '{"data":{
+  "SMTP_HOTE":"smtp.gmail.com","SMTP_PORT":"587","SMTP_TLS":"true",
+  "MAIL_EXPEDITEUR":"vous@gmail.com","MAIL_DESTINATAIRE":"destinataire@exemple.com"}}'
+kubectl -n agent-ia set env deploy/agent-ia --from=secret/agent-ia-smtp   # redémarre le pod</code></pre></div>
+<p>Cassez <code>web</code> : les emails brut et <code>[INCIDENT]</code> arrivent dans votre vraie boîte. Gmail impose l'expéditeur : <code>MAIL_EXPEDITEUR</code> doit être l'adresse du compte. Pour revenir à Mailpit, remettez les valeurs d'origine et <code>SMTP_TLS</code> à <code>false</code>.</p>
+
+<!-- ============================================================ 8.5 -->
+<h3 id="s8-5">8.5 Mesurer l'agent</h3>
+<p>Un agent en production se supervise comme n'importe quel service : combien d'incidents, combien d'actions approuvées (si on n'en approuve aucune, l'agent ne sert à rien), en combien de temps les pannes se résolvent.</p>
+
+<label class="etape"><input type="checkbox"><span>Exposer /metrics</span></label>
+<p>Ajoutez <code>prometheus-client</code> à <code>requirements.txt</code>, puis dans <code>main.py</code> trois métriques et une route :</p>
+<table>
+<tr><th>Métrique</th><th>Type</th><th>Où l'incrémenter</th></tr>
+<tr><td><code>agent_ia_incidents_total{alerte}</code></td><td>Counter</td><td><code>recevoir</code>, à la création d'un incident</td></tr>
+<tr><td><code>agent_ia_actions_approuvees_total{action}</code></td><td>Counter</td><td><code>approuver</code>, après l'action</td></tr>
+<tr><td><code>agent_ia_resolution_secondes</code></td><td>Histogram</td><td><code>resoudre</code>, avec <code>fin - debut</code></td></tr>
+</table>
+<details class="reponse"><summary>Correction</summary><pre><code>from fastapi.responses import HTMLResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+
+INCIDENTS = Counter("agent_ia_incidents", "Incidents ouverts par l'agent", ["alerte"])
+ACTIONS_APPROUVEES = Counter("agent_ia_actions_approuvees", "Actions approuvées puis appliquées", ["action"])
+RESOLUTION = Histogram("agent_ia_resolution_secondes", "Durée entre ouverture et résolution",
+                       buckets=(60, 120, 300, 600, 1200, 1800, 3600, 7200))
+
+@app.get("/metrics")
+def metriques() -&gt; Response:
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+# recevoir()  : INCIDENTS.labels(alerte=inc.alerte).inc()
+# approuver() : ACTIONS_APPROUVEES.labels(action=d["action"]).inc()
+# resoudre()  : RESOLUTION.observe(inc.fin - inc.debut)</code></pre><p>La bibliothèque ajoute elle-même le suffixe <code>_total</code> aux Counters.</p></details>
+<div class="bloc"><pre><code>curl -s http://$IP_NOEUD:30880/metrics | grep agent_ia     # après reconstruction</code></pre></div>
+
+<label class="etape"><input type="checkbox"><span>Faire lire ces métriques par Prometheus</span></label>
+<div class="bloc"><pre><code># un ServiceMonitor désigne le port par son nom : on nomme le port du Service
+kubectl -n agent-ia patch svc agent-ia --type json -p '[{"op":"add","path":"/spec/ports/0/name","value":"http"}]'
+kubectl apply -f corrections/08-5-supervision-agent.yaml      # ServiceMonitor + tableau Grafana</code></pre></div>
+<p>Une minute plus tard : Prometheus → Status → Targets montre <code>serviceMonitor/agent-ia/agent-ia/0</code> en <b>UP</b>, et <code>agent_ia_incidents_total</code> répond dans Query.</p>
+
+<label class="etape"><input type="checkbox"><span>Le tableau Grafana</span></label>
+<p>Grafana charge automatiquement toute ConfigMap portant le label <code>grafana_dashboard: "1"</code>. Ouvrez <code>http://$IP_NOEUD:30300</code> → Dashboards → <b>Agent IA — incidents</b>, puis provoquez deux ou trois pannes du TP.</p>
+<table>
+<tr><th>Panneau</th><th>Requête</th></tr>
+<tr><td>Incidents (24 h)</td><td><code>sum(increase(agent_ia_incidents_total[24h]))</code></td></tr>
+<tr><td>Actions approuvées (24 h)</td><td><code>sum(increase(agent_ia_actions_approuvees_total[24h]))</code></td></tr>
+<tr><td>Temps de résolution médian</td><td><code>histogram_quantile(0.5, sum by (le) (increase(agent_ia_resolution_secondes_bucket[24h])))</code></td></tr>
+<tr><td>Part des incidents réglés par une action</td><td>actions approuvées ÷ incidents</td></tr>
+</table>
+<div class="question"><b>Question.</b> Supprimez le pod de l'agent puis regardez les panneaux. Que se passe-t-il, et pourquoi <code>increase()</code> et non la valeur brute du compteur ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Le nouveau pod repart de zéro : les compteurs vivent en mémoire. La valeur brute retomberait à 0, mais <code>increase()</code> et <code>rate()</code> détectent la remise à zéro et la compensent : le panneau reste juste. (La liste des incidents, elle, est perdue, car SQLite est dans un <code>emptyDir</code> : en production, on lui donnerait un PersistentVolume.)</p></details>
+
+<!-- ============================================================ 8.6 -->
+<h3 id="s8-6">8.6 Changer de moteur LLM sans toucher au code</h3>
+<p>L'agent parle l'API propre à Ollama (<code>/api/chat</code>). La plupart des autres moteurs, en local (vLLM, llama.cpp, LM Studio, LocalAI) comme dans le cloud, parlent l'API <b>compatible OpenAI</b> (<code>/v1/chat/completions</code>), et Ollama aussi. Si l'agent parle cette API, changer de moteur devient un simple réglage.</p>
+
+<label class="etape"><input type="checkbox"><span>Repérer ce qui est propre à Ollama</span></label>
+<p>Ouvrez <code>_demande</code> dans <code>llm.py</code> et listez les quatre éléments qui changent d'une API à l'autre.</p>
+<details class="reponse"><summary>Réponse</summary><table>
+<tr><th></th><th>Ollama</th><th>Compatible OpenAI</th></tr>
+<tr><td>Adresse</td><td><code>/api/chat</code></td><td><code>/v1/chat/completions</code></td></tr>
+<tr><td>Sortie JSON</td><td><code>"format": "json"</code></td><td><code>"response_format": {"type": "json_object"}</code></td></tr>
+<tr><td>Température</td><td><code>"options": {"temperature": …}</code></td><td><code>"temperature": …</code></td></tr>
+<tr><td>Réponse</td><td><code>["message"]["content"]</code></td><td><code>["choices"][0]["message"]["content"]</code></td></tr>
+</table><p>Les <code>messages</code> (system, user, assistant) sont identiques. C'est pour ça que le prompt, la validation du JSON et les garde-fous ne changent pas.</p></details>
+
+<label class="etape"><input type="checkbox"><span>Coder le second format</span></label>
+<p>Ajoutez deux options dans <code>config.py</code> : <code>LLM_API</code> (<code>ollama</code> par défaut, ou <code>openai</code>) et <code>LLM_CLE_API</code> (facultative, envoyée en <code>Authorization: Bearer</code>). <code>OLLAMA_URL</code> devient simplement l'adresse du moteur.</p>
+<details class="reponse"><summary>Correction</summary><pre><code># config.py
+LLM_API = os.environ.get("LLM_API", "ollama").lower()
+LLM_CLE_API = os.environ.get("LLM_CLE_API", "")
+
+# llm.py
+def _demande(messages, modele, temperature):
+    if config.LLM_API == "openai":
+        return _demande_openai(messages, modele, temperature)
+    ...                                    # code Ollama inchangé
+
+def _demande_openai(messages, modele, temperature):
+    entetes = {"Authorization": f"Bearer {config.LLM_CLE_API}"} if config.LLM_CLE_API else {}
+    r = httpx.post(f"{config.OLLAMA_URL.rstrip('/')}/v1/chat/completions", headers=entetes,
+                   json={"model": modele, "messages": messages, "temperature": temperature,
+                         "response_format": {"type": "json_object"}},
+                   timeout=config.OLLAMA_TIMEOUT_S)
+    r.raise_for_status()
+    return r.json()["choices"][0]["message"]["content"]</code></pre></details>
+
+<label class="etape"><input type="checkbox"><span>Changer d'API, même moteur</span></label>
+<p>Reconstruisez l'agent. Ollama parle aussi l'API OpenAI : on change l'API sans changer de serveur.</p>
+<div class="bloc"><pre><code>kubectl -n agent-ia set env deploy/agent-ia LLM_API=openai
+kubectl -n agent-ia rollout status deploy/agent-ia</code></pre></div>
+<p>Cassez <code>web</code> : le diagnostic arrive comme avant. Dans les logs d'Ollama (côté serveur), les requêtes passent maintenant par <code>/v1/chat/completions</code>.</p>
+
+<label class="etape"><input type="checkbox"><span>Changer de moteur : vLLM</span></label>
+<p>Le formateur fournit un serveur vLLM (adresse et clé). Vérifiez d'abord depuis le cluster qu'il répond, et notez le nom exact du modèle :</p>
+<div class="bloc"><pre><code>kubectl run test-vllm --image=curlimages/curl --restart=Never -- \
+  curl -sS -m 5 -H "Authorization: Bearer CLE_VLLM" http://IP_VLLM:8000/v1/models
+sleep 5; kubectl logs test-vllm; kubectl delete pod test-vllm</code></pre></div>
+<div class="bloc"><pre><code>kubectl -n agent-ia create secret generic agent-ia-llm --from-literal=LLM_CLE_API='CLE_VLLM'
+kubectl -n agent-ia set env deploy/agent-ia --from=secret/agent-ia-llm
+kubectl -n agent-ia set env deploy/agent-ia LLM_API=openai \
+  OLLAMA_URL=http://IP_VLLM:8000 OLLAMA_MODELE=Qwen/Qwen2.5-7B-Instruct</code></pre></div>
+<p>Rejouez les trois pannes du TP et comparez avec Ollama : temps d'analyse (heure de l'alerte et heure de l'email), cause trouvée, action proposée.</p>
+<div class="question"><b>Question.</b> Qu'est-ce qui n'a pas changé entre Ollama et vLLM ? Et que faudrait-il vérifier avant de passer à une API cloud ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Rien dans le code : ni le prompt, ni la validation du JSON, ni la liste blanche, ni la validation humaine. Seuls l'adresse, le nom du modèle et la clé ont changé. C'est l'intérêt de garder les garde-fous <b>dans le code</b> et non dans le modèle. Avant une API cloud, il faut vérifier ce qui sort du cluster : les logs et événements envoyés au modèle peuvent contenir des noms internes, des adresses, parfois des secrets mal masqués. Il faut aussi regarder le coût par incident et la latence. Avec un moteur local, rien ne quitte le réseau.</p></details>
+<p>La console de la partie 9 a sa propre image et sa propre configuration : elle reste sur Ollama tant que vous ne la reconstruisez pas avec le nouveau code et les mêmes réglages.</p>
 
 <h2 id="s9"><span class="n">9</span>Une console pour piloter l'agent, déployée en opérateur</h2>
 <p>Jusqu'ici, changer le modèle, le prompt ou ajouter une alerte demandait de modifier des fichiers YAML et de redéployer. Dans cette dernière partie, on ajoute une <b>console web</b> et un <b>opérateur Kubernetes</b>. L'équipe d'astreinte pourra déclarer de nouvelles alertes, ajuster le prompt et le comparer sur des pannes types, et suivre les incidents, sans toucher au code de l'agent.</p>

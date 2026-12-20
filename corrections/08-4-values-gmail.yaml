@@ -1,0 +1,23 @@
+# 8.4 — emails d'Alertmanager par Gmail. À passer APRÈS 01-prometheus-values.yaml (et 08-3 si vous l'utilisez).
+# Prérequis : secret smtp-gmail dans monitoring (clé « mot-de-passe » = mot de passe d'application Gmail).
+# Remplacez les 3 adresses. Le mot de passe n'apparaît jamais dans ce fichier : il est lu dans le secret monté.
+alertmanager:
+  alertmanagerSpec:
+    secrets: [smtp-gmail]          # monté dans /etc/alertmanager/secrets/smtp-gmail/
+  config:
+    global:
+      smtp_smarthost: smtp.gmail.com:587
+      smtp_from: VOTRE.ADRESSE@gmail.com
+      smtp_auth_username: VOTRE.ADRESSE@gmail.com
+      smtp_auth_password_file: /etc/alertmanager/secrets/smtp-gmail/mot-de-passe
+      smtp_require_tls: true
+    receivers:                     # une liste se remplace en entier : on redonne les trois récepteurs
+      - name: "null"
+      - name: agent-ia
+        webhook_configs:
+          - url: http://agent-ia.agent-ia.svc:8080/alertmanager
+            send_resolved: true
+      - name: email-brut
+        email_configs:
+          - to: DESTINATAIRE@exemple.com
+            send_resolved: true

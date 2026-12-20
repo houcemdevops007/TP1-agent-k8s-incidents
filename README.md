@@ -48,3 +48,7 @@ et les garde-fous (ressource `ConfigurationAgent` → ConfigMap relue à chaud p
 deux prompts sur les pannes du TP dans un bac à sable.
 
 Khlifi Houcem — Lead DevSecOps & Cloud
+
+### Partie 8 — Pour aller plus loin
+
+Six exercices guidés dans l'énoncé (alerte au niveau du Deployment, action `augmenter_cpu`, un email par panne, Gmail, métriques et tableau Grafana, API compatible OpenAI pour changer de moteur LLM). Corrections dans `corrections/` : `git apply corrections/08-agent.patch` applique tout le code et ses tests.

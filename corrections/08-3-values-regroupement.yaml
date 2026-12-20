@@ -1,0 +1,7 @@
+# 8.3 — à passer APRÈS 01-prometheus-values.yaml : Helm fusionne les deux fichiers, seul group_by change.
+# helm upgrade monitoring prometheus-community/kube-prometheus-stack -n monitoring \
+#   -f manifests/01-prometheus-values.yaml -f corrections/08-3-values-regroupement.yaml
+alertmanager:
+  config:
+    route:
+      group_by: [alertname, namespace, deployment]

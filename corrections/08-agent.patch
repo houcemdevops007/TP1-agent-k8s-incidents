@@ -1,0 +1,429 @@
+diff --git a/agent/app/config.py b/agent/app/config.py
+index dedfa00..887100c 100644
+--- a/agent/app/config.py
++++ b/agent/app/config.py
+@@ -10,9 +10,17 @@ def _int(nom: str, defaut: int) -> int:
+ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://172.16.3.60:11434")
+ OLLAMA_MODELE = os.environ.get("OLLAMA_MODELE", "qwen2.5:7b")
+ OLLAMA_TIMEOUT_S = _int("OLLAMA_TIMEOUT_S", 120)
++# 8.6 : « ollama » = API native (/api/chat) ; « openai » = API compatible OpenAI (/v1/chat/completions),
++# parlée par vLLM, llama.cpp, LM Studio, LocalAI… et Ollama lui-même. OLLAMA_URL est alors l'URL du moteur.
++LLM_API = os.environ.get("LLM_API", "ollama").lower()
++LLM_CLE_API = os.environ.get("LLM_CLE_API", "")   # vLLM --api-key, ou clé d'un service cloud
+ 
+ SMTP_HOTE = os.environ.get("SMTP_HOTE", "mailpit.mailpit.svc")
+ SMTP_PORT = _int("SMTP_PORT", 1025)
++# 8.4 : vrai serveur SMTP (Gmail : smtp.gmail.com, port 587, STARTTLS, mot de passe d'application)
++SMTP_TLS = os.environ.get("SMTP_TLS", "false").lower() in ("1", "true", "oui")
++SMTP_UTILISATEUR = os.environ.get("SMTP_UTILISATEUR", "")
++SMTP_MOT_DE_PASSE = os.environ.get("SMTP_MOT_DE_PASSE", "")
+ MAIL_EXPEDITEUR = os.environ.get("MAIL_EXPEDITEUR", "agent-ia@lab.local")
+ MAIL_DESTINATAIRE = os.environ.get("MAIL_DESTINATAIRE", "astreinte@lab.local")
+ 
+@@ -26,6 +34,7 @@ LIGNES_LOGS = _int("LIGNES_LOGS", 40)
+ # Garde-fous des actions
+ MEMOIRE_MAX_MI = _int("MEMOIRE_MAX_MI", 1024)
+ REPLICAS_MAX = _int("REPLICAS_MAX", 5)
++CPU_MAX_M = _int("CPU_MAX_M", 2000)          # 8.2 : limite CPU maximale, en millicœurs
+ # Namespaces où l'agent a le droit d'agir (vide = tous sauf les namespaces système)
+ NAMESPACES_AUTORISES = [n for n in os.environ.get("NAMESPACES_AUTORISES", "").split(",") if n]
+ NAMESPACES_INTERDITS = ["kube-system", "kube-public", "monitoring", "agent-ia", "mailpit"]
+@@ -45,6 +54,7 @@ def reglages() -> dict:
+         "lignes_logs": LIGNES_LOGS,
+         "memoire_max_mi": MEMOIRE_MAX_MI,
+         "replicas_max": REPLICAS_MAX,
++        "cpu_max_m": CPU_MAX_M,
+         "namespaces_autorises": NAMESPACES_AUTORISES,
+     }
+     try:
+diff --git a/agent/app/k8s.py b/agent/app/k8s.py
+index 6fb0632..3fa71f3 100644
+--- a/agent/app/k8s.py
++++ b/agent/app/k8s.py
+@@ -92,7 +92,7 @@ def images_precedentes(namespace: str, deployment: str) -> dict | None:
+ 
+ # ---------------------------------------------------------------- actions
+ 
+-ACTIONS = ("redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune")
++ACTIONS = ("redemarrer", "revenir_version_precedente", "augmenter_memoire", "augmenter_cpu", "ajuster_replicas", "aucune")
+ 
+ 
+ class ActionRefusee(Exception):
+@@ -114,6 +114,31 @@ def _memoire_mi(valeur: str) -> int:
+     return int(m.group(1)) * (1024 if m.group(2) == "Gi" else 1)
+ 
+ 
++def _cpu_m(valeur: str) -> int:
++    """« 500m » → 500, « 1 » ou « 1.5 » (cœurs) → 1000 ou 1500."""
++    v = str(valeur).strip()
++    m = re.fullmatch(r"(\d+)m", v) or re.fullmatch(r"(\d+(?:\.\d+)?)", v)
++    if not m:
++        raise ActionRefusee(f"CPU invalide : {valeur!r} (attendu : 500m, 1, 1.5…)")
++    return int(m.group(1)) if v.endswith("m") else int(float(m.group(1)) * 1000)
++
++
++def pod_du_deployment(namespace: str, deployment: str) -> str | None:
++    """8.1 — alerte sans label pod : on choisit un pod du Deployment, de préférence un pod qui n'est pas prêt."""
++    dep = _apps().read_namespaced_deployment(deployment, namespace)
++    selecteur = ",".join(f"{k}={v}" for k, v in (dep.spec.selector.match_labels or {}).items())
++    pods = _core().list_namespaced_pod(namespace, label_selector=selecteur).items
++    if not pods:
++        return None
++
++    def pret(p) -> bool:
++        statuts = p.status.container_statuses or []
++        return bool(statuts) and all(s.ready for s in statuts)  # un pod Pending n'a aucun statut : pas prêt
++
++    pods.sort(key=pret)  # False (pas prêt) avant True
++    return pods[0].metadata.name
++
++
+ def valider(action: str, parametres: dict, faits: dict) -> dict:
+     """Vérifie l'action proposée par le LLM. Retourne les paramètres nettoyés ou lève ActionRefusee."""
+     r = config.reglages()
+@@ -132,6 +157,17 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
+         if conteneur not in faits["limites"]:
+             raise ActionRefusee(f"conteneur inconnu : {conteneur}")
+         return {"memoire": f"{mi}Mi", "conteneur": conteneur}
++    if action == "augmenter_cpu":
++        cpu = _cpu_m(parametres.get("cpu", ""))
++        if cpu > r["cpu_max_m"]:
++            raise ActionRefusee(f"{cpu}m dépasse le maximum autorisé ({r['cpu_max_m']}m)")
++        conteneur = parametres.get("conteneur") or (faits["conteneurs"] or [{}])[0].get("nom")
++        if conteneur not in faits["limites"]:
++            raise ActionRefusee(f"conteneur inconnu : {conteneur}")
++        actuelle = faits["limites"][conteneur].get("cpu")
++        if actuelle and cpu > 2 * _cpu_m(actuelle):
++            raise ActionRefusee(f"{cpu}m : plus du double de la limite actuelle ({actuelle})")
++        return {"cpu": f"{cpu}m", "conteneur": conteneur}
+     if action == "ajuster_replicas":
+         n = int(parametres.get("replicas", -1))
+         if not 1 <= n <= r["replicas_max"]:
+@@ -162,6 +198,10 @@ def appliquer(action: str, parametres: dict, namespace: str, deployment: str) ->
+         conteneurs = [{"name": parametres["conteneur"], "resources": {"limits": {"memory": parametres["memoire"]}}}]
+         apps.patch_namespaced_deployment(deployment, namespace, {"spec": {"template": {"spec": {"containers": conteneurs}}}})
+         return f"Limite mémoire de {parametres['conteneur']} portée à {parametres['memoire']}"
++    if action == "augmenter_cpu":
++        conteneurs = [{"name": parametres["conteneur"], "resources": {"limits": {"cpu": parametres["cpu"]}}}]
++        apps.patch_namespaced_deployment(deployment, namespace, {"spec": {"template": {"spec": {"containers": conteneurs}}}})
++        return f"Limite CPU de {parametres['conteneur']} portée à {parametres['cpu']}"
+     if action == "ajuster_replicas":
+         apps.patch_namespaced_deployment_scale(deployment, namespace, {"spec": {"replicas": parametres["replicas"]}})
+         return f"Deployment {namespace}/{deployment} passé à {parametres['replicas']} réplicas"
+diff --git a/agent/app/llm.py b/agent/app/llm.py
+index d5d8e05..e454072 100644
+--- a/agent/app/llm.py
++++ b/agent/app/llm.py
+@@ -22,6 +22,9 @@ Règles :
+ - augmenter_memoire : seulement si un conteneur s'est arrêté avec la raison OOMKilled ;
+   parametres = {{"conteneur": "...", "memoire": "256Mi"}} (au plus le double de la limite actuelle).
+ - ajuster_replicas : parametres = {{"replicas": 2}}.
++- augmenter_cpu : seulement si les faits montrent un conteneur trop lent à cause d'une limite CPU basse
++  (sonde de santé en échec, « throttling ») ; parametres = {{"conteneur": "...", "cpu": "500m"}}
++  (au plus le double de la limite actuelle).
+ - redemarrer : blocage temporaire sans changement de version.
+ - aucune : erreur de configuration ou de code qu'aucune de ces actions ne corrige ; explique quoi corriger.
+ """
+@@ -35,6 +38,8 @@ def prompt_systeme(consignes: str = "") -> str:
+ 
+ 
+ def _demande(messages: list[dict], modele: str, temperature: float) -> str:
++    if config.LLM_API == "openai":
++        return _demande_openai(messages, modele, temperature)
+     r = httpx.post(
+         f"{config.OLLAMA_URL}/api/chat",
+         json={"model": modele, "messages": messages, "stream": False,
+@@ -45,6 +50,20 @@ def _demande(messages: list[dict], modele: str, temperature: float) -> str:
+     return r.json()["message"]["content"]
+ 
+ 
++def _demande_openai(messages: list[dict], modele: str, temperature: float) -> str:
++    """8.6 — même demande, au format OpenAI : le moteur devient un simple réglage."""
++    entetes = {"Authorization": f"Bearer {config.LLM_CLE_API}"} if config.LLM_CLE_API else {}
++    r = httpx.post(
++        f"{config.OLLAMA_URL.rstrip('/')}/v1/chat/completions",
++        headers=entetes,
++        json={"model": modele, "messages": messages, "temperature": temperature,
++              "response_format": {"type": "json_object"}},   # équivalent de « format: json »
++        timeout=config.OLLAMA_TIMEOUT_S,
++    )
++    r.raise_for_status()
++    return r.json()["choices"][0]["message"]["content"]
++
++
+ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None) -> dict:
+     """Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n'est pas exploitable.
+ 
+diff --git a/agent/app/mail.py b/agent/app/mail.py
+index 89e4865..7e5aca0 100644
+--- a/agent/app/mail.py
++++ b/agent/app/mail.py
+@@ -18,6 +18,10 @@ def _envoyer(sujet: str, corps_html: str) -> None:
+     msg.set_content("Ouvrez ce message dans un client qui affiche le HTML.")
+     msg.add_alternative(f'<div style="{_STYLE}">{corps_html}</div>', subtype="html")
+     with smtplib.SMTP(config.SMTP_HOTE, config.SMTP_PORT, timeout=15) as s:
++        if config.SMTP_TLS:              # 8.4 : chiffrement STARTTLS (obligatoire chez Gmail)
++            s.starttls()
++        if config.SMTP_UTILISATEUR:      # 8.4 : authentification
++            s.login(config.SMTP_UTILISATEUR, config.SMTP_MOT_DE_PASSE)
+         s.send_message(msg)
+ 
+ 
+diff --git a/agent/app/main.py b/agent/app/main.py
+index 724d632..841bb0a 100644
+--- a/agent/app/main.py
++++ b/agent/app/main.py
+@@ -7,7 +7,8 @@ from contextlib import asynccontextmanager
+ from dataclasses import asdict
+ 
+ from fastapi import BackgroundTasks, FastAPI, HTTPException
+-from fastapi.responses import HTMLResponse
++from fastapi.responses import HTMLResponse, Response
++from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+ 
+ from . import config, k8s, llm, mail, store
+ 
+@@ -25,6 +26,18 @@ async def cycle_de_vie(_app):
+ app = FastAPI(title="Agent IA incidents Kubernetes", lifespan=cycle_de_vie)
+ 
+ 
++# ---------------------------------------------------------------- 8.5 : métriques de l'agent
++INCIDENTS = Counter("agent_ia_incidents", "Incidents ouverts par l'agent", ["alerte"])
++ACTIONS_APPROUVEES = Counter("agent_ia_actions_approuvees", "Actions approuvées puis appliquées", ["action"])
++RESOLUTION = Histogram("agent_ia_resolution_secondes", "Durée entre l'ouverture et la résolution d'un incident",
++                       buckets=(60, 120, 300, 600, 1200, 1800, 3600, 7200))
++
++
++@app.get("/metrics")
++def metriques() -> Response:
++    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
++
++
+ @app.get("/sante")
+ def sante() -> dict:
+     return {"ok": True}
+@@ -35,12 +48,25 @@ def sante() -> dict:
+ @app.post("/alertmanager")
+ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
+     """Alertmanager envoie un paquet d'alertes (status firing ou resolved)."""
+-    for alerte in paquet.get("alerts", []):
+-        etiquettes = alerte.get("labels", {})
+-        empreinte = alerte.get("fingerprint") or str(hash(frozenset(etiquettes.items())))
++    alertes = paquet.get("alerts", [])
++    # 8.3 : une panne = un Deployment. Une alerte encore active pour la même clé empêche la résolution.
++    actives = {cle(a) for a in alertes if a.get("status") != "resolved"}
++    for alerte in alertes:
++        etiquettes = dict(alerte.get("labels", {}))
++        empreinte = cle(alerte)
+         if alerte.get("status") == "resolved":
+-            taches.add_task(resoudre, empreinte)
++            if empreinte not in actives:
++                taches.add_task(resoudre, empreinte)
+             continue
++        # 8.1 : alerte au niveau du Deployment (pas de label pod) : on examine un de ses pods
++        if not etiquettes.get("pod") and etiquettes.get("deployment") and etiquettes.get("namespace"):
++            try:
++                pod = k8s.pod_du_deployment(etiquettes["namespace"], etiquettes["deployment"])
++            except Exception as e:  # Deployment supprimé, droits manquants…
++                log.warning("pods de %s illisibles : %s", etiquettes["deployment"], e)
++                pod = None
++            if pod:
++                etiquettes["pod"] = pod
+         if not etiquettes.get("pod") or not etiquettes.get("namespace"):
+             log.info("alerte %s ignorée : pas de pod", etiquettes.get("alertname"))
+             continue
+@@ -50,9 +76,18 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
+         inc = store.Incident(empreinte=empreinte, alerte=etiquettes.get("alertname", "?"),
+                              namespace=etiquettes["namespace"], pod=etiquettes["pod"])
+         store.sauver(inc)
++        INCIDENTS.labels(alerte=inc.alerte).inc()
+         log.info("nouvel incident %s %s/%s", inc.alerte, inc.namespace, inc.pod)
+         taches.add_task(analyser, empreinte, alerte)
+-    return {"recu": len(paquet.get("alerts", []))}
++    return {"recu": len(alertes)}
++
++
++def cle(alerte: dict) -> str:
++    """8.3 — clé d'un incident : alerte + Deployment si le label existe, sinon l'empreinte Alertmanager (un pod)."""
++    e = alerte.get("labels", {})
++    if e.get("deployment"):
++        return f"{e.get('alertname', '?')}:{e.get('namespace', '?')}:{e['deployment']}"
++    return alerte.get("fingerprint") or str(hash(frozenset(e.items())))
+ 
+ 
+ # ---------------------------------------------------------------- étapes 4.2 à 4.4 : analyser et prévenir
+@@ -105,6 +140,7 @@ def approuver(empreinte: str, jeton: str) -> str:
+     inc.etat = "action_appliquee"
+     inc.action_appliquee = resultat
+     store.sauver(inc)
++    ACTIONS_APPROUVEES.labels(action=d["action"]).inc()
+     mail.action_appliquee(inc, resultat)
+     log.info("action appliquée : %s", resultat)
+     return f"<h2>Action appliquée</h2><p>{html.escape(resultat)}</p><p>Un email suivra quand l'alerte sera résolue.</p>"
+@@ -119,6 +155,7 @@ def resoudre(empreinte: str) -> None:
+     inc.etat = "resolu"
+     inc.fin = time.time()
+     store.sauver(inc)
++    RESOLUTION.observe(inc.fin - inc.debut)
+     mail.incident_resolu(inc)
+     log.info("incident résolu %s/%s", inc.namespace, inc.pod)
+ 
+diff --git a/agent/requirements.txt b/agent/requirements.txt
+index 4ccc201..312f458 100644
+--- a/agent/requirements.txt
++++ b/agent/requirements.txt
+@@ -2,3 +2,4 @@ fastapi==0.168.3
+ uvicorn==0.58.0
+ kubernetes==37.0.3
+ httpx==0.29.0
++prometheus-client==0.27.0
+diff --git a/agent/tests/test_aller_plus_loin.py b/agent/tests/test_aller_plus_loin.py
+new file mode 100644
+index 0000000..602894e
+--- /dev/null
++++ b/agent/tests/test_aller_plus_loin.py
+@@ -0,0 +1,144 @@
++"""Partie 8 — tests des exercices « Pour aller plus loin » (mêmes simulations que test_agent.py)."""
++import json
++import types
++
++import pytest
++
++from app import config, k8s, llm, mail
++from tests.test_agent import FAITS_OOM, env, lus  # noqa: F401  (env est une fixture)
++
++DIAG_AUCUNE = json.dumps({"cause": "Aucun nœud ne convient", "explication": "FailedScheduling", "action": "aucune",
++                          "parametres": {}, "commande_manuelle": "kubectl describe pod", "confiance": 0.8})
++
++
++def alerte_dep(statut, pod=None, alertname="PodCrashLoop", deployment="web", empreinte=None):
++    etiquettes = {"alertname": alertname, "namespace": "demo", "deployment": deployment}
++    if pod:
++        etiquettes["pod"] = pod
++    return {"status": statut, "fingerprint": empreinte or f"fp-{pod}", "labels": etiquettes, "annotations": {}}
++
++
++# ---------------------------------------------------------------- 8.1 alerte sans label pod
++
++def test_8_1_alerte_sans_pod(env, monkeypatch):
++    client, boite, _ = env
++    monkeypatch.setattr(llm, "_demande", lambda *_: DIAG_AUCUNE)
++    monkeypatch.setattr(k8s, "pod_du_deployment", lambda ns, dep: f"{dep}-7d4b9-xk2lp")
++    client.post("/alertmanager", json={"alerts": [alerte_dep("firing", alertname="DeploymentIndisponible",
++                                                             deployment="introuvable")]})
++    sujet, _ = lus(boite)[0]
++    assert sujet == "[INCIDENT] DeploymentIndisponible — demo/introuvable-7d4b9-xk2lp"
++
++
++def test_8_1_pod_du_deployment_prefere_un_pod_pas_pret(monkeypatch):
++    def pod(nom, statuts):
++        return types.SimpleNamespace(metadata=types.SimpleNamespace(name=nom),
++                                     status=types.SimpleNamespace(container_statuses=statuts))
++    pret = [types.SimpleNamespace(ready=True)]
++    dep = types.SimpleNamespace(spec=types.SimpleNamespace(selector=types.SimpleNamespace(match_labels={"app": "web"})))
++    vus = {}
++    monkeypatch.setattr(k8s, "_apps", lambda: types.SimpleNamespace(read_namespaced_deployment=lambda n, ns: dep))
++    monkeypatch.setattr(k8s, "_core", lambda: types.SimpleNamespace(
++        list_namespaced_pod=lambda ns, label_selector: vus.update(sel=label_selector) or types.SimpleNamespace(
++            items=[pod("web-ok", pret), pod("web-pending", None)])))
++    assert k8s.pod_du_deployment("demo", "web") == "web-pending"
++    assert vus["sel"] == "app=web"
++
++
++# ---------------------------------------------------------------- 8.2 nouvelle action augmenter_cpu
++
++def test_8_2_augmenter_cpu():
++    faits = dict(FAITS_OOM, limites={"stress": {"cpu": "200m", "memory": "32Mi"}})
++    assert k8s.valider("augmenter_cpu", {"conteneur": "stress", "cpu": "400m"}, faits) == \
++        {"cpu": "400m", "conteneur": "stress"}
++    assert k8s.valider("augmenter_cpu", {"cpu": "0.3"}, faits) == {"cpu": "300m", "conteneur": "stress"}
++    for mauvais in ({"cpu": "1"}, {"cpu": "abc"}, {"cpu": "300m", "conteneur": "inconnu"}):
++        with pytest.raises(k8s.ActionRefusee):
++            k8s.valider("augmenter_cpu", mauvais, faits)
++    with pytest.raises(k8s.ActionRefusee):  # au-delà de CPU_MAX_M, même sans limite actuelle
++        k8s.valider("augmenter_cpu", {"cpu": "3"}, dict(faits, limites={"stress": {}}))
++    assert "augmenter_cpu" in llm.prompt_systeme()
++
++
++# ---------------------------------------------------------------- 8.3 un incident par Deployment
++
++def test_8_3_un_incident_par_deployment(env, monkeypatch):
++    client, boite, _ = env
++    monkeypatch.setattr(llm, "_demande", lambda *_: DIAG_AUCUNE)
++    a, b = alerte_dep("firing", pod="web-a"), alerte_dep("firing", pod="web-b")
++    client.post("/alertmanager", json={"alerts": [a, b]})
++    assert len(boite.messages) == 1                       # deux pods, une seule panne
++    client.post("/alertmanager", json={"alerts": [alerte_dep("resolved", pod="web-a"), b]})
++    assert len(boite.messages) == 1                       # web-b toujours en panne : pas de RÉSOLU
++    client.post("/alertmanager", json={"alerts": [alerte_dep("resolved", pod="web-a"),
++                                                  alerte_dep("resolved", pod="web-b")]})
++    assert [s.split("]")[0] for s, _ in lus(boite)] == ["[INCIDENT", "[RÉSOLU"]
++
++
++# ---------------------------------------------------------------- 8.4 SMTP authentifié
++
++def test_8_4_smtp_tls_et_authentification(monkeypatch):
++    appels = []
++
++    class FauxSMTP:
++        def __init__(self, hote, port, timeout):
++            appels.append(("connexion", hote, port))
++        def __enter__(self):
++            return self
++        def __exit__(self, *_):
++            return False
++        def starttls(self):
++            appels.append(("starttls",))
++        def login(self, u, p):
++            appels.append(("login", u))
++        def send_message(self, m):
++            appels.append(("envoi", m["Subject"]))
++
++    monkeypatch.setattr(mail.smtplib, "SMTP", FauxSMTP)
++    monkeypatch.setattr(config, "SMTP_HOTE", "smtp.gmail.com")
++    monkeypatch.setattr(config, "SMTP_PORT", 587)
++    monkeypatch.setattr(config, "SMTP_TLS", True)
++    monkeypatch.setattr(config, "SMTP_UTILISATEUR", "astreinte@gmail.com")
++    mail._envoyer("test", "<p>x</p>")
++    assert appels == [("connexion", "smtp.gmail.com", 587), ("starttls",), ("login", "astreinte@gmail.com"),
++                      ("envoi", "test")]
++
++
++# ---------------------------------------------------------------- 8.5 métriques
++
++def test_8_5_metriques(env, monkeypatch):
++    client, _, _ = env
++    monkeypatch.setattr(llm, "_demande", lambda *_: DIAG_AUCUNE)
++    client.post("/alertmanager", json={"alerts": [alerte_dep("firing", pod="api-a", deployment="api")]})
++    client.post("/alertmanager", json={"alerts": [alerte_dep("resolved", pod="api-a", deployment="api")]})
++    texte = client.get("/metrics").text
++    assert 'agent_ia_incidents_total{alerte="PodCrashLoop"}' in texte
++    assert "agent_ia_resolution_secondes_count" in texte
++    assert "agent_ia_actions_approuvees_total" in texte or "agent_ia_actions_approuvees" in texte
++
++
++# ---------------------------------------------------------------- 8.6 API compatible OpenAI
++
++def test_8_6_api_openai(monkeypatch):
++    vu = {}
++
++    class Reponse:
++        def raise_for_status(self):
++            pass
++        def json(self):
++            return {"choices": [{"message": {"content": '{"cause": "x", "action": "aucune"}'}}]}
++
++    def faux_post(url, headers, json, timeout):
++        vu.update(url=url, headers=headers, corps=json)
++        return Reponse()
++
++    monkeypatch.setattr(llm.httpx, "post", faux_post)
++    monkeypatch.setattr(config, "LLM_API", "openai")
++    monkeypatch.setattr(config, "OLLAMA_URL", "http://vllm:8000/")
++    monkeypatch.setattr(config, "LLM_CLE_API", "secret")
++    d = llm.diagnostiquer({"nom": "PodCrashLoop"}, {"pod": "p"}, {"modele": "Qwen/Qwen2.5-7B-Instruct",
++                                                                   "temperature": 0.1, "consignes": ""})
++    assert d["action"] == "aucune"
++    assert vu["url"] == "http://vllm:8000/v1/chat/completions"
++    assert vu["headers"] == {"Authorization": "Bearer secret"}
++    assert vu["corps"]["response_format"] == {"type": "json_object"} and vu["corps"]["temperature"] == 0.1

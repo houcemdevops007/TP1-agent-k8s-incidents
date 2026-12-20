@@ -1,0 +1,56 @@
+# 8.5 — Prometheus lit /metrics de l'agent, et Grafana charge un tableau « Agent IA ».
+# Prérequis : le port du Service agent-ia porte le nom « http » (voir l'énoncé).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: agent-ia
+  namespace: agent-ia
+spec:
+  selector:
+    matchLabels: {app: agent-ia}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+# Le sidecar de Grafana charge toute ConfigMap portant le label grafana_dashboard=1.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tableau-agent-ia
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  agent-ia.json: |
+    {
+      "title": "Agent IA — incidents",
+      "uid": "agent-ia",
+      "schemaVersion": 39,
+      "time": {"from": "now-24h", "to": "now"},
+      "refresh": "30s",
+      "panels": [
+        {"type": "stat", "title": "Incidents (24 h)", "gridPos": {"x": 0, "y": 0, "w": 6, "h": 5},
+         "datasource": {"type": "prometheus", "uid": "prometheus"},
+         "targets": [{"refId": "A", "expr": "sum(increase(agent_ia_incidents_total[24h]))"}],
+         "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}, "fieldConfig": {"defaults": {"decimals": 0}}},
+        {"type": "stat", "title": "Actions approuvées (24 h)", "gridPos": {"x": 6, "y": 0, "w": 6, "h": 5},
+         "datasource": {"type": "prometheus", "uid": "prometheus"},
+         "targets": [{"refId": "A", "expr": "sum(increase(agent_ia_actions_approuvees_total[24h]))"}],
+         "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}, "fieldConfig": {"defaults": {"decimals": 0}}},
+        {"type": "stat", "title": "Temps de résolution médian (24 h)", "gridPos": {"x": 12, "y": 0, "w": 6, "h": 5},
+         "datasource": {"type": "prometheus", "uid": "prometheus"},
+         "targets": [{"refId": "A", "expr": "histogram_quantile(0.5, sum by (le) (increase(agent_ia_resolution_secondes_bucket[24h])))"}],
+         "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}, "fieldConfig": {"defaults": {"unit": "s"}}},
+        {"type": "stat", "title": "Part des incidents résolus par une action", "gridPos": {"x": 18, "y": 0, "w": 6, "h": 5},
+         "datasource": {"type": "prometheus", "uid": "prometheus"},
+         "targets": [{"refId": "A", "expr": "sum(increase(agent_ia_actions_approuvees_total[24h])) / sum(increase(agent_ia_incidents_total[24h]))"}],
+         "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}, "fieldConfig": {"defaults": {"unit": "percentunit"}}},
+        {"type": "timeseries", "title": "Incidents par type d'alerte", "gridPos": {"x": 0, "y": 5, "w": 12, "h": 9},
+         "datasource": {"type": "prometheus", "uid": "prometheus"},
+         "targets": [{"refId": "A", "expr": "sum by (alerte) (increase(agent_ia_incidents_total[1h]))", "legendFormat": "{{alerte}}"}]},
+        {"type": "timeseries", "title": "Actions approuvées par type", "gridPos": {"x": 12, "y": 5, "w": 12, "h": 9},
+         "datasource": {"type": "prometheus", "uid": "prometheus"},
+         "targets": [{"refId": "A", "expr": "sum by (action) (increase(agent_ia_actions_approuvees_total[1h]))", "legendFormat": "{{action}}"}]}
+      ]
+    }

@@ -1,0 +1,23 @@
+# 8.1 — nouvelle alerte au niveau du Deployment (pas de label pod).
+# Fichier séparé : kubectl apply -f corrections/08-1-regle-deployment-indisponible.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tp-agent-ia-deployments
+  namespace: monitoring
+spec:
+  groups:
+    - name: tp-agent-ia.deployments
+      rules:
+        - alert: DeploymentIndisponible
+          # « ==, > » sont prioritaires sur « and » : pas besoin de parenthèses
+          expr: |
+            max by (namespace, deployment) (kube_deployment_spec_replicas{namespace!~"kube-system|monitoring"}) > 0
+            and on (namespace, deployment)
+            max by (namespace, deployment) (kube_deployment_status_replicas_available) == 0
+          for: 2m
+          labels:
+            severity: critical
+            source: tp-agent
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.deployment }} : aucun pod disponible"
