@@ -4,6 +4,12 @@
 # Webhook d'admission de l'opérateur désactivé : il ne fait que valider les PrometheusRule, et son Job
 # « admission-patch » échoue souvent après une installation interrompue, ce qui bloque Helm.
 prometheusOperator:
+  # Le Service « kubelet » (une adresse par nœud, tenu à jour par l'opérateur) est créé dans monitoring et non
+  # dans kube-system : sur un cluster partagé, kube-system est souvent protégé en écriture. Sans ce Service,
+  # Prometheus ne lit pas le kubelet : aucune métrique de conteneur (CPU, mémoire) et Grafana reste vide.
+  kubeletService:
+    enabled: true
+    namespace: monitoring
   admissionWebhooks:
     enabled: false
   tls:
@@ -13,6 +19,8 @@ prometheusOperator:
 # kube-proxy n'exposent leurs métriques que sur 127.0.0.1 du nœud. Prometheus ne peut pas les lire : cibles DOWN
 # et fausses alertes permanentes (TargetDown, KubeSchedulerDown, etcdMembersDown…), qui polluent aussi l'agent.
 # Le TP n'en a pas besoin : on ne les supervise pas. (Pour les superviser : voir le dépannage du TP1.)
+kubelet:
+  namespace: monitoring           # le ServiceMonitor cherche le Service kubelet ici (voir prometheusOperator)
 kubeControllerManager:
   enabled: false
 kubeScheduler:
