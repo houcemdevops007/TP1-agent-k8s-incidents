@@ -290,7 +290,16 @@ cd ..</code></pre></div>
 <div class="bloc"><pre><code>export IMAGE=registry.efi-academy.com/$CANDIDAT/agent-ia:1.0
 docker build -t $IMAGE agent/
 docker push $IMAGE</code></pre></div>
-<div class="attention">Si le projet <code>$CANDIDAT</code> n'existe pas dans Harbor, créez-le (projet privé), ou demandez au formateur. Pour un projet privé, le cluster a besoin d'un secret de pull : voir le <a href="#s7">dépannage</a>.</div>
+<div class="attention">Si le projet <code>$CANDIDAT</code> n'existe pas dans Harbor, créez-le (projet privé), ou demandez au formateur.</div>
+<label class="etape"><input type="checkbox"><span>Créer le secret du registre (docker-registry)</span></label>
+<p>Le projet Harbor est privé : sans identifiants, le cluster ne peut pas télécharger l'image (<code>ImagePullBackOff</code>, erreur 401). Le manifeste de l'agent utilise un secret nommé <code>harbor</code> dans le namespace <code>agent-ia</code>.</p>
+<div class="bloc"><pre><code>kubectl create namespace agent-ia --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n agent-ia create secret docker-registry harbor \
+  --docker-server=registry.efi-academy.com \
+  --docker-username='VOTRE_UTILISATEUR' \
+  --docker-password='VOTRE_MOT_DE_PASSE'
+kubectl -n agent-ia get secret harbor</code></pre></div>
+<div class="attention">Mettez le mot de passe entre apostrophes droites <code>'…'</code>, sans espace avant ni après : des apostrophes typographiques <code>‘…’</code> (copiées depuis un document) ou un espace en trop font partie du mot de passe et donnent une erreur 401. Variante sans le retaper, puisque <code>docker login</code> a déjà réussi :<br><code>kubectl -n agent-ia create secret generic harbor --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson=$HOME/.docker/config.json</code><br>Pour recréer le secret : <code>kubectl -n agent-ia delete secret harbor</code> puis relancer la commande.</div>
 <label class="etape"><input type="checkbox"><span>Adapter et appliquer le manifeste</span></label>
 <div class="bloc"><pre><code>sed -e "s#IMAGE_AGENT#$IMAGE#" \
     -e "s#IP_DU_NOEUD#$IP_NOEUD#" \
@@ -363,7 +372,7 @@ kubectl -n demo logs deploy/api-commandes      # « Connecté à postgres.demo.s
 <tr><td>Aucune alerte dans Prometheus → Alerts</td><td>Règles non chargées</td><td><code>kubectl -n monitoring get prometheusrule</code> ; vérifier <code>ruleSelectorNilUsesHelmValues: false</code> puis refaire le <code>helm upgrade</code></td></tr>
 <tr><td>Alerte <i>firing</i> mais aucun email brut</td><td>Alertmanager ne joint pas Mailpit</td><td><code>kubectl -n monitoring logs alertmanager-monitoring-kube-prometheus-alertmanager-0 -c alertmanager | grep -i smtp</code></td></tr>
 <tr><td>Email brut reçu, rien de l'agent</td><td>Webhook en échec</td><td>Logs d'Alertmanager (<code>grep agent-ia</code>), puis <code>kubectl -n agent-ia logs deploy/agent-ia</code></td></tr>
-<tr><td>Pod agent en <code>ImagePullBackOff</code></td><td>Projet Harbor privé</td><td><code>kubectl -n agent-ia create secret docker-registry harbor --docker-server=registry.efi-academy.com --docker-username=… --docker-password=…</code> puis <code>kubectl -n agent-ia patch sa agent-ia -p '{"imagePullSecrets":[{"name":"harbor"}]}'</code> et redémarrer le Deployment</td></tr>
+<tr><td>Pod agent en <code>ImagePullBackOff</code></td><td>Projet Harbor privé</td><td>Secret <code>harbor</code> absent ou faux (401) : le recréer comme à l'étape 5, puis <code>kubectl -n agent-ia rollout restart deploy/agent-ia</code></td></tr>
 <tr><td>Email « analyse IA indisponible »</td><td>Ollama injoignable, modèle absent ou trop lent</td><td>Refaire le test de l'étape 0 ; vérifier <code>OLLAMA_MODELE</code> ; augmenter <code>OLLAMA_TIMEOUT_S</code> dans la ConfigMap</td></tr>
 <tr><td>Le bouton ouvre une page introuvable</td><td><code>URL_PUBLIQUE</code> fausse</td><td>Doit valoir <code>http://IP_NOEUD:30880</code> ; corriger la ConfigMap puis <code>kubectl -n agent-ia rollout restart deploy/agent-ia</code></td></tr>
 <tr><td>« échec de l'action : Forbidden »</td><td>RBAC</td><td>Refaire les <code>kubectl auth can-i</code> de l'étape 5</td></tr>

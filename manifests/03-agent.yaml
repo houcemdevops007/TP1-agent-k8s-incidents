@@ -72,6 +72,8 @@ spec:
       labels: {app: agent-ia}
     spec:
       serviceAccountName: agent-ia
+      imagePullSecrets:
+        - name: harbor          # secret créé à l'étape 5 (registre privé registry.efi-academy.com)
       containers:
         - name: agent
           image: IMAGE_AGENT                     # remplacé à l'étape 5
