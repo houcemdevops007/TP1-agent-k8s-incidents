@@ -1,6 +1,12 @@
 # Étape 2 — valeurs du chart kube-prometheus-stack (Prometheus, Alertmanager, Grafana, kube-state-metrics).
 # helm upgrade --install monitoring prometheus-community/kube-prometheus-stack -n monitoring --create-namespace -f 01-prometheus-values.yaml
 
+# Webhook d'admission de l'opérateur désactivé : il ne fait que valider les PrometheusRule, et son Job
+# « admission-patch » échoue souvent après une installation interrompue, ce qui bloque Helm.
+prometheusOperator:
+  admissionWebhooks:
+    enabled: false
+
 grafana:
   adminPassword: admin-tp           # à changer
   service:

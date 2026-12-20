@@ -151,10 +151,16 @@ smtplib.SMTP("mailpit.mailpit.svc", 1025).send_message(m); print("envoyé")'</co
 <label class="etape"><input type="checkbox"><span>Installer le chart</span></label>
 <div class="bloc"><pre><code>helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
+# node-exporter lit /proc, /sys et le réseau de chaque nœud : sur un cluster qui applique les Pod Security
+# Standards (baseline ou restricted), le namespace de supervision doit être « privileged »
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+kubectl label namespace monitoring pod-security.kubernetes.io/enforce=privileged \
+  pod-security.kubernetes.io/warn=privileged pod-security.kubernetes.io/audit=privileged --overwrite
 helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
-  --namespace monitoring --create-namespace \
-  -f manifests/01-prometheus-values.yaml
-kubectl -n monitoring get pods -w      # Ctrl+C quand tout est Running (2 à 3 min)</code></pre></div>
+  --namespace monitoring -f manifests/01-prometheus-values.yaml --wait --timeout 10m
+helm -n monitoring status monitoring | grep STATUS     # STATUS: deployed
+kubectl -n monitoring get pods                         # tout en Running, un node-exporter par nœud</code></pre></div>
+<p>Avec <code>--wait</code>, Helm ne rend la main que lorsque tout est prêt (2 à 5 minutes) : ne l'interrompez pas. S'il dépasse 5 minutes, regardez dans un second terminal ce qui ne démarre pas : <code>kubectl -n monitoring get pods</code> et <code>kubectl -n monitoring get events --sort-by=.lastTimestamp | tail</code>.</p>
 <label class="etape"><input type="checkbox"><span>Ouvrir les trois interfaces</span></label>
 <table>
 <tr><th>Outil</th><th>Adresse</th><th>À vérifier</th></tr>
@@ -346,6 +352,8 @@ kubectl -n demo logs deploy/api-commandes      # « Connecté à postgres.demo.s
 <table>
 <tr><th>Symptôme</th><th>Cause probable</th><th>Vérification ou correction</th></tr>
 <tr><td>Une page étrangère sur un port du TP (ex. erreur XML <code>AccessDenied</code> de MinIO), ou un Service du chart absent</td><td>Le NodePort est déjà pris par une autre application ; Helm n'a pas pu créer le Service</td><td><code>kubectl get svc -A | grep 30990</code> ; choisir un port libre (30000-32767) dans <code>01-prometheus-values.yaml</code>, puis refaire le <code>helm upgrade</code>. En attendant : <code>kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 9090</code></td></tr>
+<tr><td>Pas de pod node-exporter ; événement « violates PodSecurity "baseline" »</td><td>Le cluster applique les Pod Security Standards ; node-exporter a besoin des espaces de noms de l'hôte</td><td>Label <code>pod-security.kubernetes.io/enforce=privileged</code> sur le namespace <code>monitoring</code> (étape 2) ; le DaemonSet recrée les pods tout seul</td></tr>
+<tr><td><code>helm upgrade</code> ne rend pas la main ; pod <code>…-admission-patch</code> en CrashLoopBackOff</td><td>Webhook d'admission de l'opérateur après une installation interrompue</td><td>Valeurs à jour (<code>admissionWebhooks.enabled: false</code>), puis <code>kubectl -n monitoring delete job -l app=kube-prometheus-stack-admission-patch</code> et relancer le <code>helm upgrade</code></td></tr>
 <tr><td>Aucune alerte dans Prometheus → Alerts</td><td>Règles non chargées</td><td><code>kubectl -n monitoring get prometheusrule</code> ; vérifier <code>ruleSelectorNilUsesHelmValues: false</code> puis refaire le <code>helm upgrade</code></td></tr>
 <tr><td>Alerte <i>firing</i> mais aucun email brut</td><td>Alertmanager ne joint pas Mailpit</td><td><code>kubectl -n monitoring logs alertmanager-monitoring-kube-prometheus-alertmanager-0 -c alertmanager | grep -i smtp</code></td></tr>
 <tr><td>Email brut reçu, rien de l'agent</td><td>Webhook en échec</td><td>Logs d'Alertmanager (<code>grep agent-ia</code>), puis <code>kubectl -n agent-ia logs deploy/agent-ia</code></td></tr>
