@@ -158,7 +158,7 @@ kubectl -n monitoring get pods -w      # Ctrl+C quand tout est Running (2 à 3 m
 <label class="etape"><input type="checkbox"><span>Ouvrir les trois interfaces</span></label>
 <table>
 <tr><th>Outil</th><th>Adresse</th><th>À vérifier</th></tr>
-<tr><td>Prometheus</td><td><code>http://IP_NOEUD:30900</code></td><td>Status → Targets : toutes les cibles « UP »</td></tr>
+<tr><td>Prometheus</td><td><code>http://IP_NOEUD:30990</code></td><td>Status → Targets : toutes les cibles « UP »</td></tr>
 <tr><td>Alertmanager</td><td><code>http://IP_NOEUD:30903</code></td><td>Status → Config : vos récepteurs <code>agent-ia</code> et <code>email-brut</code></td></tr>
 <tr><td>Grafana</td><td><code>http://IP_NOEUD:30300</code></td><td>admin / admin-tp, puis tableau « Kubernetes / Compute Resources / Namespace (Pods) »</td></tr>
 </table>
@@ -785,7 +785,7 @@ kubectl auth can-i get secrets -n demo --as $SA                 # no</code></pre
 <details class="reponse"><summary>Réponse</summary><p>Non, deux fois. Le modèle n'a aucun outil : il ne fait que rendre du texte, que le code transforme en une action de la liste blanche. Et même si le code était détourné, le compte de service n'a aucun droit sur les Secrets. Moindre privilège et liste blanche se complètent : chacun protège si l'autre échoue.</p></details>
 
 <h2 id="s6"><span class="n">6</span>Provoquer les incidents</h2>
-<p>Gardez trois onglets ouverts : Mailpit (<code>:30825</code>), Prometheus → Alerts (<code>:30900</code>) et le tableau de l'agent (<code>:30880</code>). Dans un terminal, suivez les journaux de l'agent : <code>kubectl -n agent-ia logs deploy/agent-ia -f</code>.</p>
+<p>Gardez trois onglets ouverts : Mailpit (<code>:30825</code>), Prometheus → Alerts (<code>:30990</code>) et le tableau de l'agent (<code>:30880</code>). Dans un terminal, suivez les journaux de l'agent : <code>kubectl -n agent-ia logs deploy/agent-ia -f</code>.</p>
 
 <h3>Incident 1 — mauvaise version déployée</h3>
 <label class="etape"><input type="checkbox"><span>Casser l'application web</span></label>

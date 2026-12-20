@@ -10,7 +10,7 @@ grafana:
 prometheus:
   service:
     type: NodePort
-    nodePort: 30900
+    nodePort: 30990
   prometheusSpec:
     # prendre TOUTES les PrometheusRule / ServiceMonitor du cluster, pas seulement celles du chart
     ruleSelectorNilUsesHelmValues: false
