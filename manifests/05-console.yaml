@@ -86,6 +86,8 @@ spec:
       labels: {app: agent-ia-console}
     spec:
       serviceAccountName: agent-ia-console
+      imagePullSecrets:
+        - name: harbor          # même secret que l'agent (étape 5), namespace agent-ia
       containers:
         - name: operateur
           image: IMAGE_CONSOLE
