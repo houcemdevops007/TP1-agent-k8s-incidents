@@ -14,7 +14,6 @@ Prometheus (règles) → Alertmanager → agent IA (Python + Ollama) → emails 
                                           └→ bouton « Appliquer » → correction validée → email de résolution
 ```
 
-**Énoncé du TP :** ouvrir `index.html` (accueil de la formation : `index.html`) dans un navigateur.
 
 **VM outils partagés (Langfuse, MLflow) pour les TP suivants :** voir [`vm-outils/`](vm-outils/README.md).
 
