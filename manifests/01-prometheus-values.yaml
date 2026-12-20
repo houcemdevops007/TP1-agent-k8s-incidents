@@ -9,6 +9,19 @@ prometheusOperator:
   tls:
     enabled: false              # sans webhook, pas de certificat à générer (sinon le chart refuse)
 
+# Composants du plan de contrôle : sur un cluster kubeadm (et k3s), scheduler, controller-manager, etcd et
+# kube-proxy n'exposent leurs métriques que sur 127.0.0.1 du nœud. Prometheus ne peut pas les lire : cibles DOWN
+# et fausses alertes permanentes (TargetDown, KubeSchedulerDown, etcdMembersDown…), qui polluent aussi l'agent.
+# Le TP n'en a pas besoin : on ne les supervise pas. (Pour les superviser : voir le dépannage du TP1.)
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+
 grafana:
   adminPassword: admin-tp           # à changer
   service:
