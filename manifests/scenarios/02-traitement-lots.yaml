@@ -1,0 +1,22 @@
+# Scénario 2 — un traitement qui a besoin de ~64 Mo mais limité à 32 Mo → OOMKilled.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traitement-lots
+  namespace: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: traitement-lots}
+  template:
+    metadata:
+      labels: {app: traitement-lots}
+    spec:
+      containers:
+        - name: stress
+          image: polinux/stress
+          command: ["stress"]
+          args: ["--vm", "1", "--vm-bytes", "64M", "--vm-hang", "1"]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 32Mi}

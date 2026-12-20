@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Console — Agent IA d'incidents</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --fond:#eef1f3;--surface:#fff;--encre:#15202a;--doux:#5d6a74;--pale:#8a959d;--trait:#d8dee3;--trait-fort:#c3ccd3;
+  --nuit:#15202a;--nuit-2:#1f2d39;--nuit-texte:#c3ced6;
+  --bleu:#1e5a8c;--bleu-clair:#e6eff7;
+  --rouge:#b42318;--rouge-clair:#fcebe9;--ambre:#8f5600;--ambre-clair:#fff3dc;
+  --violet:#5a3ea6;--violet-clair:#efebfa;--vert:#1f6b45;--vert-clair:#e5f3eb;
+  --mono:"JetBrains Mono","IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.5 "IBM Plex Sans","Segoe UI",system-ui,-apple-system,sans-serif;color:var(--encre);background:var(--fond);display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+code,.mono{font-family:var(--mono);font-size:12.5px}
+:focus-visible{outline:2px solid var(--bleu);outline-offset:2px}
+
+/* barre latérale */
+.lateral{background:var(--nuit);color:var(--nuit-texte);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.marque{padding:22px 20px 18px;border-bottom:1px solid var(--nuit-2)}
+.marque b{display:block;color:#fff;font-size:15px;letter-spacing:.01em}
+.marque span{font-size:12px;color:#8fa0ad}
+.lateral nav{padding:12px 10px;display:flex;flex-direction:column;gap:2px}
+.lateral nav a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:5px;color:var(--nuit-texte);text-decoration:none;position:relative}
+.lateral nav a:hover{background:var(--nuit-2);color:#fff}
+.lateral nav a.actif{background:var(--nuit-2);color:#fff;font-weight:600}
+.lateral nav a.actif::before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;width:3px;border-radius:0 2px 2px 0;background:#5aa9e0}
+.lateral nav svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.compte{margin-left:auto;background:#b42318;color:#fff;border-radius:9px;font-size:11px;font-weight:700;padding:0 7px;min-width:18px;text-align:center}
+.compte:empty{display:none}
+.pied{margin-top:auto;padding:14px 20px;border-top:1px solid var(--nuit-2);font-size:12px;color:#8fa0ad}
+
+/* en-tête */
+.principal{display:flex;flex-direction:column;min-width:0}
+header{display:flex;align-items:center;gap:16px;padding:18px 32px;background:var(--surface);border-bottom:1px solid var(--trait);position:sticky;top:0;z-index:4}
+header h1{font-size:19px;margin:0;font-weight:650}
+.etats{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.pastille{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:4px 10px;border:1px solid var(--trait);border-radius:20px;background:var(--surface);white-space:nowrap}
+.pastille i{width:8px;height:8px;border-radius:50%;background:var(--pale)}
+.pastille.ok i{background:#2f9e62}.pastille.ko i{background:var(--rouge)}
+.pastille.ko{border-color:#efc1bc;color:var(--rouge)}
+.maj{font-size:12px;color:var(--pale);white-space:nowrap}
+main{padding:28px 32px 60px;max-width:1280px;width:100%}
+.vue{display:none}.vue.visible{display:block}
+
+/* bandeau de chiffres */
+.chiffres{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--trait);border:1px solid var(--trait);border-radius:8px;overflow:hidden}
+.chiffre{padding:18px 22px;background:var(--surface)}
+.chiffre small{display:block;color:var(--doux);font-size:12.5px}
+.chiffre b{display:block;font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.25;margin-top:4px}
+.chiffre b.alerte{color:var(--rouge)}
+.chiffre em{font-style:normal;font-size:12px;color:var(--pale)}
+
+.grille{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;margin-top:20px}
+.panneau{background:var(--surface);border:1px solid var(--trait);border-radius:8px;padding:18px 20px}
+.panneau h2{font-size:14.5px;margin:0 0 12px;font-weight:650;display:flex;align-items:baseline;gap:8px}
+.panneau h2 span{font-weight:400;color:var(--doux);font-size:12.5px}
+.titre-section{display:flex;align-items:center;gap:12px;margin:30px 0 12px}
+.titre-section h2{font-size:15px;margin:0}
+.titre-section .droite{margin-left:auto;display:flex;gap:8px}
+
+/* activité */
+.barres{display:flex;align-items:flex-end;gap:3px;height:120px;border-bottom:1px solid var(--trait)}
+.barres div{flex:1;background:var(--bleu-clair);border-radius:2px 2px 0 0;min-height:2px;position:relative}
+.barres div.plein{background:var(--bleu)}
+.barres div:hover::after{content:attr(data-info);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:var(--nuit);color:#fff;font-size:11px;padding:3px 6px;border-radius:3px;white-space:nowrap;margin-bottom:4px}
+.axe{display:flex;justify-content:space-between;font-size:11px;color:var(--pale);margin-top:4px}
+
+dl.reglages{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font-size:13px}
+dl.reglages dt{color:var(--doux)}
+dl.reglages dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
+/* tableaux */
+table{width:100%;border-collapse:collapse;background:var(--surface)}
+.cadre-table{border:1px solid var(--trait);border-radius:8px;overflow-x:auto;background:var(--surface)}
+th{font-size:12px;font-weight:600;color:var(--doux);text-align:left;padding:10px 14px;background:#f6f8f9;border-bottom:1px solid var(--trait)}
+td{padding:11px 14px;border-bottom:1px solid var(--trait);vertical-align:top}
+tr:last-child td{border-bottom:0}
+tbody tr.cliquable{cursor:pointer}
+tbody tr.cliquable:hover td{background:#f8fafb}
+td .sous{display:block;font-size:12px;color:var(--doux)}
+.vide{padding:28px;text-align:center;color:var(--doux)}
+
+/* cycle de vie d'un incident : l'élément signature */
+.cycle{display:flex;align-items:center;gap:0;min-width:180px}
+.cycle .pas{display:flex;flex-direction:column;align-items:center;font-size:10.5px;color:var(--pale);width:46px}
+.cycle .pas i{width:12px;height:12px;border-radius:50%;border:2px solid var(--trait-fort);background:var(--surface);margin-bottom:3px}
+.cycle .pas.fait{color:var(--encre)}
+.cycle .pas.fait i{border-color:var(--c);background:var(--c)}
+.cycle .pas.saute i{border-style:dashed}
+.cycle .lien{flex:1;height:2px;background:var(--trait-fort);margin-bottom:15px;min-width:8px}
+.cycle .lien.fait{background:var(--c)}
+
+.etiquette{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:12px;white-space:nowrap}
+.e-en_analyse{background:var(--bleu-clair);color:var(--bleu)}
+.e-ouvert{background:var(--ambre-clair);color:var(--ambre)}
+.e-action_appliquee{background:var(--violet-clair);color:var(--violet)}
+.e-resolu{background:var(--vert-clair);color:var(--vert)}
+.e-critical,.e-Erreur,.e-firing{background:var(--rouge-clair);color:var(--rouge)}
+.e-warning,.e-pending{background:var(--ambre-clair);color:var(--ambre)}
+.e-info,.e-inactive,.e-Desactivee{background:#eef1f3;color:var(--doux)}
+.e-Appliquee{background:var(--vert-clair);color:var(--vert)}
+.e-absente{background:#eef1f3;color:var(--pale)}
+
+/* boutons et formulaires */
+.bouton{text-decoration:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--trait-fort);background:var(--surface);border-radius:6px;padding:7px 14px;cursor:pointer;font-weight:550}
+.bouton:hover{border-color:var(--doux)}
+.bouton.primaire{background:var(--bleu);border-color:var(--bleu);color:#fff}
+.bouton.primaire:hover{background:#174a75}
+.bouton.danger{color:var(--rouge)}
+.bouton:disabled{opacity:.55;cursor:wait}
+.bouton.petit{padding:4px 10px;font-size:12.5px}
+.filtres{display:inline-flex;border:1px solid var(--trait-fort);border-radius:6px;overflow:hidden;background:var(--surface)}
+.filtres button{border:0;background:none;padding:6px 14px;cursor:pointer;border-left:1px solid var(--trait)}
+.filtres button:first-child{border-left:0}
+.filtres button[aria-pressed="true"]{background:var(--nuit);color:#fff}
+label.champ{display:block;margin-bottom:14px}
+label.champ>span{display:block;font-size:12.5px;font-weight:600;margin-bottom:5px}
+label.champ>small{display:block;font-size:12px;color:var(--doux);margin-top:4px}
+input[type=text],input[type=number],select,textarea{width:100%;border:1px solid var(--trait-fort);border-radius:6px;padding:8px 10px;background:var(--surface)}
+textarea{resize:vertical;min-height:90px;font-family:var(--mono);font-size:12.5px;line-height:1.5}
+input:focus,select:focus,textarea:focus{border-color:var(--bleu);outline:none;box-shadow:0 0 0 3px var(--bleu-clair)}
+.deux{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.trois{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+input[type=range]{width:100%;accent-color:var(--bleu)}
+.valeur-range{font-variant-numeric:tabular-nums;font-weight:600}
+.message{padding:10px 14px;border-radius:6px;font-size:13px;margin:12px 0}
+.message.ok{background:var(--vert-clair);color:var(--vert)}
+.message.ko{background:var(--rouge-clair);color:var(--rouge)}
+.message.info{background:var(--bleu-clair);color:var(--bleu)}
+.message:empty{display:none}
+pre.prompt{background:#f6f8f9;border:1px solid var(--trait);border-radius:6px;padding:12px 14px;white-space:pre-wrap;font:12px/1.55 var(--mono);max-height:420px;overflow:auto;margin:0}
+pre.prompt mark{background:var(--ambre-clair);color:var(--encre);border-radius:2px}
+details.repli summary{cursor:pointer;color:var(--bleu);font-size:13px;font-weight:600;margin:8px 0}
+
+/* tiroir de détail */
+.voile{position:fixed;inset:0;background:rgba(21,32,42,.35);display:none;z-index:9}
+.voile.ouvert{display:block}
+.tiroir{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:var(--surface);z-index:10;transform:translateX(100%);transition:transform .2s ease;display:flex;flex-direction:column;box-shadow:-8px 0 24px rgba(21,32,42,.12)}
+.tiroir.ouvert{transform:none}
+.tiroir header{position:static}
+.tiroir{color:var(--encre)}
+.tiroir .corps{padding:20px 24px;overflow:auto}
+.tiroir h3{font-size:13px;color:var(--doux);margin:20px 0 6px;font-weight:600}
+.tiroir p{margin:0 0 8px}
+
+/* bac à sable */
+.comparaison{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:16px}
+.resultat .tete{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.resultat .tete b{font-size:14px}
+.resultat .tete .duree{margin-left:auto;font-size:12px;color:var(--doux);font-variant-numeric:tabular-nums}
+.verdict{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:6px;font-size:13px;margin-top:12px}
+.verdict.oui{background:var(--vert-clair);color:var(--vert)}
+.verdict.non{background:var(--rouge-clair);color:var(--rouge)}
+.verdict.peut{background:#eef1f3;color:var(--doux)}
+.segment{display:flex;gap:8px;flex-wrap:wrap}
+.segment button{border:1px solid var(--trait-fort);background:var(--surface);border-radius:6px;padding:8px 12px;cursor:pointer;text-align:left}
+.segment button[aria-pressed="true"]{border-color:var(--bleu);box-shadow:inset 0 0 0 1px var(--bleu);background:var(--bleu-clair)}
+.segment button small{display:block;color:var(--doux);font-size:11.5px}
+.charge{color:var(--doux);font-size:13px;padding:24px 0;text-align:center}
+
+@media (max-width:1100px){.chiffres{grid-template-columns:repeat(3,1fr)}.grille,.comparaison{grid-template-columns:1fr}}
+@media (max-width:760px){body{grid-template-columns:minmax(0,1fr)}.lateral{position:static;height:auto;min-width:0}.lateral nav{flex-direction:row;overflow-x:auto}.pied{display:none}header{flex-wrap:wrap;padding:14px 18px}main{padding:18px}.deux,.trois{grid-template-columns:1fr}.chiffres{grid-template-columns:1fr 1fr}.chiffre:last-child{grid-column:1/-1}.lateral nav a{white-space:nowrap}}
+@media (prefers-reduced-motion:reduce){.tiroir{transition:none}}
+</style>
+</head>
+<body>
+<aside class="lateral">
+  <div class="marque"><b>Agent IA · Console</b><span>incidents Kubernetes</span></div>
+  <nav aria-label="Navigation">
+    <a href="#apercu" data-vue="apercu"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Vue d'ensemble</a>
+    <a href="#incidents" data-vue="incidents"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>Incidents<span class="compte" id="nb-ouverts"></span></a>
+    <a href="#regles" data-vue="regles"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Règles d'alerte</a>
+    <a href="#agent" data-vue="agent"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 17h6"/></svg>Agent et prompt</a>
+    <a href="#bac" data-vue="bac"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/></svg>Bac à sable</a>
+  </nav>
+  <div class="pied">Opérateur <code>agent-ia</code><br>TP Khlifi Houcem</div>
+</aside>
+
+<div class="principal">
+<header>
+  <h1 id="titre">Vue d'ensemble</h1>
+  <div class="etats" aria-live="polite">
+    <span class="pastille" id="p-agent"><i></i>Agent</span>
+    <span class="pastille" id="p-ollama"><i></i>Ollama</span>
+    <span class="pastille" id="p-prom"><i></i>Prometheus</span>
+  </div>
+  <span class="maj" id="maj"></span>
+</header>
+
+<main>
+<!-- ============================================================ vue d'ensemble -->
+<section class="vue" id="v-apercu">
+  <div class="chiffres">
+    <div class="chiffre"><small>Incidents en cours</small><b id="c-ouverts">–</b><em>détectés, non résolus</em></div>
+    <div class="chiffre"><small>Résolus sur 24 h</small><b id="c-resolus">–</b><em id="c-total"></em></div>
+    <div class="chiffre"><small>Temps de résolution médian</small><b id="c-mttr">–</b><em>de la détection à la résolution</em></div>
+    <div class="chiffre"><small>Actions appliquées</small><b id="c-actions">–</b><em>après validation humaine</em></div>
+    <div class="chiffre"><small>Propositions refusées</small><b id="c-refus">–</b><em>bloquées par les garde-fous</em></div>
+  </div>
+  <div class="grille">
+    <div class="panneau">
+      <h2>Incidents par heure <span>24 dernières heures</span></h2>
+      <div class="barres" id="barres"></div>
+      <div class="axe"><span>il y a 24 h</span><span>il y a 12 h</span><span>maintenant</span></div>
+    </div>
+    <div class="panneau">
+      <h2>Réglages en vigueur dans l'agent</h2>
+      <dl class="reglages" id="reglages-vigueur"><dt>…</dt><dd></dd></dl>
+    </div>
+  </div>
+  <div class="titre-section"><h2>Derniers incidents</h2><div class="droite"><a class="bouton petit" href="#incidents">Tout voir</a></div></div>
+  <div class="cadre-table"><table><thead><tr><th>Incident</th><th>Cycle de vie</th><th>Cause retenue</th><th>Durée</th></tr></thead><tbody id="t-derniers"></tbody></table></div>
+</section>
+
+<!-- ============================================================ incidents -->
+<section class="vue" id="v-incidents">
+  <div class="titre-section" style="margin-top:0">
+    <div class="filtres" role="group" aria-label="Filtrer">
+      <button type="button" data-filtre="tous" aria-pressed="true">Tous</button>
+      <button type="button" data-filtre="encours" aria-pressed="false">En cours</button>
+      <button type="button" data-filtre="resolu" aria-pressed="false">Résolus</button>
+    </div>
+    <div class="droite"><span class="maj" id="nb-incidents"></span></div>
+  </div>
+  <div class="cadre-table"><table><thead><tr><th>Début</th><th>Incident</th><th>Cycle de vie</th><th>Cause retenue</th><th>Action</th></tr></thead><tbody id="t-incidents"></tbody></table></div>
+</section>
+
+<!-- ============================================================ règles -->
+<section class="vue" id="v-regles">
+  <div class="panneau" id="form-regle">
+    <h2>Déclarer une nouvelle alerte <span>l'opérateur la transforme en PrometheusRule</span></h2>
+    <label class="champ"><span>Partir d'un modèle</span>
+      <select id="r-modele"><option value="">Règle vide</option></select></label>
+    <div class="deux">
+      <label class="champ"><span>Nom</span><input type="text" id="r-nom" placeholder="pod-non-planifiable" autocomplete="off"><small id="r-alerte">Nom d'alerte : –</small></label>
+      <label class="champ"><span>Résumé affiché dans les emails</span><input type="text" id="r-resume" placeholder="{{ $labels.namespace }}/{{ $labels.pod }} ne trouve aucun nœud"></label>
+    </div>
+    <label class="champ"><span>Expression PromQL</span><textarea id="r-expr" rows="4" spellcheck="false"></textarea>
+      <small>L'agent n'analyse que les alertes qui portent les labels <code>namespace</code> et <code>pod</code> : gardez-les dans le résultat (<code>max by (namespace, pod) (…)</code>).</small></label>
+    <div class="trois">
+      <label class="champ"><span>Durée avant déclenchement</span><input type="text" id="r-duree" value="2m"></label>
+      <label class="champ"><span>Sévérité</span><select id="r-sev"><option>warning</option><option>critical</option><option>info</option></select></label>
+      <label class="champ"><span>Description</span><input type="text" id="r-desc"></label>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="bouton" type="button" id="r-tester">Tester la requête dans Prometheus</button>
+      <button class="bouton primaire" type="button" id="r-creer">Créer la règle</button>
+    </div>
+    <div class="message" id="r-message" role="status"></div>
+  </div>
+  <div class="titre-section"><h2>Règles déclarées depuis la console</h2><span class="maj">ressources RegleAlerte</span></div>
+  <div class="cadre-table"><table><thead><tr><th>Alerte</th><th>Expression</th><th>Sévérité</th><th>Opérateur</th><th>Prometheus</th><th></th></tr></thead><tbody id="t-regles"></tbody></table></div>
+  <div class="titre-section"><h2>Règles de base du TP</h2><span class="maj">manifeste 02-regles-alertes.yaml, lecture seule</span></div>
+  <div class="cadre-table"><table><thead><tr><th>Alerte</th><th>Expression</th><th>Sévérité</th><th>Prometheus</th></tr></thead><tbody id="t-base"></tbody></table></div>
+</section>
+
+<!-- ============================================================ agent et prompt -->
+<section class="vue" id="v-agent">
+  <div class="grille" style="margin-top:0">
+    <div class="panneau">
+      <h2>Configuration de l'agent <span>ressource ConfigurationAgent « agent »</span></h2>
+      <div class="deux">
+        <label class="champ"><span>Modèle</span><select id="a-modele"></select><small>Liste lue sur le serveur Ollama</small></label>
+        <label class="champ"><span>Température : <span class="valeur-range" id="a-temp-v">0.10</span></span><input type="range" id="a-temp" min="0" max="1" step="0.05" value="0.1"><small>Bas = réponses stables et factuelles</small></label>
+      </div>
+      <label class="champ"><span>Consignes de l'équipe, ajoutées au prompt</span>
+        <textarea id="a-consignes" rows="7" placeholder="Exemple : Pour augmenter_memoire, propose toujours le double de la limite actuelle, arrondi à la puissance de 2 supérieure."></textarea>
+        <small>Testez-les dans le bac à sable avant d'enregistrer.</small></label>
+      <h2 style="margin-top:6px">Garde-fous</h2>
+      <div class="deux">
+        <label class="champ"><span>Mémoire maximale (Mi)</span><input type="number" id="a-mem" min="64" max="4096" step="64"></label>
+        <label class="champ"><span>Réplicas maximum</span><input type="number" id="a-rep" min="1" max="20"></label>
+        <label class="champ"><span>Namespaces autorisés</span><input type="text" id="a-ns" placeholder="demo, recette"><small>Séparés par des virgules ; vide = tous sauf les namespaces système</small></label>
+        <label class="champ"><span>Lignes de logs envoyées</span><input type="number" id="a-logs" min="10" max="200" step="10"></label>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="bouton primaire" type="button" id="a-enregistrer">Enregistrer</button>
+        <a class="bouton" href="#bac">Tester dans le bac à sable</a>
+      </div>
+      <div class="message" id="a-message" role="status"></div>
+    </div>
+    <div class="panneau">
+      <h2>Prompt système envoyé au modèle</h2>
+      <p style="margin:0 0 10px;font-size:13px;color:var(--doux)">Le prompt de base est dans le code (<code>llm.py</code>). Vos consignes, surlignées, s'ajoutent à la fin.</p>
+      <pre class="prompt" id="a-prompt"></pre>
+      <h2 style="margin-top:18px">Synchronisation</h2>
+      <dl class="reglages" id="a-sync"></dl>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ bac à sable -->
+<section class="vue" id="v-bac">
+  <div class="panneau">
+    <h2>Comparer deux prompts sur la même panne <span>aucune action sur le cluster</span></h2>
+    <div class="segment" role="group" aria-label="Scénario" id="b-scenarios"></div>
+    <details class="repli" id="b-faits-repli"><summary>Voir ou modifier les faits envoyés au modèle</summary>
+      <textarea id="b-faits" rows="12" spellcheck="false"></textarea></details>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
+      <button class="bouton primaire" type="button" id="b-lancer">Lancer les deux diagnostics</button>
+      <span class="maj">Gauche : réglages enregistrés. Droite : brouillon de la page « Agent et prompt ».</span>
+    </div>
+  </div>
+  <div class="comparaison">
+    <div class="panneau resultat" id="b-gauche"><div class="charge">Résultat avec les réglages enregistrés</div></div>
+    <div class="panneau resultat" id="b-droite"><div class="charge">Résultat avec le brouillon</div></div>
+  </div>
+</section>
+</main>
+</div>
+
+<div class="voile" id="voile"></div>
+<aside class="tiroir" id="tiroir" aria-hidden="true" aria-labelledby="t-titre">
+  <header><h1 id="t-titre" style="font-size:16px">Incident</h1><button class="bouton petit" type="button" id="t-fermer" style="margin-left:auto">Fermer</button></header>
+  <div class="corps" id="t-corps"></div>
+</aside>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TITRES = {apercu:"Vue d'ensemble", incidents:"Incidents", regles:"Règles d'alerte", agent:"Agent et prompt", bac:"Bac à sable"};
+const ETATS = {en_analyse:"En analyse", ouvert:"En attente de décision", action_appliquee:"Action appliquée", resolu:"Résolu"};
+let incidentsCache = [], filtre = "tous", configEnregistree = null, scenarios = {}, scenarioChoisi = "oom", promptBase = "";
+
+async function api(chemin, options = {}) {
+  const r = await fetch(chemin, {headers: {"Content-Type": "application/json"}, ...options});
+  const corps = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(corps.detail ? (typeof corps.detail === "string" ? corps.detail : JSON.stringify(corps.detail)) : `HTTP ${r.status}`);
+  return corps;
+}
+function duree(s) {
+  if (s == null) return "–";
+  s = Math.round(s);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m} min ${String(s % 60).padStart(2, "0")}` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+}
+const heure = (t) => new Date(t * 1000).toLocaleString("fr-FR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"});
+function pastille(id, ok, titre) { const p = $(id); p.classList.toggle("ok", ok); p.classList.toggle("ko", !ok); p.title = titre; }
+
+/* ---------- cycle de vie : détecté → diagnostiqué → action → résolu ---------- */
+function cycle(i) {
+  const diag = i.etat !== "en_analyse", action = !!i.action_appliquee, fin = i.etat === "resolu";
+  const couleur = fin ? "var(--vert)" : action ? "var(--violet)" : diag ? "var(--ambre)" : "var(--bleu)";
+  const pas = (nom, fait, saute) => `<div class="pas ${fait ? "fait" : ""} ${saute ? "saute" : ""}"><i></i>${nom}</div>`;
+  const lien = (fait) => `<div class="lien ${fait ? "fait" : ""}"></div>`;
+  return `<div class="cycle" style="--c:${couleur}" title="${esc(ETATS[i.etat] || i.etat)}">${pas("Détecté", true)}${lien(diag)}${pas("Analysé", diag)}${lien(action)}${pas("Action", action, fin && !action)}${lien(fin)}${pas("Résolu", fin)}</div>`;
+}
+function ligneIncident(i, avecDate) {
+  const d = i.diagnostic || {};
+  return `<tr class="cliquable" data-id="${esc(i.empreinte)}" tabindex="0">
+    ${avecDate ? `<td class="mono">${heure(i.debut)}</td>` : ""}
+    <td><b>${esc(i.alerte)}</b><span class="sous mono">${esc(i.namespace)}/${esc(i.pod)}</span></td>
+    <td>${cycle(i)}</td>
+    <td>${esc(d.cause || "–")}${d.refus ? `<span class="sous" style="color:var(--rouge)">Refusé : ${esc(d.refus)}</span>` : ""}</td>
+    ${avecDate ? `<td>${i.action_appliquee ? esc(i.action_appliquee) : `<span class="sous">${esc(d.action || "–")}</span>`}</td>`
+               : `<td class="mono">${i.etat === "resolu" ? duree(i.fin - i.debut) : duree(Date.now() / 1000 - i.debut) + " en cours"}</td>`}
+  </tr>`;
+}
+function brancherLignes(tbody) {
+  tbody.querySelectorAll("tr[data-id]").forEach((tr) => {
+    const ouvrir = () => ouvrirIncident(tr.dataset.id);
+    tr.addEventListener("click", ouvrir);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") ouvrir(); });
+  });
+}
+
+/* ---------- vue d'ensemble ---------- */
+function pastilles(r) {
+  pastille("#p-agent", r.agent.ok, r.agent.ok ? "Agent joignable" : "Agent injoignable");
+  pastille("#p-ollama", r.ollama.ok, r.ollama.url);
+  pastille("#p-prom", r.prometheus.ok, r.prometheus.url);
+  $("#nb-ouverts").textContent = r.chiffres.ouverts || "";
+}
+async function chargerApercu() {
+  const r = await api("/api/resume");
+  pastilles(r);
+  const c = r.chiffres;
+  $("#c-ouverts").textContent = c.ouverts; $("#c-ouverts").classList.toggle("alerte", c.ouverts > 0);
+  $("#c-resolus").textContent = c.resolus_24h; $("#c-total").textContent = `${c.total} incident(s) au total`;
+  $("#c-mttr").textContent = duree(c.mttr_median_s);
+  $("#c-actions").textContent = c.actions; $("#c-refus").textContent = c.refus;
+  $("#nb-ouverts").textContent = c.ouverts || "";
+  const max = Math.max(1, ...r.activite_24h);
+  $("#barres").innerHTML = r.activite_24h.map((n, k) =>
+    `<div class="${n ? "plein" : ""}" style="height:${Math.max(2, (n / max) * 100)}%" data-info="${n} incident(s), il y a ${23 - k} h"></div>`).join("");
+  const g = r.agent.reglages;
+  $("#reglages-vigueur").innerHTML = g ? [
+    ["Modèle", g.modele], ["Température", g.temperature], ["Consignes", g.consignes ? `${g.consignes.length} caractères` : "aucune"],
+    ["Mémoire max", `${g.memoire_max_mi} Mi`], ["Réplicas max", g.replicas_max],
+    ["Namespaces", (g.namespaces_autorises || []).join(", ") || "tous sauf système"], ["Logs envoyés", `${g.lignes_logs} lignes`],
+  ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("") : `<dt>Agent</dt><dd style="color:var(--rouge)">injoignable</dd>`;
+  $("#t-derniers").innerHTML = r.derniers.length ? r.derniers.map((i) => ligneIncident(i, false)).join("")
+    : `<tr><td colspan="4" class="vide">Aucun incident pour l'instant. Cassez une application du namespace demo pour en voir un.</td></tr>`;
+  r.derniers.forEach((i) => { if (!incidentsCache.find((x) => x.empreinte === i.empreinte)) incidentsCache.push(i); });
+  brancherLignes($("#t-derniers"));
+}
+
+/* ---------- incidents ---------- */
+async function chargerIncidents() {
+  incidentsCache = await api("/api/incidents");
+  afficherIncidents();
+}
+function afficherIncidents() {
+  const liste = incidentsCache.filter((i) => filtre === "tous" || (filtre === "resolu" ? i.etat === "resolu" : i.etat !== "resolu"));
+  $("#nb-incidents").textContent = `${liste.length} incident(s)`;
+  $("#t-incidents").innerHTML = liste.length ? liste.map((i) => ligneIncident(i, true)).join("")
+    : `<tr><td colspan="5" class="vide">Aucun incident dans cette catégorie.</td></tr>`;
+  brancherLignes($("#t-incidents"));
+}
+document.querySelectorAll("[data-filtre]").forEach((b) => b.addEventListener("click", () => {
+  filtre = b.dataset.filtre;
+  document.querySelectorAll("[data-filtre]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  afficherIncidents();
+}));
+function ouvrirIncident(id) {
+  const i = incidentsCache.find((x) => x.empreinte === id);
+  if (!i) return;
+  const d = i.diagnostic || {};
+  $("#t-titre").textContent = `${i.alerte} — ${i.namespace}/${i.pod}`;
+  $("#t-corps").innerHTML = `
+    ${cycle(i)}
+    <h3>État</h3><p><span class="etiquette e-${esc(i.etat)}">${esc(ETATS[i.etat] || i.etat)}</span></p>
+    <h3>Chronologie</h3><p class="mono">Début ${heure(i.debut)}${i.etat === "resolu" && i.fin ? ` · fin ${heure(i.fin)} · durée ${duree(i.fin - i.debut)}` : ""}</p>
+    <h3>Cause retenue par le modèle</h3><p>${esc(d.cause || "–")}</p>
+    <h3>Explication</h3><p>${esc(d.explication || "–")}</p>
+    <h3>Action proposée</h3><p><code>${esc(d.action || "–")}</code> ${d.parametres ? `<code>${esc(JSON.stringify(d.parametres))}</code>` : ""}</p>
+    ${d.refus ? `<div class="verdict non">Refusée par les garde-fous : ${esc(d.refus)}</div>` : ""}
+    ${i.action_appliquee ? `<h3>Action appliquée</h3><p>${esc(i.action_appliquee)}</p>` : ""}
+    <h3>Commande manuelle proposée</h3><pre class="prompt">${esc(d.commande_manuelle || "–")}</pre>
+    <h3>Confiance annoncée</h3><p>${esc(d.confiance ?? "–")}</p>
+    <h3>Empreinte Alertmanager</h3><p class="mono">${esc(i.empreinte)}</p>`;
+  $("#tiroir").classList.add("ouvert"); $("#voile").classList.add("ouvert");
+  $("#tiroir").setAttribute("aria-hidden", "false"); $("#t-fermer").focus();
+}
+function fermerTiroir() { $("#tiroir").classList.remove("ouvert"); $("#voile").classList.remove("ouvert"); $("#tiroir").setAttribute("aria-hidden", "true"); }
+$("#t-fermer").addEventListener("click", fermerTiroir); $("#voile").addEventListener("click", fermerTiroir);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermerTiroir(); });
+
+/* ---------- règles ---------- */
+const MODELES_REGLES = {
+  "pod-non-planifiable": {titre: "Pod impossible à placer sur un nœud", expr: 'max by (namespace, pod) (\n  kube_pod_status_unschedulable{namespace!~"kube-system|monitoring"}\n) == 1', duree: "2m", sev: "warning", resume: "{{ $labels.namespace }}/{{ $labels.pod }} ne trouve aucun nœud (Pending)"},
+  "pod-non-pret": {titre: "Pod lancé mais jamais prêt", expr: 'max by (namespace, pod) (\n  kube_pod_status_ready{condition="false", namespace!~"kube-system|monitoring"}\n) == 1\nand on (namespace, pod)\nmax by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1', duree: "5m", sev: "warning", resume: "{{ $labels.namespace }}/{{ $labels.pod }} tourne mais échoue à sa readinessProbe"},
+  "redemarrages-frequents": {titre: "Redémarrages fréquents", expr: 'max by (namespace, pod, container) (\n  increase(kube_pod_container_status_restarts_total{namespace!~"kube-system|monitoring"}[15m])\n) > 3', duree: "1m", sev: "warning", resume: "{{ $labels.namespace }}/{{ $labels.pod }} a redémarré plus de 3 fois en 15 min"},
+  "cpu-bride": {titre: "CPU fortement bridé", expr: 'sum by (namespace, pod) (rate(container_cpu_cfs_throttled_periods_total{namespace!~"kube-system|monitoring"}[5m]))\n/\nsum by (namespace, pod) (rate(container_cpu_cfs_periods_total{namespace!~"kube-system|monitoring"}[5m]))\n> 0.5', duree: "5m", sev: "info", resume: "{{ $labels.namespace }}/{{ $labels.pod }} est bridé plus de 50 % du temps (limite CPU)"},
+};
+$("#r-modele").innerHTML += Object.entries(MODELES_REGLES).map(([k, m]) => `<option value="${k}">${esc(m.titre)}</option>`).join("");
+$("#r-modele").addEventListener("change", () => {
+  const m = MODELES_REGLES[$("#r-modele").value]; if (!m) return;
+  $("#r-nom").value = $("#r-modele").value; $("#r-expr").value = m.expr; $("#r-duree").value = m.duree;
+  $("#r-sev").value = m.sev; $("#r-resume").value = m.resume; $("#r-desc").value = m.titre; majNomAlerte();
+});
+const nomAlerte = (n) => n.split(/[-.]/).filter(Boolean).map((m) => m[0].toUpperCase() + m.slice(1)).join("");
+function majNomAlerte() { $("#r-alerte").textContent = `Nom d'alerte : ${nomAlerte($("#r-nom").value) || "–"}`; }
+$("#r-nom").addEventListener("input", majNomAlerte);
+function message(id, texte, type) { const m = $(id); m.className = `message ${type}`; m.textContent = texte; }
+$("#r-tester").addEventListener("click", async () => {
+  const b = $("#r-tester"); b.disabled = true; message("#r-message", "Requête en cours…", "info");
+  try {
+    const r = await api("/api/promql/tester", {method: "POST", body: JSON.stringify({expression: $("#r-expr").value})});
+    if (!r.ok) message("#r-message", `Requête refusée : ${r.erreur}`, "ko");
+    else {
+      const ex = r.exemples.map((m) => [m.namespace, m.pod].filter(Boolean).join("/") || JSON.stringify(m)).join(", ");
+      const sansPod = r.exemples.length && !r.exemples.every((m) => m.pod && m.namespace);
+      message("#r-message", `Requête valide : ${r.series} série(s) correspondent en ce moment${ex ? ` (${ex})` : ""}.` +
+        (r.series === 0 ? " C'est normal si rien n'est en panne." : "") +
+        (sansPod ? " Attention : certaines séries n'ont pas les labels namespace et pod, l'agent les ignorera." : ""), sansPod ? "ko" : "ok");
+    }
+  } catch (e) { message("#r-message", e.message, "ko"); } finally { b.disabled = false; }
+});
+$("#r-creer").addEventListener("click", async () => {
+  const b = $("#r-creer"); b.disabled = true;
+  try {
+    const r = await api("/api/regles", {method: "POST", body: JSON.stringify({nom: $("#r-nom").value.trim(), expression: $("#r-expr").value,
+      duree: $("#r-duree").value.trim(), severite: $("#r-sev").value, resume: $("#r-resume").value, description: $("#r-desc").value})});
+    message("#r-message", `Règle créée. L'opérateur va créer l'alerte ${r.alerte} dans Prometheus (environ 30 s).`, "ok");
+    setTimeout(chargerRegles, 2500); setTimeout(chargerRegles, 15000);
+  } catch (e) { message("#r-message", e.message, "ko"); } finally { b.disabled = false; }
+});
+const etiquette = (v, texte) => `<span class="etiquette e-${esc(v)}">${esc(texte ?? v)}</span>`;
+const PROM = {inactive: "inactive", pending: "en attente", firing: "déclenchée", absente: "pas encore chargée"};
+async function chargerRegles() {
+  const r = await api("/api/regles");
+  $("#t-regles").innerHTML = r.console.length ? r.console.map((g) => `<tr>
+      <td><b>${esc(g.alerte)}</b><span class="sous">${esc(g.resume || g.description)}</span></td>
+      <td><code style="white-space:pre-wrap">${esc(g.expression)}</code><span class="sous">pendant ${esc(g.duree)}</span></td>
+      <td>${etiquette(g.severite)}</td>
+      <td>${g.operateur.etat ? etiquette(g.operateur.etat, {Appliquee: "appliquée", Erreur: "erreur", Desactivee: "désactivée"}[g.operateur.etat]) : etiquette("absente", "en attente")}<span class="sous">${esc(g.operateur.message || "")}</span></td>
+      <td>${etiquette(g.prometheus.etat, PROM[g.prometheus.etat])}${g.prometheus.actives ? `<span class="sous">${g.prometheus.actives} active(s)</span>` : ""}</td>
+      <td><button class="bouton petit danger" type="button" data-suppr="${esc(g.nom)}">Supprimer</button></td></tr>`).join("")
+    : `<tr><td colspan="6" class="vide">Aucune règle déclarée. Utilisez le formulaire ci-dessus.</td></tr>`;
+  $("#t-regles").querySelectorAll("[data-suppr]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(`Supprimer la règle ${b.dataset.suppr} ? L'alerte disparaîtra de Prometheus.`)) return;
+    b.disabled = true;
+    try { await api(`/api/regles/${encodeURIComponent(b.dataset.suppr)}`, {method: "DELETE"}); setTimeout(chargerRegles, 1500); }
+    catch (e) { alert(e.message); b.disabled = false; }
+  }));
+  $("#t-base").innerHTML = !r.prometheus_ok ? `<tr><td colspan="4" class="vide">Prometheus injoignable.</td></tr>`
+    : r.base.length ? r.base.map((g) => `<tr><td><b>${esc(g.alerte)}</b></td><td><code style="white-space:pre-wrap">${esc(g.expression)}</code><span class="sous">pendant ${esc(g.duree)}</span></td>
+      <td>${etiquette(g.severite)}</td><td>${etiquette(g.prometheus.etat, PROM[g.prometheus.etat])}${g.prometheus.actives ? `<span class="sous">${g.prometheus.actives} active(s)</span>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="vide">Aucune règle de base trouvée (étape 3 du TP).</td></tr>`;
+}
+
+/* ---------- agent et prompt ---------- */
+function brouillon() {
+  return {modele: $("#a-modele").value, temperature: parseFloat($("#a-temp").value), consignes: $("#a-consignes").value,
+    memoireMaxMi: parseInt($("#a-mem").value, 10), replicasMax: parseInt($("#a-rep").value, 10), lignesLogs: parseInt($("#a-logs").value, 10),
+    namespacesAutorises: $("#a-ns").value.split(",").map((s) => s.trim()).filter(Boolean)};
+}
+function majPrompt() {
+  $("#a-temp-v").textContent = parseFloat($("#a-temp").value).toFixed(2);
+  const c = $("#a-consignes").value.trim();
+  $("#a-prompt").innerHTML = esc(promptBase) + (c ? `\n<mark>Consignes de l'équipe (prioritaires sur les règles ci-dessus si elles sont plus strictes) :\n${esc(c)}</mark>` : "");
+}
+["#a-temp", "#a-consignes"].forEach((s) => $(s).addEventListener("input", majPrompt));
+async function chargerAgent() {
+  const [conf, resume] = await Promise.all([api("/api/configuration"), api("/api/resume")]);
+  pastilles(resume);
+  promptBase = conf.prompt_base;
+  const vigueur = conf.en_vigueur || {};
+  const s = Object.keys(conf.spec).length ? conf.spec : {modele: vigueur.modele, temperature: vigueur.temperature, consignes: vigueur.consignes,
+    memoireMaxMi: vigueur.memoire_max_mi, replicasMax: vigueur.replicas_max, lignesLogs: vigueur.lignes_logs, namespacesAutorises: vigueur.namespaces_autorises};
+  configEnregistree = s;
+  const modeles = [...new Set([...(resume.ollama.modeles || []), s.modele].filter(Boolean))];
+  $("#a-modele").innerHTML = modeles.map((m) => `<option ${m === s.modele ? "selected" : ""}>${esc(m)}</option>`).join("");
+  $("#a-temp").value = s.temperature ?? 0.1; $("#a-consignes").value = s.consignes || "";
+  $("#a-mem").value = s.memoireMaxMi ?? 1024; $("#a-rep").value = s.replicasMax ?? 5; $("#a-logs").value = s.lignesLogs ?? 40;
+  $("#a-ns").value = (s.namespacesAutorises || []).join(", ");
+  majPrompt();
+  const op = conf.operateur || {};
+  const synchro = conf.en_vigueur && conf.en_vigueur.modele === s.modele && conf.en_vigueur.consignes === (s.consignes || "") && Number(conf.en_vigueur.temperature) === Number(s.temperature);
+  $("#a-sync").innerHTML = [
+    ["Ressource", Object.keys(conf.spec).length ? "ConfigurationAgent « agent »" : "pas encore créée (valeurs par défaut)"],
+    ["Opérateur", op.etat ? `${op.etat === "Appliquee" ? "appliquée" : op.etat}${op.maj ? " le " + new Date(op.maj).toLocaleString("fr-FR") : ""}` : "–"],
+    ["Dans l'agent", conf.en_vigueur ? (synchro ? "à jour" : "en attente de mise à jour du volume (jusqu'à 2 min)") : "agent injoignable"],
+  ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+}
+$("#a-enregistrer").addEventListener("click", async () => {
+  const b = $("#a-enregistrer"); b.disabled = true;
+  try {
+    await api("/api/configuration", {method: "PUT", body: JSON.stringify(brouillon())});
+    message("#a-message", "Enregistré. L'opérateur met à jour la ConfigMap ; l'agent l'utilisera au prochain incident (délai de synchronisation du volume : jusqu'à 2 min).", "ok");
+    setTimeout(chargerAgent, 3000);
+  } catch (e) { message("#a-message", e.message, "ko"); } finally { b.disabled = false; }
+});
+
+/* ---------- bac à sable ---------- */
+async function chargerBac() {
+  if (!Object.keys(scenarios).length) scenarios = await api("/api/scenarios");
+  if (!configEnregistree) await chargerAgent();
+  $("#b-scenarios").innerHTML = Object.entries(scenarios).map(([k, s]) =>
+    `<button type="button" data-sc="${k}" aria-pressed="${k === scenarioChoisi}">${esc(s.titre)}<small>${esc(s.alerte.nom)}</small></button>`).join("");
+  $("#b-scenarios").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    scenarioChoisi = b.dataset.sc;
+    $("#b-scenarios").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    $("#b-faits").value = JSON.stringify(scenarios[scenarioChoisi].faits, null, 2);
+  }));
+  $("#b-faits").value = JSON.stringify(scenarios[scenarioChoisi].faits, null, 2);
+}
+function afficherResultat(cible, titre, reglages, r) {
+  if (!r.ok) { $(cible).innerHTML = `<div class="tete"><b>${esc(titre)}</b><span class="duree">${r.duree_s} s</span></div><div class="verdict non">Échec : ${esc(r.erreur)}</div>`; return; }
+  const d = r.diagnostic, g = r.garde_fous;
+  const verdict = g.accepte === true ? `<div class="verdict oui">Acceptée par les garde-fous : <code>${esc(JSON.stringify(g.parametres))}</code></div>`
+    : g.accepte === false ? `<div class="verdict non">Refusée par les garde-fous : ${esc(g.raison)}</div>`
+    : `<div class="verdict peut">${esc(g.raison)}</div>`;
+  $(cible).innerHTML = `<div class="tete"><b>${esc(titre)}</b><span class="duree">${esc(reglages.modele)} · t=${reglages.temperature} · ${r.duree_s} s</span></div>
+    <h3 style="font-size:12.5px;color:var(--doux);margin:0 0 4px">Cause</h3><p style="margin:0 0 10px">${esc(d.cause)}</p>
+    <h3 style="font-size:12.5px;color:var(--doux);margin:0 0 4px">Explication</h3><p style="margin:0 0 10px">${esc(d.explication)}</p>
+    <h3 style="font-size:12.5px;color:var(--doux);margin:0 0 4px">Action proposée</h3><p style="margin:0"><code>${esc(d.action)}</code> <code>${esc(JSON.stringify(d.parametres || {}))}</code> · confiance ${esc(d.confiance ?? "?")}</p>
+    ${verdict}
+    <details class="repli"><summary>Réponse JSON complète</summary><pre class="prompt">${esc(JSON.stringify(d, null, 2))}</pre></details>`;
+}
+$("#b-lancer").addEventListener("click", async () => {
+  let faits;
+  try { faits = JSON.parse($("#b-faits").value); } catch { alert("Les faits ne sont pas du JSON valide."); return; }
+  const b = $("#b-lancer"); b.disabled = true;
+  const enreg = {modele: configEnregistree.modele, temperature: configEnregistree.temperature ?? 0.1, consignes: configEnregistree.consignes || ""};
+  const br = brouillon(), draft = {modele: br.modele, temperature: br.temperature, consignes: br.consignes};
+  const attente = `<div class="charge">Le modèle réfléchit… (10 à 60 s)</div>`;
+  $("#b-gauche").innerHTML = attente; $("#b-droite").innerHTML = attente;
+  const lancer = (reg) => api("/api/bac-a-sable", {method: "POST", body: JSON.stringify({scenario: scenarioChoisi, faits, ...reg})}).catch((e) => ({ok: false, erreur: e.message, duree_s: 0}));
+  const [g, d] = await Promise.all([lancer(enreg), lancer(draft)]);
+  afficherResultat("#b-gauche", "Réglages enregistrés", enreg, g);
+  afficherResultat("#b-droite", "Brouillon", draft, d);
+  b.disabled = false;
+});
+
+/* ---------- navigation ---------- */
+const CHARGEURS = {apercu: chargerApercu, incidents: chargerIncidents, regles: chargerRegles, agent: chargerAgent, bac: chargerBac};
+let vueCourante = null;
+async function afficher(vue) {
+  if (!TITRES[vue]) vue = "apercu";
+  vueCourante = vue;
+  fermerTiroir();
+  document.querySelectorAll(".vue").forEach((v) => v.classList.toggle("visible", v.id === `v-${vue}`));
+  document.querySelectorAll(".lateral nav a").forEach((a) => { a.classList.toggle("actif", a.dataset.vue === vue); a.toggleAttribute("aria-current", a.dataset.vue === vue); });
+  $("#titre").textContent = TITRES[vue];
+  await rafraichir();
+}
+async function rafraichir() {
+  try { await CHARGEURS[vueCourante](); $("#maj").textContent = `Mis à jour à ${new Date().toLocaleTimeString("fr-FR")}`; }
+  catch (e) { $("#maj").textContent = `Erreur : ${e.message}`; }
+}
+window.addEventListener("hashchange", () => afficher(location.hash.slice(1)));
+afficher(location.hash.slice(1) || "apercu");
+setInterval(() => { if (["apercu", "incidents", "regles"].includes(vueCourante) && !document.hidden) rafraichir(); }, 15000);
+</script>
+</body>
+</html>

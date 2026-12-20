@@ -1,0 +1,90 @@
+"""Étape 4.4 — emails HTML envoyés à l'astreinte (Mailpit dans le TP)."""
+import html
+import smtplib
+import time
+from email.message import EmailMessage
+
+from . import config
+from .store import Incident
+
+_STYLE = "font-family:Arial,sans-serif;font-size:14px;color:#1f2933;max-width:680px"
+
+
+def _envoyer(sujet: str, corps_html: str) -> None:
+    msg = EmailMessage()
+    msg["From"] = config.MAIL_EXPEDITEUR
+    msg["To"] = config.MAIL_DESTINATAIRE
+    msg["Subject"] = sujet
+    msg.set_content("Ouvrez ce message dans un client qui affiche le HTML.")
+    msg.add_alternative(f'<div style="{_STYLE}">{corps_html}</div>', subtype="html")
+    with smtplib.SMTP(config.SMTP_HOTE, config.SMTP_PORT, timeout=15) as s:
+        s.send_message(msg)
+
+
+def _e(t) -> str:
+    return html.escape(str(t))
+
+
+def _duree(secondes: float) -> str:
+    m, s = divmod(int(secondes), 60)
+    return f"{m} min {s:02d} s" if m else f"{s} s"
+
+
+def incident_ouvert(inc: Incident, faits: dict) -> None:
+    d = inc.diagnostic
+    lien = f"{config.URL_PUBLIQUE}/approuver/{inc.empreinte}?jeton={inc.jeton}"
+    if d.get("action") and d["action"] != "aucune" and not d.get("refus"):
+        bouton = (f'<p><a href="{lien}" style="background:#0b6e4f;color:#fff;padding:10px 16px;'
+                  f'text-decoration:none;border-radius:4px">Appliquer : {_e(d["action"])} {_e(d.get("parametres", {}))}</a></p>'
+                  f'<p style="color:#52606d">Lien valable {config.VALIDITE_APPROBATION_S // 60} min, utilisable une fois.</p>')
+    elif d.get("refus"):
+        bouton = f'<p><b>Action proposée refusée par les garde-fous :</b> {_e(d["refus"])}</p>'
+    else:
+        bouton = "<p><b>Aucune action automatique possible :</b> une intervention humaine est nécessaire.</p>"
+    conteneurs = "".join(
+        f"<li>{_e(c['nom'])} — redémarrages : {c['redemarrages']}"
+        f"{' — ' + _e(c['en_attente']['raison']) if c.get('en_attente') else ''}"
+        f"{' — dernier arrêt : ' + _e(c['dernier_arret']['raison']) if c.get('dernier_arret') else ''}</li>"
+        for c in faits.get("conteneurs", [])
+    )
+    _envoyer(
+        f"[INCIDENT] {inc.alerte} — {inc.namespace}/{inc.pod}",
+        f"<h2 style='color:#b42318'>Incident détecté : {_e(inc.alerte)}</h2>"
+        f"<p><b>Pod :</b> {_e(inc.namespace)}/{_e(inc.pod)} · <b>Deployment :</b> {_e(faits.get('deployment') or '—')}</p>"
+        f"<h3>Diagnostic de l'agent</h3><p><b>Cause probable :</b> {_e(d.get('cause', '?'))}</p>"
+        f"<p>{_e(d.get('explication', ''))}</p>"
+        f"<p><b>Confiance :</b> {_e(d.get('confiance', '?'))}</p>"
+        f"{bouton}"
+        f"<h3>Commande manuelle</h3><pre style='background:#f0f4f8;padding:8px'>{_e(d.get('commande_manuelle', ''))}</pre>"
+        f"<h3>Faits observés</h3><ul>{conteneurs}</ul>"
+        f"<pre style='background:#f0f4f8;padding:8px;white-space:pre-wrap'>{_e(chr(10).join(faits.get('evenements', [])))}</pre>"
+        f"<h3>Dernières lignes de logs</h3><pre style='background:#f0f4f8;padding:8px;white-space:pre-wrap'>{_e(faits.get('logs', '')[-1500:])}</pre>",
+    )
+
+
+def analyse_impossible(inc: Incident, erreur: str) -> None:
+    _envoyer(
+        f"[INCIDENT] {inc.alerte} — {inc.namespace}/{inc.pod} (analyse IA indisponible)",
+        f"<h2 style='color:#b42318'>Incident détecté : {_e(inc.alerte)}</h2>"
+        f"<p>L'agent n'a pas pu produire de diagnostic : {_e(erreur)}</p>"
+        f"<p>Commencez par : <code>kubectl -n {_e(inc.namespace)} describe pod {_e(inc.pod)}</code></p>",
+    )
+
+
+def action_appliquee(inc: Incident, resultat: str) -> None:
+    _envoyer(
+        f"[ACTION] {inc.alerte} — {inc.namespace}/{inc.pod}",
+        f"<h2 style='color:#9a6700'>Action appliquée</h2><p>{_e(resultat)}</p>"
+        "<p>L'agent attend maintenant que l'alerte se résolve dans Prometheus.</p>",
+    )
+
+
+def incident_resolu(inc: Incident) -> None:
+    action = inc.action_appliquee or "aucune action de l'agent"
+    _envoyer(
+        f"[RÉSOLU] {inc.alerte} — {inc.namespace}/{inc.pod}",
+        f"<h2 style='color:#0b6e4f'>Incident résolu</h2>"
+        f"<p><b>Durée :</b> {_duree((inc.fin or time.time()) - inc.debut)}</p>"
+        f"<p><b>Cause retenue :</b> {_e(inc.diagnostic.get('cause', '?'))}</p>"
+        f"<p><b>Action :</b> {_e(action)}</p>",
+    )

@@ -1,0 +1,129 @@
+# Partie 9 — la console et l'opérateur : un pod, deux conteneurs, la même image.
+# Remplacer IMAGE_CONSOLE (sed, comme à l'étape 5).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-ia-console
+  namespace: agent-ia
+---
+# Dans agent-ia : nos ressources personnalisées et la ConfigMap des réglages
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-ia-console
+  namespace: agent-ia
+rules:
+  - apiGroups: [agent-ia.efi-academy.com]
+    resources: [reglealertes, reglealertes/status, configurationagents, configurationagents/status]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, create, patch]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-ia-console
+  namespace: agent-ia
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-ia-console}
+subjects: [{kind: ServiceAccount, name: agent-ia-console, namespace: agent-ia}]
+---
+# Dans monitoring : seulement les PrometheusRule
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-ia-console
+  namespace: monitoring
+rules:
+  - apiGroups: [monitoring.coreos.com]
+    resources: [prometheusrules]
+    verbs: [get, create, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-ia-console
+  namespace: monitoring
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-ia-console}
+subjects: [{kind: ServiceAccount, name: agent-ia-console, namespace: agent-ia}]
+---
+# kopf doit lister les CRD et les namespaces pour démarrer
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-ia-console
+rules:
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-ia-console
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: agent-ia-console}
+subjects: [{kind: ServiceAccount, name: agent-ia-console, namespace: agent-ia}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-ia-console
+  namespace: agent-ia
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # un seul opérateur actif à la fois
+  selector:
+    matchLabels: {app: agent-ia-console}
+  template:
+    metadata:
+      labels: {app: agent-ia-console}
+    spec:
+      serviceAccountName: agent-ia-console
+      containers:
+        - name: operateur
+          image: IMAGE_CONSOLE
+          command: ["kopf", "run", "--standalone", "--namespace", "agent-ia", "-m", "console.operateur"]
+          env:
+            - {name: PROMETHEUS_URL, value: "http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090"}
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {memory: 256Mi}
+        - name: console
+          image: IMAGE_CONSOLE
+          ports:
+            - containerPort: 8080
+          env:
+            - {name: AGENT_URL, value: "http://agent-ia.agent-ia.svc:8080"}
+            - {name: PROMETHEUS_URL, value: "http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090"}
+            - {name: NAMESPACE, value: agent-ia}
+            - {name: BASE_SQLITE, value: /tmp/inutile.db}
+          envFrom:
+            - configMapRef: {name: agent-ia}     # même OLLAMA_URL et mêmes valeurs par défaut que l'agent
+          readinessProbe:
+            httpGet: {path: /sante, port: 8080}
+          volumeMounts:
+            - {name: reglages, mountPath: /etc/agent, readOnly: true}
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - name: reglages
+          configMap: {name: agent-ia-reglages, optional: true}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-ia-console
+  namespace: agent-ia
+spec:
+  type: NodePort
+  selector: {app: agent-ia-console}
+  ports:
+    - {port: 8080, targetPort: 8080, nodePort: 30881}

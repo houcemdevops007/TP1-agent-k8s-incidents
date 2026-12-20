@@ -1,0 +1,82 @@
+# Partie 9 — les deux ressources personnalisées gérées par l'opérateur de l'agent.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: reglealertes.agent-ia.efi-academy.com
+spec:
+  group: agent-ia.efi-academy.com
+  scope: Namespaced
+  names:
+    kind: RegleAlerte
+    plural: reglealertes
+    singular: reglealerte
+    shortNames: [regle]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - {name: Expression, type: string, jsonPath: .spec.expression, priority: 1}
+        - {name: Severite, type: string, jsonPath: .spec.severite}
+        - {name: Etat, type: string, jsonPath: .status.etat}
+        - {name: Message, type: string, jsonPath: .status.message}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [expression]
+              properties:
+                expression: {type: string, minLength: 3, description: "Requête PromQL ; l'alerte se déclenche quand elle renvoie au moins une série"}
+                duree: {type: string, pattern: '^[0-9]+[smh]$', default: 1m}
+                severite: {type: string, enum: [info, warning, critical], default: warning}
+                resume: {type: string}
+                description: {type: string}
+                actif: {type: boolean, default: true}
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: configurationagents.agent-ia.efi-academy.com
+spec:
+  group: agent-ia.efi-academy.com
+  scope: Namespaced
+  names:
+    kind: ConfigurationAgent
+    plural: configurationagents
+    singular: configurationagent
+    shortNames: [confagent]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - {name: Modele, type: string, jsonPath: .spec.modele}
+        - {name: Temperature, type: number, jsonPath: .spec.temperature}
+        - {name: Etat, type: string, jsonPath: .status.etat}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [modele]
+              properties:
+                modele: {type: string}
+                temperature: {type: number, minimum: 0, maximum: 1, default: 0.1}
+                consignes: {type: string, maxLength: 4000}
+                lignesLogs: {type: integer, minimum: 10, maximum: 200, default: 40}
+                memoireMaxMi: {type: integer, minimum: 64, maximum: 4096, default: 1024}
+                replicasMax: {type: integer, minimum: 1, maximum: 20, default: 5}
+                namespacesAutorises: {type: array, items: {type: string}}
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true

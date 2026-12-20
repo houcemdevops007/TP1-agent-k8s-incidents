@@ -1,0 +1,50 @@
+# Étape 3 — les règles d'alerte du TP. Le label source=tp-agent les envoie vers l'agent.
+# Les « for » sont courts (1 min) pour le TP ; en production on met 5 à 15 min.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tp-agent-ia
+  namespace: monitoring
+spec:
+  groups:
+    - name: tp-agent-ia.pods
+      rules:
+        - alert: PodImageIntrouvable
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_waiting_reason{reason=~"ImagePullBackOff|ErrImagePull", namespace!~"kube-system|monitoring"}
+            ) == 1
+          for: 1m
+          labels:
+            severity: critical
+            source: tp-agent
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} : impossible de télécharger l'image"
+
+        - alert: PodOOMKilled
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_last_terminated_reason{reason="OOMKilled", namespace!~"kube-system|monitoring"}
+            ) == 1
+            and on (namespace, pod, container)
+            increase(kube_pod_container_status_restarts_total[10m]) > 0
+          for: 1m
+          labels:
+            severity: critical
+            source: tp-agent
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} : conteneur tué par manque de mémoire"
+
+        - alert: PodCrashLoop
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff", namespace!~"kube-system|monitoring"}
+            ) == 1
+            unless on (namespace, pod, container)
+            kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+          for: 1m
+          labels:
+            severity: critical
+            source: tp-agent
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} : le conteneur redémarre en boucle"

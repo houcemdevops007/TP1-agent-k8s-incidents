@@ -1,0 +1,30 @@
+# Scénario 3 — une erreur de configuration : aucune action de l'agent ne peut la corriger.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-commandes
+  namespace: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: api-commandes}
+  template:
+    metadata:
+      labels: {app: api-commandes}
+    spec:
+      containers:
+        - name: api
+          image: busybox:1.36
+          command: ["sh", "-c"]
+          args:
+            - |
+              echo "Démarrage de api-commandes v2.3"
+              echo "Connexion à la base de données..."
+              if [ -z "$DB_HOST" ]; then
+                echo "ERREUR FATALE: la variable d'environnement DB_HOST est absente" >&2
+                exit 1
+              fi
+              echo "Connecté à $DB_HOST"; sleep 3600
+          resources:
+            requests: {cpu: 10m, memory: 8Mi}
+            limits: {memory: 32Mi}

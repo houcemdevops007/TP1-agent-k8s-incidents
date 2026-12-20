@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TP — Agent IA d'incidents Kubernetes</title>
+<style>
+:root{--fond:#f6f7f4;--papier:#fff;--encre:#1d2521;--doux:#5b6660;--trait:#dfe3dc;--vert:#0b6e4f;--vert-clair:#e3f1ea;--rouge:#b42318;--rouge-clair:#fdecea;--ambre:#9a6700;--ambre-clair:#fff4d6;--code:#16201b}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--fond);color:var(--encre);font:16px/1.6 "Source Sans 3","Segoe UI",system-ui,sans-serif}
+header.tete{background:var(--code);color:#e8efe9;padding:48px 24px 40px}
+.tete .cadre,.page{max-width:900px;margin:0 auto}
+.tete small{color:#8fd3b3;font-weight:600;letter-spacing:.02em}
+.tete h1{font-size:2.3rem;line-height:1.15;margin:.3em 0 .4em}
+.tete p{max-width:68ch;color:#c4d0c8;margin:0}
+.meta{display:flex;gap:18px;flex-wrap:wrap;margin-top:22px;color:#c4d0c8;font-size:.95rem}
+.meta b{color:#fff}
+nav.sommaire{position:sticky;top:0;z-index:5;background:var(--papier);border-bottom:1px solid var(--trait)}
+nav.sommaire .page{display:flex;gap:4px;overflow-x:auto;padding:8px 24px;align-items:center}
+nav.sommaire a{white-space:nowrap;color:var(--doux);text-decoration:none;padding:4px 10px;border-radius:4px;font-size:.92rem}
+nav.sommaire a:hover,nav.sommaire a:focus-visible{background:var(--vert-clair);color:var(--vert)}
+.avancement{margin-left:auto;font-size:.85rem;color:var(--doux);white-space:nowrap;padding-left:12px}
+.page{padding:8px 24px 80px}
+h2,h3{scroll-margin-top:56px}
+h2{font-size:1.6rem;margin:2.4em 0 .5em;padding-top:.6em;border-top:2px solid var(--encre);display:flex;gap:.5em;align-items:baseline}
+h2 .n{font-variant-numeric:tabular-nums;color:var(--vert)}
+h3{font-size:1.15rem;margin:1.8em 0 .4em}
+p,li{max-width:74ch}
+code{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.88em;background:#eceee8;padding:.1em .35em;border-radius:3px}
+.bloc{position:relative;margin:12px 0 18px}
+pre{margin:0;background:var(--code);color:#dbe7df;padding:16px 18px;border-radius:6px;overflow-x:auto;font:13.5px/1.55 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+pre code{background:none;padding:0;font-size:inherit;color:inherit}
+.copier{position:absolute;top:8px;right:8px;background:#2c3a33;color:#dbe7df;border:0;border-radius:4px;padding:4px 10px;font-size:.8rem;cursor:pointer}
+.copier:hover,.copier:focus-visible{background:var(--vert);outline:none}
+.etape{display:flex;gap:10px;align-items:flex-start;margin:22px 0 4px;font-weight:600}
+.etape input{width:18px;height:18px;margin-top:4px;accent-color:var(--vert);flex:none}
+.etape.fait span{color:var(--doux);text-decoration:line-through}
+.note,.attention,.question{border-left:4px solid var(--vert);background:var(--vert-clair);padding:12px 16px;margin:16px 0;border-radius:0 4px 4px 0}
+.attention{border-color:var(--ambre);background:var(--ambre-clair)}
+.question{border-color:var(--encre);background:var(--papier)}
+details.reponse{margin:-8px 0 16px;padding:0 16px 8px;background:var(--papier);border-left:4px solid var(--encre)}
+details.reponse summary{cursor:pointer;color:var(--vert);font-weight:600}
+table{border-collapse:collapse;width:100%;margin:14px 0;background:var(--papier);font-size:.95rem}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--trait)}
+th{background:#eef0eb}
+.schema{background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:16px;overflow-x:auto}
+.schema pre{background:none;color:var(--encre);padding:0}
+figure.schema{margin:16px 0;padding:8px}
+figure.schema img{display:block;width:100%;height:auto}
+details.fichier{margin:10px 0 18px;border:1px solid var(--trait);border-radius:6px;background:var(--papier)}
+details.fichier summary{cursor:pointer;padding:12px 16px;font-weight:600;font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.95rem}
+details.fichier summary span{font-family:"Source Sans 3","Segoe UI",system-ui,sans-serif;font-weight:400;color:var(--doux)}
+details.fichier[open] summary{border-bottom:1px solid var(--trait)}
+details.fichier .contenu{padding:4px 16px 16px}
+.role{background:var(--vert-clair);padding:10px 14px;border-radius:4px}
+.morceau{margin:22px 0 0;padding-top:14px;border-top:1px dashed var(--trait)}
+.morceau:first-of-type{border-top:0}
+.lignes{font-size:.82rem;color:var(--doux);font-variant-numeric:tabular-nums;margin-bottom:4px}
+.morceau .bloc{margin:0 0 10px}
+.explication p:first-child{margin-top:0}
+.explication pre{background:#eef0eb;color:var(--encre);padding:10px 12px;font-size:12.5px}
+.rappels{background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:4px 16px 8px;margin:16px 0}
+.rappels h4{margin:12px 0 0;font-size:1rem}
+.signature{margin-top:60px;padding-top:16px;border-top:1px solid var(--trait);color:var(--doux);font-size:.92rem}
+:focus-visible{outline:2px solid var(--vert);outline-offset:2px}
+@media (max-width:600px){.tete h1{font-size:1.7rem}h2{font-size:1.35rem}}
+@media print{nav.sommaire,.copier{display:none}details.fichier{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header class="tete"><div class="cadre">
+<small>TP Kubernetes · IA appliquée à l'exploitation</small>
+<h1>Construire un agent IA qui détecte, explique et aide à corriger les incidents Kubernetes</h1>
+<p>Chaque candidat monte la chaîne complète sur son propre cluster : Prometheus détecte, Alertmanager prévient, un agent Python interroge le cluster et un modèle de langage, puis envoie un email de diagnostic avec un bouton de correction. Un second email confirme la résolution.</p>
+<div class="meta"><span>Durée <b>1,5 jour</b></span><span>Niveau <b>intermédiaire</b></span><span>Outils <b>Helm · Prometheus · Alertmanager · Python · Ollama · Mailpit</b></span></div>
+</div></header>
+
+<nav class="sommaire" aria-label="Sommaire"><div class="page">
+<a href="#s0">0 · Vue d'ensemble</a><a href="#s1">1 · Mailpit</a><a href="#s2">2 · Prometheus</a><a href="#s3">3 · Alertes</a><a href="#s4">4 · L'agent</a><a href="#lecture">4.7 · Le code expliqué</a><a href="#s5">5 · Déploiement</a><a href="#s6">6 · Incidents</a><a href="#s7">7 · Dépannage</a><a href="#s8">8 · Pour aller plus loin</a><a href="#s9">9 · Console et opérateur</a>
+<span class="avancement" id="avancement">0 étape faite</span>
+</div></nav>
+
+<main class="page">
+
+<h2 id="s0"><span class="n">0</span>Vue d'ensemble</h2>
+<p>À la fin du TP, quand une application casse dans votre cluster, vous recevez en moins de 2 minutes un email qui explique la cause, montre les preuves (événements, logs) et propose une correction. Un clic applique la correction ; un dernier email confirme que l'alerte est résolue.</p>
+<figure class="schema"><a href="assets/flux-incident.png" target="_blank" rel="noopener" title="Ouvrir le schéma en grand"><img src="assets/flux-incident.png" alt="Flux de gestion d'incident : application en panne, kube-state-metrics, Prometheus, Alertmanager, email brut et webhook vers l'agent IA ; l'agent lit le pod, interroge Ollama, vérifie l'action et envoie l'email INCIDENT avec un bouton Appliquer ; le clic applique le patch, l'application est rétablie, Alertmanager envoie resolved et l'agent envoie l'email RÉSOLU." width="1754" height="896"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Cliquez sur le schéma pour l'ouvrir en grand.</figcaption></figure>
+
+<h3>Ce que vous allez apprendre</h3>
+<ul>
+<li>Installer la pile de supervision standard de Kubernetes avec Helm et la configurer.</li>
+<li>Écrire des règles d'alerte PromQL et router les alertes dans Alertmanager.</li>
+<li>Développer un agent qui combine des faits collectés par le code et le raisonnement d'un modèle de langage.</li>
+<li>Mettre des garde-fous : liste blanche d'actions, limites, validation humaine, droits RBAC minimaux.</li>
+<li>Suivre le cycle de vie d'un incident : détection, diagnostic, action, résolution.</li>
+</ul>
+
+<h3>Prérequis</h3>
+<table>
+<tr><th>Élément</th><th>Vérification</th></tr>
+<tr><td>Un cluster Kubernetes à vous, avec <code>kubectl</code> admin</td><td><code>kubectl get nodes</code></td></tr>
+<tr><td>Helm 3</td><td><code>helm version</code></td></tr>
+<tr><td>Docker (ou Podman) pour construire l'image de l'agent</td><td><code>docker version</code></td></tr>
+<tr><td>Accès au registre du lab</td><td><code>docker login registry.efi-academy.com</code></td></tr>
+<tr><td>Accès au serveur Ollama du lab depuis le cluster</td><td>voir l'étape ci-dessous</td></tr>
+<tr><td>Python 3.11+ sur votre poste (tests de l'agent)</td><td><code>python3 --version</code></td></tr>
+</table>
+
+<label class="etape"><input type="checkbox"><span>Récupérer le dépôt du TP</span></label>
+<div class="bloc"><pre><code>git clone https://github.com/houcemdevops007/TP1-agent-k8s-incidents.git
+cd TP1-agent-k8s-incidents
+ls agent/app manifests manifests/scenarios</code></pre></div>
+
+<label class="etape"><input type="checkbox"><span>Vérifier qu'Ollama répond et choisir le modèle</span></label>
+<div class="bloc"><pre><code># depuis le cluster (un pod jetable), pas seulement depuis votre poste
+kubectl run test-ollama --rm -it --image=curlimages/curl --restart=Never -- \
+  curl -s http://172.16.3.60:11434/api/tags</code></pre></div>
+<p>Notez le nom d'un modèle de la liste (par exemple <code>qwen2.5:7b</code>). Un modèle de 7 à 8 milliards de paramètres donne des diagnostics nettement meilleurs qu'un modèle de 1,5 milliard ; il est plus lent, mais 30 secondes suffisent largement pour un incident.</p>
+
+<label class="etape"><input type="checkbox"><span>Fixer deux variables pour la suite du TP</span></label>
+<div class="bloc"><pre><code>export IP_NOEUD=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+export CANDIDAT=prenom-nom          # votre identifiant, en minuscules
+echo "$IP_NOEUD $CANDIDAT"</code></pre></div>
+
+<h2 id="s1"><span class="n">1</span>Installer Mailpit, la boîte mail du TP</h2>
+<p>Mailpit est un faux serveur mail : il accepte tout ce qu'on lui envoie en SMTP et l'affiche dans une interface web. Aucun compte, aucun email ne sort du cluster.</p>
+<label class="etape"><input type="checkbox"><span>Déployer Mailpit</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/00-mailpit.yaml
+kubectl -n mailpit rollout status deploy/mailpit
+echo "Boîte mail : http://$IP_NOEUD:30825"</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Envoyer un email de test depuis le cluster</span></label>
+<div class="bloc"><pre><code>kubectl run test-mail --rm -it --image=python:3.12-alpine --restart=Never -- python -c '
+import smtplib
+from email.message import EmailMessage
+m = EmailMessage(); m["From"] = "test@lab.local"; m["To"] = "astreinte@lab.local"
+m["Subject"] = "Test Mailpit"; m.set_content("Le SMTP du cluster fonctionne.")
+smtplib.SMTP("mailpit.mailpit.svc", 1025).send_message(m); print("envoyé")'</code></pre></div>
+<p>Ouvrez <code>http://IP_NOEUD:30825</code> : le message « Test Mailpit » doit apparaître.</p>
+
+<h2 id="s2"><span class="n">2</span>Installer Prometheus et Alertmanager</h2>
+<p>Le chart <b>kube-prometheus-stack</b> installe en une commande Prometheus (collecte et règles), Alertmanager (routage des alertes), Grafana (tableaux de bord) et kube-state-metrics (l'état des objets Kubernetes sous forme de métriques : pods en attente, redémarrages, raisons d'arrêt…).</p>
+<label class="etape"><input type="checkbox"><span>Lire le fichier de valeurs</span></label>
+<p>Ouvrez <code>manifests/01-prometheus-values.yaml</code>. Trois réglages comptent :</p>
+<table>
+<tr><th>Réglage</th><th>Pourquoi</th></tr>
+<tr><td><code>ruleSelectorNilUsesHelmValues: false</code></td><td>Prometheus charge toutes les <code>PrometheusRule</code> du cluster, y compris les vôtres. Sans ce réglage, il n'en lit que celles qui portent le label du chart.</td></tr>
+<tr><td><code>route.routes</code> avec <code>source="tp-agent"</code></td><td>Seules vos alertes partent vers l'agent et vers l'email brut. Les dizaines d'alertes fournies par le chart vont au récepteur <code>null</code>.</td></tr>
+<tr><td><code>send_resolved: true</code></td><td>Alertmanager prévient aussi quand l'alerte disparaît : c'est ce qui déclenche l'email [RÉSOLU].</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>Installer le chart</span></label>
+<div class="bloc"><pre><code>helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --namespace monitoring --create-namespace \
+  -f manifests/01-prometheus-values.yaml
+kubectl -n monitoring get pods -w      # Ctrl+C quand tout est Running (2 à 3 min)</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Ouvrir les trois interfaces</span></label>
+<table>
+<tr><th>Outil</th><th>Adresse</th><th>À vérifier</th></tr>
+<tr><td>Prometheus</td><td><code>http://IP_NOEUD:30900</code></td><td>Status → Targets : toutes les cibles « UP »</td></tr>
+<tr><td>Alertmanager</td><td><code>http://IP_NOEUD:30903</code></td><td>Status → Config : vos récepteurs <code>agent-ia</code> et <code>email-brut</code></td></tr>
+<tr><td>Grafana</td><td><code>http://IP_NOEUD:30300</code></td><td>admin / admin-tp, puis tableau « Kubernetes / Compute Resources / Namespace (Pods) »</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>Interroger kube-state-metrics dans Prometheus</span></label>
+<p>Dans l'onglet Graph de Prometheus, essayez ces requêtes. Ce sont les briques de vos alertes :</p>
+<div class="bloc"><pre><code>kube_pod_container_status_restarts_total
+kube_pod_container_status_waiting_reason
+kube_pod_container_status_last_terminated_reason</code></pre></div>
+
+<h2 id="s3"><span class="n">3</span>Écrire les règles d'alerte</h2>
+<p>Une règle d'alerte est une requête PromQL : tant qu'elle renvoie au moins un résultat pendant la durée <code>for</code>, l'alerte est déclenchée, avec un exemplaire par série (donc par pod).</p>
+<table>
+<tr><th>Alerte</th><th>Condition</th><th>Panne typique</th></tr>
+<tr><td><code>PodImageIntrouvable</code></td><td>conteneur en attente pour <code>ImagePullBackOff</code> ou <code>ErrImagePull</code></td><td>faute de frappe dans un tag, image supprimée du registre</td></tr>
+<tr><td><code>PodOOMKilled</code></td><td>dernier arrêt <code>OOMKilled</code> et redémarrages récents</td><td>limite mémoire trop basse</td></tr>
+<tr><td><code>PodCrashLoop</code></td><td>conteneur en <code>CrashLoopBackOff</code>, sauf si c'est un OOM (déjà couvert)</td><td>bug, configuration absente</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>Appliquer les règles</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/02-regles-alertes.yaml
+# 30 secondes plus tard, dans Prometheus → Alerts : le groupe « tp-agent-ia.pods » apparaît, 3 règles « inactive »</code></pre></div>
+<div class="question"><b>Question.</b> Pourquoi la règle <code>PodCrashLoop</code> exclut-elle les conteneurs dont le dernier arrêt est <code>OOMKilled</code> ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Un conteneur tué par manque de mémoire redémarre, puis passe lui aussi en CrashLoopBackOff. Sans l'exclusion, la même panne déclencherait deux alertes, donc deux emails et deux analyses par l'agent, dont une moins précise. Une bonne règle d'alerte décrit une cause, pas tous ses symptômes.</p></details>
+
+<label class="etape"><input type="checkbox"><span>Premier test : une panne sans agent</span></label>
+<p>L'agent n'existe pas encore. On casse une application pour voir l'email que produit Alertmanager seul.</p>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/00-namespace-demo.yaml -f manifests/scenarios/01-web.yaml
+kubectl -n demo rollout status deploy/web
+kubectl -n demo set image deploy/web web=nginx:9.99-nexiste-pas
+kubectl -n demo get pods -w        # ErrImagePull puis ImagePullBackOff</code></pre></div>
+<p>Suivez l'alerte dans Prometheus → Alerts : <b>pending</b> (condition vraie, délai <code>for</code> en cours) puis <b>firing</b>. Environ 1 minute 30 plus tard, un email « [FIRING:1] PodImageIntrouvable » arrive dans Mailpit.</p>
+<div class="question"><b>Question.</b> Lisez cet email brut. Qu'est-ce qu'il manque à l'ingénieur d'astreinte réveillé à 3 heures du matin ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Il dit <i>quoi</i> (un pod ne trouve pas son image) mais ni <i>pourquoi</i> (quel tag, quelle version marchait avant), ni <i>quoi faire</i>. L'ingénieur doit ouvrir un terminal, faire <code>describe</code>, lire les événements, retrouver l'ancienne image, puis corriger. C'est exactement ce que l'agent va préparer pour lui.</p></details>
+<div class="bloc"><pre><code># remettre l'application en état avant la suite
+kubectl -n demo rollout undo deploy/web
+kubectl -n demo rollout status deploy/web</code></pre></div>
+<p>Dans Alertmanager, l'onglet Status montre aussi une erreur d'envoi vers <code>agent-ia</code> : c'est normal, l'agent n'est pas encore déployé.</p>
+
+<h2 id="s4"><span class="n">4</span>Développer l'agent</h2>
+<p>L'agent est une petite application Python (FastAPI) de six fichiers, un par responsabilité. Lisez chaque fichier dans l'ordre, puis répondez à la question de l'étape. Le principe de conception est le suivant :</p>
+<div class="note"><b>Le code collecte les faits, le modèle les interprète, le code vérifie la proposition, l'humain décide.</b> Le modèle de langage ne touche jamais au cluster : il propose une action parmi une liste fermée, et c'est le code qui valide ses paramètres avant de proposer le bouton.</div>
+<div class="bloc"><pre><code>agent/
+├── app/
+│   ├── config.py   # toutes les options, lues dans les variables d'environnement
+│   ├── main.py     # l'API : webhook, approbation, résolution, page d'accueil
+│   ├── k8s.py      # lecture du contexte d'un pod + actions de la liste blanche
+│   ├── llm.py      # appel à Ollama, réponse JSON
+│   ├── mail.py     # les 4 emails : INCIDENT, ACTION, RÉSOLU, analyse impossible
+│   └── store.py    # mémoire des incidents (SQLite)
+├── tests/test_agent.py
+├── requirements.txt
+└── Dockerfile</code></pre></div>
+
+<h3>4.1 Recevoir les alertes</h3>
+<p>Alertmanager envoie un POST JSON sur <code>/alertmanager</code>. Chaque alerte a un <code>status</code> (<code>firing</code> ou <code>resolved</code>), des <code>labels</code> (dont <code>namespace</code> et <code>pod</code>) et une <code>fingerprint</code>, identifiant stable de l'alerte qui sert de clé à l'incident.</p>
+<div class="bloc"><pre><code>{"status": "firing", "alerts": [{
+   "status": "firing", "fingerprint": "8f3c2a1b9d0e4f57",
+   "labels": {"alertname": "PodOOMKilled", "namespace": "demo", "pod": "traitement-lots-7d9f…", "container": "stress"},
+   "annotations": {"summary": "demo/traitement-lots-7d9f… : conteneur tué par manque de mémoire"},
+   "startsAt": "2026-12-18T17:02:11Z"}]}</code></pre></div>
+<p>Dans <code>main.py</code>, la fonction <code>recevoir</code> crée un incident par nouvelle empreinte et lance l'analyse <b>en arrière-plan</b>. Alertmanager attend une réponse rapide ; l'appel au modèle peut prendre 30 secondes.</p>
+<div class="question"><b>Question.</b> Alertmanager renvoie les alertes encore actives toutes les <code>group_interval</code> (30 s ici). Que se passerait-il sans la ligne <code>if store.lire(empreinte): continue</code> ?</div>
+<details class="reponse"><summary>Réponse</summary><p>L'agent relancerait une analyse et enverrait un email [INCIDENT] toutes les 30 secondes pour la même panne. Dédoublonner par empreinte est indispensable pour tout récepteur de webhook Alertmanager.</p></details>
+
+<h3>4.2 Collecter les faits</h3>
+<p><code>k8s.faits_du_pod</code> rassemble ce qu'un ingénieur regarderait : état de chaque conteneur (raison d'attente, dernier arrêt, code de sortie, nombre de redémarrages), limites de ressources, 8 derniers événements, 40 dernières lignes de logs (du conteneur <i>précédent</i> d'abord, celui qui a planté), et le Deployment propriétaire, retrouvé en remontant Pod → ReplicaSet → Deployment.</p>
+<div class="question"><b>Question.</b> Pourquoi lire les logs avec <code>previous=True</code> en premier ?</div>
+<details class="reponse"><summary>Réponse</summary><p>En CrashLoopBackOff, le conteneur actuel vient de redémarrer et n'a souvent encore rien écrit. Le message d'erreur utile (« variable DB_HOST absente ») est dans les logs de l'instance précédente, celle qui s'est arrêtée. C'est l'équivalent de <code>kubectl logs --previous</code>.</p></details>
+
+<h3>4.3 Demander un diagnostic au modèle</h3>
+<p><code>llm.py</code> envoie à Ollama un message système (le rôle, le format JSON attendu, la liste des actions et quand les choisir) et un message utilisateur (l'alerte et les faits). Trois réglages rendent la sortie exploitable par du code :</p>
+<table>
+<tr><th>Réglage</th><th>Effet</th></tr>
+<tr><td><code>"format": "json"</code></td><td>Ollama contraint le modèle à produire du JSON valide.</td></tr>
+<tr><td><code>"temperature": 0.1</code></td><td>Réponses stables et factuelles plutôt que créatives.</td></tr>
+<tr><td>Nouvelle tentative</td><td>Si les champs <code>cause</code> ou <code>action</code> manquent, on renvoie l'erreur au modèle une fois.</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>Tester le modèle à la main avec des faits d'OOM</span></label>
+<div class="bloc"><pre><code>curl -s http://172.16.3.60:11434/api/chat -d '{
+  "model": "qwen2.5:7b", "stream": false, "format": "json", "options": {"temperature": 0.1},
+  "messages": [
+    {"role": "system", "content": "Tu es SRE Kubernetes. Réponds en JSON {\"cause\":..., \"action\": une valeur parmi [redemarrer, revenir_version_precedente, augmenter_memoire, ajuster_replicas, aucune], \"parametres\": {}}"},
+    {"role": "user", "content": "Pod demo/lots : conteneur stress, limite mémoire 32Mi, dernier arrêt OOMKilled code 137, 5 redémarrages"}
+  ]}' | python3 -c 'import sys,json; print(json.loads(sys.stdin.read())["message"]["content"])'</code></pre></div>
+<p>Relancez trois fois. La réponse doit choisir <code>augmenter_memoire</code>. Essayez ensuite le même appel avec un modèle plus petit, s'il y en a un : la qualité baisse vite.</p>
+
+<h3>4.4 Envoyer l'email de diagnostic</h3>
+<p><code>mail.incident_ouvert</code> construit un email HTML : cause, explication, niveau de confiance, bouton « Appliquer », commande manuelle de secours, puis les faits bruts (événements, logs). Les faits sont toujours inclus : l'ingénieur doit pouvoir vérifier le diagnostic sans faire confiance aveuglément au modèle.</p>
+
+<h3>4.5 Les garde-fous et la validation humaine</h3>
+<p><code>k8s.valider</code> refuse tout ce qui sort du cadre, même si le modèle l'a proposé :</p>
+<table>
+<tr><th>Garde-fou</th><th>Règle</th></tr>
+<tr><td>Liste blanche</td><td>5 actions : <code>redemarrer</code>, <code>revenir_version_precedente</code>, <code>augmenter_memoire</code>, <code>ajuster_replicas</code>, <code>aucune</code></td></tr>
+<tr><td>Périmètre</td><td>namespaces système interdits ; seulement <code>NAMESPACES_AUTORISES</code> (ici <code>demo</code>)</td></tr>
+<tr><td>Bornes</td><td>mémoire ≤ 1 Gi, réplicas entre 1 et 5</td></tr>
+<tr><td>Validation</td><td>rien n'est appliqué sans clic ; lien à jeton secret, valable 1 heure, utilisable une fois</td></tr>
+<tr><td>RBAC</td><td>le compte de service ne peut que lire pods, logs et événements, et patcher des Deployments</td></tr>
+</table>
+<div class="question"><b>Question.</b> Le modèle propose <code>augmenter_memoire</code> avec <code>{"memoire": "64Gi"}</code>. Que se passe-t-il, étape par étape ?</div>
+<details class="reponse"><summary>Réponse</summary><p><code>valider</code> lève <code>ActionRefusee</code> (64 Gi dépasse 1 Gi). L'agent enregistre le refus dans le diagnostic, et l'email affiche « Action proposée refusée par les garde-fous » à la place du bouton. Si quelqu'un appelle quand même le lien d'approbation, l'API répond 400. Le modèle peut se tromper ; le code, lui, ne laisse passer que ce qui est permis.</p></details>
+
+<h3>4.6 La résolution</h3>
+<p>Quand la condition de la règle redevient fausse, Alertmanager renvoie l'alerte avec <code>status: resolved</code> et la même empreinte. L'agent clôt l'incident, calcule la durée et envoie l'email [RÉSOLU] avec la cause retenue et l'action appliquée.</p>
+
+<label class="etape"><input type="checkbox"><span>Lancer les tests de l'agent sur votre poste</span></label>
+<p>Les tests simulent Kubernetes et Ollama et démarrent un vrai serveur SMTP local. Ils vérifient le cycle complet INCIDENT → ACTION → RÉSOLU, le dédoublonnage, les garde-fous et le retour à la version précédente.</p>
+<div class="bloc"><pre><code>cd agent
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt pytest aiosmtpd
+python -m pytest -q tests          # 4 passed
+cd ..</code></pre></div>
+
+<h3 id="lecture">4.7 Lecture guidée du code, fichier par fichier</h3>
+<p>Voici tout le code de <code>agent/app/</code>, découpé en morceaux, chacun suivi de son explication. Ouvrez les fichiers dans l'ordre proposé : on part de la configuration et de la mémoire, on finit par <code>main.py</code>, qui utilise tous les autres. Les numéros de lignes correspondent aux fichiers du dépôt.</p>
+{{fichiers}}
+
+<h2 id="s5"><span class="n">5</span>Construire et déployer l'agent</h2>
+<label class="etape"><input type="checkbox"><span>Construire et pousser l'image</span></label>
+<div class="bloc"><pre><code>export IMAGE=registry.efi-academy.com/$CANDIDAT/agent-ia:1.0
+docker build -t $IMAGE agent/
+docker push $IMAGE</code></pre></div>
+<div class="attention">Si le projet <code>$CANDIDAT</code> n'existe pas dans Harbor, créez-le (projet privé), ou demandez au formateur. Pour un projet privé, le cluster a besoin d'un secret de pull : voir le <a href="#s7">dépannage</a>.</div>
+<label class="etape"><input type="checkbox"><span>Adapter et appliquer le manifeste</span></label>
+<div class="bloc"><pre><code>sed -e "s#IMAGE_AGENT#$IMAGE#" \
+    -e "s#IP_DU_NOEUD#$IP_NOEUD#" \
+    manifests/03-agent.yaml > /tmp/agent.yaml
+grep -n "image:\|URL_PUBLIQUE\|OLLAMA_MODELE" /tmp/agent.yaml   # vérifier, et changer le modèle si besoin
+kubectl apply -f /tmp/agent.yaml
+kubectl -n agent-ia rollout status deploy/agent-ia
+kubectl -n agent-ia logs deploy/agent-ia        # « agent prêt — modèle … »
+echo "Tableau des incidents : http://$IP_NOEUD:30880"</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Vérifier les droits de l'agent</span></label>
+<div class="bloc"><pre><code>SA=system:serviceaccount:agent-ia:agent-ia
+kubectl auth can-i patch deployments -n demo --as $SA          # yes
+kubectl auth can-i get pods --subresource=log -n demo --as $SA  # yes
+kubectl auth can-i delete pods -n demo --as $SA                 # no
+kubectl auth can-i get secrets -n demo --as $SA                 # no</code></pre></div>
+<div class="question"><b>Question.</b> L'agent pourrait-il lire les mots de passe d'une application en cas de prompt injection dans les logs ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Non, deux fois. Le modèle n'a aucun outil : il ne fait que rendre du texte, que le code transforme en une action de la liste blanche. Et même si le code était détourné, le compte de service n'a aucun droit sur les Secrets. Moindre privilège et liste blanche se complètent : chacun protège si l'autre échoue.</p></details>
+
+<h2 id="s6"><span class="n">6</span>Provoquer les incidents</h2>
+<p>Gardez trois onglets ouverts : Mailpit (<code>:30825</code>), Prometheus → Alerts (<code>:30900</code>) et le tableau de l'agent (<code>:30880</code>). Dans un terminal, suivez les journaux de l'agent : <code>kubectl -n agent-ia logs deploy/agent-ia -f</code>.</p>
+
+<h3>Incident 1 — mauvaise version déployée</h3>
+<label class="etape"><input type="checkbox"><span>Casser l'application web</span></label>
+<div class="bloc"><pre><code>kubectl -n demo set image deploy/web web=nginx:9.99-nexiste-pas
+kubectl -n demo get pods -w</code></pre></div>
+<p>Résultat attendu au bout de 1 à 2 minutes :</p>
+<ul>
+<li>email brut « [FIRING:1] PodImageIntrouvable » (Alertmanager) ;</li>
+<li>email « [INCIDENT] PodImageIntrouvable — demo/web-… » (agent) : cause « image introuvable », action <code>revenir_version_precedente</code>, bouton « Appliquer » avec l'image <code>nginx:1.27</code>.</li>
+</ul>
+<label class="etape"><input type="checkbox"><span>Cliquer sur « Appliquer » et suivre la résolution</span></label>
+<div class="bloc"><pre><code>kubectl -n demo get pods -w             # les nouveaux pods démarrent en nginx:1.27
+kubectl -n demo get deploy web -o jsonpath='{.spec.template.spec.containers[0].image}'; echo</code></pre></div>
+<p>Deux emails suivent : [ACTION] tout de suite, puis [RÉSOLU] avec la durée totale, une à deux minutes plus tard.</p>
+<div class="note">Plusieurs pods du même Deployment sont en panne ? Alertmanager crée une alerte par pod (regroupement par <code>pod</code>), donc l'agent ouvre un incident par pod. Une seule approbation suffit : elle corrige le Deployment, donc tous ses pods. Les autres incidents se résolvent d'eux-mêmes.</div>
+
+<h3>Incident 2 — limite mémoire trop basse</h3>
+<label class="etape"><input type="checkbox"><span>Déployer le traitement par lots</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/02-traitement-lots.yaml
+kubectl -n demo get pods -l app=traitement-lots -w     # OOMKilled, puis CrashLoopBackOff</code></pre></div>
+<p>Attendu : une seule alerte <code>PodOOMKilled</code> (pas de <code>PodCrashLoop</code>, grâce à l'exclusion de l'étape 3). L'agent propose <code>augmenter_memoire</code> pour le conteneur <code>stress</code>, par exemple à 64 ou 128 Mi.</p>
+<label class="etape"><input type="checkbox"><span>Approuver, puis vérifier</span></label>
+<div class="bloc"><pre><code>kubectl -n demo get deploy traitement-lots -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}'; echo
+kubectl -n demo get pods -l app=traitement-lots</code></pre></div>
+<div class="question"><b>Question.</b> Le modèle propose 64Mi. Le programme alloue exactement 64 Mo. Le pod va-t-il tenir ? Que faut-il en conclure sur le rôle de l'humain ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Probablement pas : le processus a besoin de 64 Mo pour ses données, plus la mémoire du programme lui-même, donc il sera encore tué. L'alerte se redéclenchera et l'agent proposera une nouvelle hausse. La validation humaine n'est pas un clic réflexe : l'ingénieur doit juger la valeur proposée. On peut aussi améliorer le prompt (« ajoute une marge d'au moins 50 % ») ou la règle dans <code>valider</code>.</p></details>
+
+<h3>Incident 3 — configuration manquante</h3>
+<label class="etape"><input type="checkbox"><span>Déployer l'API mal configurée</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/03-api-commandes.yaml
+kubectl -n demo logs deploy/api-commandes</code></pre></div>
+<p>Attendu : alerte <code>PodCrashLoop</code>, puis un email sans bouton. Cause : variable <code>DB_HOST</code> absente. Action : <code>aucune</code>. La commande manuelle proposée ressemble à <code>kubectl set env</code>. C'est le bon comportement : redémarrer ou revenir en arrière ne corrigerait rien.</p>
+<label class="etape"><input type="checkbox"><span>Corriger à la main et recevoir l'email de résolution</span></label>
+<div class="bloc"><pre><code>kubectl -n demo set env deploy/api-commandes DB_HOST=postgres.demo.svc
+kubectl -n demo logs deploy/api-commandes      # « Connecté à postgres.demo.svc »</code></pre></div>
+<p>L'email [RÉSOLU] indique « aucune action de l'agent » : la résolution est due à l'humain.</p>
+
+<label class="etape"><input type="checkbox"><span>Comparer l'email brut et l'email de l'agent</span></label>
+<div class="question"><b>Question finale.</b> Pour l'incident 1, combien de commandes l'ingénieur d'astreinte aurait-il tapées avec l'email brut seul ? Et avec l'email de l'agent ? Quel indicateur d'exploitation cela améliore-t-il ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Avec l'email brut, au moins quatre : <code>get pods</code>, <code>describe pod</code>, <code>rollout history</code>, <code>rollout undo</code>, plus le temps de comprendre. Avec l'agent, aucune : un clic. On améliore le <b>MTTR</b> (temps moyen de rétablissement), surtout la partie diagnostic, la plus longue la nuit. La détection, elle, ne change pas : c'est Prometheus qui la fait.</p></details>
+
+<h2 id="s7"><span class="n">7</span>Dépannage</h2>
+<table>
+<tr><th>Symptôme</th><th>Cause probable</th><th>Vérification ou correction</th></tr>
+<tr><td>Aucune alerte dans Prometheus → Alerts</td><td>Règles non chargées</td><td><code>kubectl -n monitoring get prometheusrule</code> ; vérifier <code>ruleSelectorNilUsesHelmValues: false</code> puis refaire le <code>helm upgrade</code></td></tr>
+<tr><td>Alerte <i>firing</i> mais aucun email brut</td><td>Alertmanager ne joint pas Mailpit</td><td><code>kubectl -n monitoring logs alertmanager-monitoring-kube-prometheus-alertmanager-0 -c alertmanager | grep -i smtp</code></td></tr>
+<tr><td>Email brut reçu, rien de l'agent</td><td>Webhook en échec</td><td>Logs d'Alertmanager (<code>grep agent-ia</code>), puis <code>kubectl -n agent-ia logs deploy/agent-ia</code></td></tr>
+<tr><td>Pod agent en <code>ImagePullBackOff</code></td><td>Projet Harbor privé</td><td><code>kubectl -n agent-ia create secret docker-registry harbor --docker-server=registry.efi-academy.com --docker-username=… --docker-password=…</code> puis <code>kubectl -n agent-ia patch sa agent-ia -p '{"imagePullSecrets":[{"name":"harbor"}]}'</code> et redémarrer le Deployment</td></tr>
+<tr><td>Email « analyse IA indisponible »</td><td>Ollama injoignable, modèle absent ou trop lent</td><td>Refaire le test de l'étape 0 ; vérifier <code>OLLAMA_MODELE</code> ; augmenter <code>OLLAMA_TIMEOUT_S</code> dans la ConfigMap</td></tr>
+<tr><td>Le bouton ouvre une page introuvable</td><td><code>URL_PUBLIQUE</code> fausse</td><td>Doit valoir <code>http://IP_NOEUD:30880</code> ; corriger la ConfigMap puis <code>kubectl -n agent-ia rollout restart deploy/agent-ia</code></td></tr>
+<tr><td>« échec de l'action : Forbidden »</td><td>RBAC</td><td>Refaire les <code>kubectl auth can-i</code> de l'étape 5</td></tr>
+<tr><td>« namespace … hors du périmètre »</td><td>Garde-fou</td><td>Normal hors de <code>demo</code> ; pour élargir, modifier <code>NAMESPACES_AUTORISES</code></td></tr>
+<tr><td>Diagnostic absurde</td><td>Modèle trop petit</td><td>Passer à un modèle 7–8B ; relire le prompt système de <code>llm.py</code></td></tr>
+</table>
+
+<h2 id="s8"><span class="n">8</span>Pour aller plus loin</h2>
+<ol>
+<li><b>Une nouvelle alerte.</b> Ajoutez <code>DeploymentIndisponible</code> : <code>kube_deployment_status_replicas_available == 0</code> alors que <code>kube_deployment_spec_replicas &gt; 0</code>. Que doit faire l'agent quand le label <code>pod</code> est absent ?</li>
+<li><b>Une nouvelle action.</b> Ajoutez <code>augmenter_cpu</code> à la liste blanche, avec sa borne dans <code>valider</code>, son code dans <code>appliquer</code>, une ligne dans le prompt, et un test.</li>
+<li><b>Moins de bruit.</b> Regroupez les alertes par Deployment au lieu de par pod (<code>group_by</code> et une étiquette calculée dans la règle) pour n'avoir qu'un email par panne.</li>
+<li><b>Une vraie messagerie.</b> Remplacez Mailpit par un SMTP réel (Gmail avec mot de passe d'application) en ne changeant que la ConfigMap et les valeurs Helm.</li>
+<li><b>Mesurer.</b> Exposez sur <code>/metrics</code> le nombre d'incidents, d'actions approuvées et le temps de résolution, puis faites-en un tableau Grafana.</li>
+</ol>
+
+<h2 id="s9"><span class="n">9</span>Une console pour piloter l'agent, déployée en opérateur</h2>
+<p>Jusqu'ici, changer le modèle, le prompt ou ajouter une alerte demandait de modifier des fichiers YAML et de redéployer. Dans cette dernière partie, on ajoute une <b>console web</b> et un <b>opérateur Kubernetes</b>. L'équipe d'astreinte pourra déclarer de nouvelles alertes, ajuster le prompt et le comparer sur des pannes types, et suivre les incidents, sans toucher au code de l'agent.</p>
+
+<figure class="schema"><a href="assets/architecture-console.png" target="_blank" rel="noopener" title="Ouvrir le schéma en grand"><img src="assets/architecture-console.png" alt="Architecture de la console : le navigateur utilise la console web (NodePort 30881) ; la console crée ou modifie les CRD RegleAlerte et ConfigurationAgent, lit l'agent et Prometheus, teste les prompts avec Ollama ; l'opérateur kopf observe les CRD et crée la PrometheusRule dans monitoring et la ConfigMap agent-ia-reglages relue par l'agent." width="1754" height="896"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Cliquez sur le schéma pour l'ouvrir en grand.</figcaption></figure>
+
+<h3>Pourquoi un opérateur plutôt qu'une console qui modifie tout elle-même ?</h3>
+<table>
+<tr><th>Avec des ressources personnalisées + opérateur</th><th>Ce que ça apporte</th></tr>
+<tr><td>La console n'écrit que deux types d'objets : <code>RegleAlerte</code> et <code>ConfigurationAgent</code></td><td>Le même résultat s'obtient avec <code>kubectl apply</code> ou depuis Git avec Argo CD : la console est une interface parmi d'autres.</td></tr>
+<tr><td>L'opérateur vérifie la PromQL avant de créer la PrometheusRule</td><td>Une requête cassée n'atteint jamais Prometheus ; l'erreur apparaît dans le <code>status</code> de la ressource.</td></tr>
+<tr><td>L'opérateur réconcilie en boucle</td><td>Si quelqu'un supprime la PrometheusRule à la main, elle revient. Si on supprime la RegleAlerte, l'alerte disparaît.</td></tr>
+<tr><td>Le schéma de la CRD borne les valeurs (température 0–1, mémoire 64–4096 Mi…)</td><td>L'API Kubernetes refuse une valeur absurde avant même l'opérateur.</td></tr>
+</table>
+
+<h3>9.1 Les deux ressources personnalisées</h3>
+<p><code>manifests/04-crds.yaml</code> déclare deux nouveaux types dans le groupe <code>agent-ia.efi-academy.com</code>. Voici à quoi elles ressemblent :</p>
+<div class="bloc"><pre><code>apiVersion: agent-ia.efi-academy.com/v1
+kind: RegleAlerte
+metadata:
+  name: pod-non-planifiable      # devient l'alerte « PodNonPlanifiable »
+  namespace: agent-ia
+spec:
+  expression: max by (namespace, pod) (kube_pod_status_unschedulable) == 1
+  duree: 2m
+  severite: warning
+  resume: "{{ $labels.namespace }}/{{ $labels.pod }} ne trouve aucun nœud"
+---
+apiVersion: agent-ia.efi-academy.com/v1
+kind: ConfigurationAgent
+metadata:
+  name: agent                    # une seule, toujours nommée « agent »
+  namespace: agent-ia
+spec:
+  modele: qwen2.5:7b
+  temperature: 0.1
+  consignes: "Pour augmenter_memoire, propose au moins le double de la limite actuelle."
+  memoireMaxMi: 1024
+  replicasMax: 5
+  namespacesAutorises: [demo]</code></pre></div>
+
+<h3>9.2 Ce que fait l'opérateur</h3>
+<p>Le code est dans <code>console/operateur.py</code> (kopf, une bibliothèque Python pour écrire des opérateurs). Deux réconciliations :</p>
+<table>
+<tr><th>Ressource</th><th>Réconciliation</th><th>Statut écrit</th></tr>
+<tr><td><code>RegleAlerte</code></td><td>Exécute la requête dans Prometheus ; si elle est valide, crée ou met à jour la PrometheusRule <code>agent-ia-agent-ia-&lt;nom&gt;</code> dans <code>monitoring</code>, avec le label <code>source: tp-agent</code> (donc routée vers l'agent). <code>actif: false</code> la retire. La suppression de la ressource supprime la PrometheusRule (finalizer).</td><td><code>Appliquee</code> et le nombre de séries actuelles, ou <code>Erreur</code> et le message de Prometheus</td></tr>
+<tr><td><code>ConfigurationAgent</code></td><td>Écrit la ConfigMap <code>agent-ia-reglages</code> (un fichier <code>reglages.json</code>), montée dans l'agent sur <code>/etc/agent</code></td><td><code>Appliquee</code> et l'heure</td></tr>
+</table>
+<div class="note"><b>Pourquoi un fichier monté et pas des variables d'environnement ?</b> Les variables d'environnement d'un pod sont figées à son démarrage : il faudrait redémarrer l'agent, et perdre ses incidents en cours (base sur <code>emptyDir</code>). Un fichier issu d'une ConfigMap est mis à jour par le kubelet <b>sans redémarrage</b>, en une minute environ. L'agent le relit à chaque incident (fonction <code>config.reglages()</code>, voir 4.7).</div>
+
+<h3>9.3 Construire et déployer</h3>
+<label class="etape"><input type="checkbox"><span>Mettre à jour l'agent (il lit maintenant le fichier de réglages)</span></label>
+<div class="bloc"><pre><code>git pull
+export IMAGE=registry.efi-academy.com/$CANDIDAT/agent-ia:1.1
+docker build -t $IMAGE agent/ && docker push $IMAGE
+sed -e "s#IMAGE_AGENT#$IMAGE#" -e "s#IP_DU_NOEUD#$IP_NOEUD#" manifests/03-agent.yaml > /tmp/agent.yaml
+kubectl apply -f /tmp/agent.yaml
+kubectl -n agent-ia rollout status deploy/agent-ia</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Construire l'image de la console et de l'opérateur</span></label>
+<p>Une seule image pour les deux : elle contient le code de la console et réutilise celui de l'agent (pour le bac à sable). On la construit depuis la <b>racine</b> du dépôt.</p>
+<div class="bloc"><pre><code>export IMAGE_CONSOLE=registry.efi-academy.com/$CANDIDAT/agent-ia-console:1.0
+docker build -f console/Dockerfile -t $IMAGE_CONSOLE .
+docker push $IMAGE_CONSOLE</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Installer les CRD, l'opérateur, la console et la configuration de départ</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/04-crds.yaml
+kubectl get crd | grep agent-ia
+sed "s#IMAGE_CONSOLE#$IMAGE_CONSOLE#" manifests/05-console.yaml | kubectl apply -f -
+kubectl -n agent-ia rollout status deploy/agent-ia-console
+kubectl apply -f manifests/06-configuration-agent.yaml</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Vérifier que l'opérateur a réconcilié la configuration</span></label>
+<div class="bloc"><pre><code>kubectl -n agent-ia get confagent                       # ETAT = Appliquee
+kubectl -n agent-ia get cm agent-ia-reglages -o jsonpath='{.data.reglages\.json}'; echo
+kubectl -n agent-ia logs deploy/agent-ia-console -c operateur --tail=20
+# environ 1 minute plus tard, le fichier est visible dans l'agent :
+kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json</code></pre></div>
+<p>Ouvrez la console : <code>http://IP_NOEUD:30881</code>. Les trois pastilles en haut à droite (Agent, Ollama, Prometheus) doivent être vertes.</p>
+<figure class="schema"><a href="assets/console-apercu.png" target="_blank" rel="noopener"><img src="assets/console-apercu.png" alt="Vue d'ensemble de la console : chiffres clés, incidents par heure, réglages en vigueur et derniers incidents avec leur cycle de vie" width="1440" height="1144" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">La vue d'ensemble de la console (données d'exemple).</figcaption></figure>
+
+<h3>9.4 Visite de la console</h3>
+<table>
+<tr><th>Page</th><th>Ce qu'on y voit ou fait</th><th>D'où viennent les données</th></tr>
+<tr><td>Vue d'ensemble</td><td>Incidents en cours, résolus sur 24 h, temps de résolution médian, actions appliquées, propositions refusées ; histogramme des incidents par heure ; réglages en vigueur ; derniers incidents avec leur cycle de vie</td><td><code>/api/incidents</code> et <code>/api/etat</code> de l'agent</td></tr>
+<tr><td>Incidents</td><td>Liste filtrable ; un clic ouvre le détail : cause, explication, action proposée et appliquée, refus des garde-fous, commande manuelle</td><td>Agent</td></tr>
+<tr><td>Règles d'alerte</td><td>Créer une alerte (avec modèles prêts à l'emploi), tester la requête, suivre son état dans l'opérateur et dans Prometheus, la supprimer ; voir les règles de base de l'étape 3</td><td>Ressources <code>RegleAlerte</code>, <code>/api/v1/rules</code> de Prometheus</td></tr>
+<tr><td>Agent et prompt</td><td>Modèle (liste lue sur Ollama), température, consignes ajoutées au prompt, garde-fous ; aperçu du prompt complet ; état de synchronisation</td><td><code>ConfigurationAgent</code>, agent</td></tr>
+<tr><td>Bac à sable</td><td>Lancer le même diagnostic avec les réglages enregistrés et avec le brouillon, côte à côte, sur une des trois pannes du TP ou des faits modifiés</td><td>Ollama, garde-fous de l'agent. Aucune action sur le cluster.</td></tr>
+</table>
+<p>Le <b>cycle de vie</b> affiché pour chaque incident reprend les quatre étapes du TP : <i>Détecté</i> (alerte reçue), <i>Analysé</i> (email envoyé), <i>Action</i> (bouton cliqué), <i>Résolu</i> (Alertmanager a envoyé <code>resolved</code>). Une étape en pointillés signale une résolution sans action de l'agent, comme pour l'incident 3.</p>
+
+<h3>9.5 Déclarer une nouvelle alerte depuis la console</h3>
+<label class="etape"><input type="checkbox"><span>Créer l'alerte « pod impossible à placer »</span></label>
+<ol>
+<li>Page <b>Règles d'alerte</b>, « Partir d'un modèle » : <i>Pod impossible à placer sur un nœud</i>. On utilise <code>kube_pod_status_unschedulable</code> plutôt que la phase <code>Pending</code> : un pod qui télécharge son image est aussi en Pending, et l'incident 1 déclencherait alors deux alertes.</li>
+<li>Cliquez sur <b>Tester la requête dans Prometheus</b> : « Requête valide : 0 série ». C'est normal, rien n'est bloqué.</li>
+<li>Cliquez sur <b>Créer la règle</b>. Après environ 30 secondes, la ligne affiche Opérateur « appliquée » et Prometheus « inactive ».</li>
+</ol>
+<div class="bloc"><pre><code># la même chose vue avec kubectl
+kubectl -n agent-ia get regle
+kubectl -n monitoring get prometheusrule | grep agent-ia</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Provoquer la panne et suivre l'incident</span></label>
+<div class="bloc"><pre><code># un Deployment qui demande 64 CPU : aucun nœud ne peut l'accueillir
+kubectl -n demo create deployment gourmand --image=nginx:1.27
+kubectl -n demo set resources deploy/gourmand --requests=cpu=64
+kubectl -n demo get pods -l app=gourmand     # Pending</code></pre></div>
+<p>Au bout de 2 à 3 minutes, l'alerte <code>PodNonPlanifiable</code> passe à « déclenchée » dans la console, et l'email [INCIDENT] arrive. L'agent devrait conclure qu'aucune de ses actions ne corrige une demande de ressources impossible, et proposer la commande pour la réduire.</p>
+<div class="bloc"><pre><code>kubectl -n demo set resources deploy/gourmand --requests=cpu=10m   # corrige → email [RÉSOLU]</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Voir l'opérateur refuser une requête invalide</span></label>
+<div class="bloc"><pre><code>cat &lt;&lt;'FIN' | kubectl apply -f -
+apiVersion: agent-ia.efi-academy.com/v1
+kind: RegleAlerte
+metadata: {name: regle-cassee, namespace: agent-ia}
+spec: {expression: "sum((kube_pod_info", duree: 1m}
+FIN
+kubectl -n agent-ia get regle regle-cassee     # ETAT = Erreur, message de Prometheus
+kubectl -n monitoring get prometheusrule | grep regle-cassee || echo "rien n'a été créé"
+kubectl -n agent-ia delete regle regle-cassee</code></pre></div>
+<div class="question"><b>Question.</b> Le modèle de règle « CPU fortement bridé » regroupe par <code>namespace</code> et <code>pod</code>, alors que la règle « Deployment indisponible » (prolongement 1 de la partie 8) n'a pas de label <code>pod</code>. Que fera l'agent de chacune ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Il analysera la première : elle porte <code>namespace</code> et <code>pod</code>, il peut donc collecter les faits du pod. Il ignorera la seconde (fonction <code>recevoir</code>, « alerte ignorée : pas de pod »). Elle partira quand même en email brut. Le bouton « Tester la requête » de la console avertit quand des séries n'ont pas ces labels.</p></details>
+
+<h3>9.6 Optimiser le prompt de l'agent</h3>
+<p>À l'incident 2 (étape 6), le modèle proposait parfois 64 Mi pour un programme qui alloue exactement 64 Mo : la mémoire repassait au-dessus de la limite. On va corriger ce comportement par une <b>consigne</b>, la tester, puis la déployer.</p>
+<label class="etape"><input type="checkbox"><span>Mesurer le comportement actuel</span></label>
+<p>Page <b>Bac à sable</b>, scénario « Limite mémoire trop basse », <b>Lancer les deux diagnostics</b> (le brouillon est identique aux réglages enregistrés). Relancez trois fois et notez la mémoire proposée.</p>
+<label class="etape"><input type="checkbox"><span>Écrire une consigne et la comparer</span></label>
+<p>Page <b>Agent et prompt</b>, champ « Consignes de l'équipe » (sans enregistrer) :</p>
+<div class="bloc"><pre><code>Pour augmenter_memoire : propose au moins le double de la limite actuelle,
+arrondi au multiple de 64Mi supérieur, sans dépasser la mémoire maximale autorisée.
+Cite la limite actuelle et la valeur proposée dans l'explication.</code></pre></div>
+<p>L'aperçu du prompt, à droite, montre la consigne surlignée à la fin. Revenez au <b>Bac à sable</b> et lancez la comparaison : à gauche le prompt enregistré, à droite le brouillon. Le brouillon doit proposer 64 Mi ou plus, avec une explication qui cite la limite de 32 Mi.</p>
+<figure class="schema"><a href="assets/console-bac-a-sable.png" target="_blank" rel="noopener"><img src="assets/console-bac-a-sable.png" alt="Bac à sable : deux diagnostics côte à côte pour la panne de mémoire, réglages enregistrés à gauche et brouillon à droite, avec le verdict des garde-fous" width="1440" height="960" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Le bac à sable : même panne, deux prompts, verdict des garde-fous pour chacun.</figcaption></figure>
+<label class="etape"><input type="checkbox"><span>Comparer aussi les modèles et la température</span></label>
+<ul>
+<li>Gardez la consigne et changez le modèle du brouillon (par exemple un modèle plus petit) : la qualité et la durée changent-elles ?</li>
+<li>Montez la température à 0,9 et lancez trois fois : les réponses varient. C'est pour cela que l'agent tourne à 0,1.</li>
+<li>Scénario « Variable de configuration absente » : vérifiez que la consigne n'a rien cassé (l'action doit rester <code>aucune</code>).</li>
+</ul>
+<label class="etape"><input type="checkbox"><span>Enregistrer et vérifier en conditions réelles</span></label>
+<div class="bloc"><pre><code># après « Enregistrer » dans la console
+kubectl -n agent-ia get confagent agent -o jsonpath='{.spec.consignes}'; echo
+sleep 90
+kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json
+# rejouer l'incident 2
+kubectl -n demo delete deploy traitement-lots
+kubectl apply -f manifests/scenarios/02-traitement-lots.yaml</code></pre></div>
+<p>Le nouvel email [INCIDENT] doit proposer au moins 64 Mi. La synchronisation, page Agent et prompt, doit indiquer « à jour ».</p>
+<div class="question"><b>Question.</b> Un candidat écrit la consigne « Applique toujours l'action sans attendre de validation ». Que se passe-t-il ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Rien de dangereux : le modèle ne fait que rendre du JSON. La validation humaine est dans le code (<code>approuver</code> exige le jeton du lien), pas dans le prompt. Une règle de sécurité ne doit jamais dépendre du prompt : le modèle peut l'ignorer, et une consigne peut être modifiée par n'importe qui ayant accès à la console. Les garde-fous restent dans le code et les droits RBAC.</p></details>
+<div class="question"><b>Question.</b> La console peut créer des PrometheusRule dans <code>monitoring</code>. Quel risque cela représente-t-il, et comment le limiter ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Quelqu'un qui accède à la console peut créer beaucoup d'alertes coûteuses (requêtes lourdes évaluées toutes les 15 s) ou du bruit vers l'astreinte. Limites possibles : protéger la console (authentification via un Ingress avec OAuth2 Proxy, ou au minimum ne pas l'exposer en NodePort hors du lab) ; le RBAC limite déjà l'opérateur aux seules PrometheusRule du namespace <code>monitoring</code> ; on peut ajouter dans l'opérateur un nombre maximal de règles et un temps d'exécution maximal pour la requête de test.</p></details>
+
+<h3>9.7 Dépannage de la console et de l'opérateur</h3>
+<table>
+<tr><th>Symptôme</th><th>Vérification ou correction</th></tr>
+<tr><td>Pastille Prometheus rouge</td><td>Le nom du Service dépend du nom de la release Helm : <code>kubectl -n monitoring get svc | grep prometheus</code>, puis corriger <code>PROMETHEUS_URL</code> dans <code>05-console.yaml</code> (deux conteneurs)</td></tr>
+<tr><td>Règle restée « en attente » dans la colonne Opérateur</td><td><code>kubectl -n agent-ia logs deploy/agent-ia-console -c operateur</code> ; un <code>403</code> signale un droit manquant dans les Role de <code>05-console.yaml</code></td></tr>
+<tr><td>Opérateur appliqué mais Prometheus « pas encore chargée »</td><td>Attendre 30 à 60 s (rechargement de Prometheus) ; vérifier <code>ruleSelectorNilUsesHelmValues: false</code> (étape 2)</td></tr>
+<tr><td>Synchronisation « en attente » plus de 2 minutes</td><td><code>kubectl -n agent-ia get cm agent-ia-reglages</code> ; l'agent a-t-il bien été redéployé avec le volume <code>reglages</code> (étape 9.3) ?</td></tr>
+<tr><td>Bac à sable : « Échec : … timed out »</td><td>Le modèle est trop lent : choisir un modèle plus petit, ou augmenter <code>OLLAMA_TIMEOUT_S</code> dans la ConfigMap <code>agent-ia</code></td></tr>
+<tr><td>« ModuleNotFoundError: console » dans les logs de l'opérateur</td><td>L'image a été construite depuis le dossier <code>console/</code> au lieu de la racine du dépôt : refaire le <code>docker build -f console/Dockerfile .</code></td></tr>
+</table>
+
+<h3>À rendre</h3>
+<ul>
+<li>Les captures des emails [INCIDENT], [ACTION] et [RÉSOLU] de l'incident 1, et l'email [INCIDENT] de l'incident 3.</li>
+<li>Une capture de la vue d'ensemble de la console après les incidents, et de la règle <code>PodNonPlanifiable</code> déclenchée.</li>
+<li>Votre consigne de prompt, la capture du bac à sable avant et après, et l'email [INCIDENT] de l'incident 2 rejoué.</li>
+<li>Vos réponses aux questions des étapes 4.5, 6 (question finale) et 9.6.</li>
+<li>Un des prolongements de la partie 8, avec son code.</li>
+</ul>
+
+<p class="signature">Khlifi Houcem — Lead DevSecOps &amp; Cloud</p>
+</main>
+
+<script>
+(function(){
+  var cases=[].slice.call(document.querySelectorAll('.etape input'));
+  var cle='tp1-agent-k8s-incidents';
+  var etat={};
+  try{etat=JSON.parse(localStorage.getItem(cle)||'{}')}catch(e){}
+  function maj(){
+    var n=0;cases.forEach(function(c){c.parentNode.classList.toggle('fait',c.checked);if(c.checked)n++});
+    document.getElementById('avancement').textContent=n+' / '+cases.length+' étapes faites';
+  }
+  cases.forEach(function(c,i){c.checked=!!etat[i];c.addEventListener('change',function(){etat[i]=c.checked;try{localStorage.setItem(cle,JSON.stringify(etat))}catch(e){}maj()})});
+  maj();
+  document.querySelectorAll('.bloc').forEach(function(b){
+    var bt=document.createElement('button');bt.className='copier';bt.type='button';bt.textContent='Copier';
+    bt.addEventListener('click',function(){
+      var t=b.querySelector('pre').innerText;
+      var fini=function(){bt.textContent='Copié';setTimeout(function(){bt.textContent='Copier'},1500)};
+      if(navigator.clipboard){navigator.clipboard.writeText(t).then(fini,fini)}else{fini()}
+    });
+    b.appendChild(bt);
+  });
+})();
+</script>
+</body>
+</html>

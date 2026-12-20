@@ -1,0 +1,55 @@
+# Étape 2 — valeurs du chart kube-prometheus-stack (Prometheus, Alertmanager, Grafana, kube-state-metrics).
+# helm upgrade --install monitoring prometheus-community/kube-prometheus-stack -n monitoring --create-namespace -f 01-prometheus-values.yaml
+
+grafana:
+  adminPassword: admin-tp           # à changer
+  service:
+    type: NodePort
+    nodePort: 30300
+
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 30900
+  prometheusSpec:
+    # prendre TOUTES les PrometheusRule / ServiceMonitor du cluster, pas seulement celles du chart
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    evaluationInterval: 15s
+    retention: 2d
+
+alertmanager:
+  service:
+    type: NodePort
+    nodePort: 30903
+  config:
+    global:
+      resolve_timeout: 5m
+      smtp_smarthost: mailpit.mailpit.svc:1025
+      smtp_from: alertmanager@lab.local
+      smtp_require_tls: false
+    route:
+      receiver: "null"                       # par défaut : on ignore (alertes du chart)
+      group_by: [alertname, namespace, pod]
+      group_wait: 10s
+      group_interval: 30s
+      repeat_interval: 1h
+      routes:
+        # nos alertes (label source=tp-agent) partent vers l'agent IA…
+        - receiver: agent-ia
+          matchers: ['source="tp-agent"']
+          continue: true
+        # … et aussi en email « brut », pour comparer avec l'email de l'agent
+        - receiver: email-brut
+          matchers: ['source="tp-agent"']
+    receivers:
+      - name: "null"
+      - name: agent-ia
+        webhook_configs:
+          - url: http://agent-ia.agent-ia.svc:8080/alertmanager
+            send_resolved: true
+      - name: email-brut
+        email_configs:
+          - to: astreinte@lab.local
+            send_resolved: true

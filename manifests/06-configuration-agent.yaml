@@ -1,0 +1,14 @@
+# Partie 9 — la configuration de départ de l'agent (modifiable ensuite depuis la console).
+apiVersion: agent-ia.efi-academy.com/v1
+kind: ConfigurationAgent
+metadata:
+  name: agent
+  namespace: agent-ia
+spec:
+  modele: qwen2.5:7b            # le même que dans la ConfigMap agent-ia
+  temperature: 0.1
+  consignes: ""
+  lignesLogs: 40
+  memoireMaxMi: 1024
+  replicasMax: 5
+  namespacesAutorises: [demo]

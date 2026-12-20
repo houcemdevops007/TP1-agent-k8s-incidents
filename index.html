@@ -1,0 +1,1049 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TP — Agent IA d'incidents Kubernetes</title>
+<style>
+:root{--fond:#f6f7f4;--papier:#fff;--encre:#1d2521;--doux:#5b6660;--trait:#dfe3dc;--vert:#0b6e4f;--vert-clair:#e3f1ea;--rouge:#b42318;--rouge-clair:#fdecea;--ambre:#9a6700;--ambre-clair:#fff4d6;--code:#16201b}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--fond);color:var(--encre);font:16px/1.6 "Source Sans 3","Segoe UI",system-ui,sans-serif}
+header.tete{background:var(--code);color:#e8efe9;padding:48px 24px 40px}
+.tete .cadre,.page{max-width:900px;margin:0 auto}
+.tete small{color:#8fd3b3;font-weight:600;letter-spacing:.02em}
+.tete h1{font-size:2.3rem;line-height:1.15;margin:.3em 0 .4em}
+.tete p{max-width:68ch;color:#c4d0c8;margin:0}
+.meta{display:flex;gap:18px;flex-wrap:wrap;margin-top:22px;color:#c4d0c8;font-size:.95rem}
+.meta b{color:#fff}
+nav.sommaire{position:sticky;top:0;z-index:5;background:var(--papier);border-bottom:1px solid var(--trait)}
+nav.sommaire .page{display:flex;gap:4px;overflow-x:auto;padding:8px 24px;align-items:center}
+nav.sommaire a{white-space:nowrap;color:var(--doux);text-decoration:none;padding:4px 10px;border-radius:4px;font-size:.92rem}
+nav.sommaire a:hover,nav.sommaire a:focus-visible{background:var(--vert-clair);color:var(--vert)}
+.avancement{margin-left:auto;font-size:.85rem;color:var(--doux);white-space:nowrap;padding-left:12px}
+.page{padding:8px 24px 80px}
+h2,h3{scroll-margin-top:56px}
+h2{font-size:1.6rem;margin:2.4em 0 .5em;padding-top:.6em;border-top:2px solid var(--encre);display:flex;gap:.5em;align-items:baseline}
+h2 .n{font-variant-numeric:tabular-nums;color:var(--vert)}
+h3{font-size:1.15rem;margin:1.8em 0 .4em}
+p,li{max-width:74ch}
+code{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.88em;background:#eceee8;padding:.1em .35em;border-radius:3px}
+.bloc{position:relative;margin:12px 0 18px}
+pre{margin:0;background:var(--code);color:#dbe7df;padding:16px 18px;border-radius:6px;overflow-x:auto;font:13.5px/1.55 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+pre code{background:none;padding:0;font-size:inherit;color:inherit}
+.copier{position:absolute;top:8px;right:8px;background:#2c3a33;color:#dbe7df;border:0;border-radius:4px;padding:4px 10px;font-size:.8rem;cursor:pointer}
+.copier:hover,.copier:focus-visible{background:var(--vert);outline:none}
+.etape{display:flex;gap:10px;align-items:flex-start;margin:22px 0 4px;font-weight:600}
+.etape input{width:18px;height:18px;margin-top:4px;accent-color:var(--vert);flex:none}
+.etape.fait span{color:var(--doux);text-decoration:line-through}
+.note,.attention,.question{border-left:4px solid var(--vert);background:var(--vert-clair);padding:12px 16px;margin:16px 0;border-radius:0 4px 4px 0}
+.attention{border-color:var(--ambre);background:var(--ambre-clair)}
+.question{border-color:var(--encre);background:var(--papier)}
+details.reponse{margin:-8px 0 16px;padding:0 16px 8px;background:var(--papier);border-left:4px solid var(--encre)}
+details.reponse summary{cursor:pointer;color:var(--vert);font-weight:600}
+table{border-collapse:collapse;width:100%;margin:14px 0;background:var(--papier);font-size:.95rem}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--trait)}
+th{background:#eef0eb}
+.schema{background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:16px;overflow-x:auto}
+.schema pre{background:none;color:var(--encre);padding:0}
+figure.schema{margin:16px 0;padding:8px}
+figure.schema img{display:block;width:100%;height:auto}
+details.fichier{margin:10px 0 18px;border:1px solid var(--trait);border-radius:6px;background:var(--papier)}
+details.fichier summary{cursor:pointer;padding:12px 16px;font-weight:600;font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.95rem}
+details.fichier summary span{font-family:"Source Sans 3","Segoe UI",system-ui,sans-serif;font-weight:400;color:var(--doux)}
+details.fichier[open] summary{border-bottom:1px solid var(--trait)}
+details.fichier .contenu{padding:4px 16px 16px}
+.role{background:var(--vert-clair);padding:10px 14px;border-radius:4px}
+.morceau{margin:22px 0 0;padding-top:14px;border-top:1px dashed var(--trait)}
+.morceau:first-of-type{border-top:0}
+.lignes{font-size:.82rem;color:var(--doux);font-variant-numeric:tabular-nums;margin-bottom:4px}
+.morceau .bloc{margin:0 0 10px}
+.explication p:first-child{margin-top:0}
+.explication pre{background:#eef0eb;color:var(--encre);padding:10px 12px;font-size:12.5px}
+.rappels{background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:4px 16px 8px;margin:16px 0}
+.rappels h4{margin:12px 0 0;font-size:1rem}
+.signature{margin-top:60px;padding-top:16px;border-top:1px solid var(--trait);color:var(--doux);font-size:.92rem}
+:focus-visible{outline:2px solid var(--vert);outline-offset:2px}
+@media (max-width:600px){.tete h1{font-size:1.7rem}h2{font-size:1.35rem}}
+@media print{nav.sommaire,.copier{display:none}details.fichier{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header class="tete"><div class="cadre">
+<small>TP Kubernetes · IA appliquée à l'exploitation</small>
+<h1>Construire un agent IA qui détecte, explique et aide à corriger les incidents Kubernetes</h1>
+<p>Chaque candidat monte la chaîne complète sur son propre cluster : Prometheus détecte, Alertmanager prévient, un agent Python interroge le cluster et un modèle de langage, puis envoie un email de diagnostic avec un bouton de correction. Un second email confirme la résolution.</p>
+<div class="meta"><span>Durée <b>1,5 jour</b></span><span>Niveau <b>intermédiaire</b></span><span>Outils <b>Helm · Prometheus · Alertmanager · Python · Ollama · Mailpit</b></span></div>
+</div></header>
+
+<nav class="sommaire" aria-label="Sommaire"><div class="page">
+<a href="#s0">0 · Vue d'ensemble</a><a href="#s1">1 · Mailpit</a><a href="#s2">2 · Prometheus</a><a href="#s3">3 · Alertes</a><a href="#s4">4 · L'agent</a><a href="#lecture">4.7 · Le code expliqué</a><a href="#s5">5 · Déploiement</a><a href="#s6">6 · Incidents</a><a href="#s7">7 · Dépannage</a><a href="#s8">8 · Pour aller plus loin</a><a href="#s9">9 · Console et opérateur</a>
+<span class="avancement" id="avancement">0 étape faite</span>
+</div></nav>
+
+<main class="page">
+
+<h2 id="s0"><span class="n">0</span>Vue d'ensemble</h2>
+<p>À la fin du TP, quand une application casse dans votre cluster, vous recevez en moins de 2 minutes un email qui explique la cause, montre les preuves (événements, logs) et propose une correction. Un clic applique la correction ; un dernier email confirme que l'alerte est résolue.</p>
+<figure class="schema"><a href="assets/flux-incident.png" target="_blank" rel="noopener" title="Ouvrir le schéma en grand"><img src="assets/flux-incident.png" alt="Flux de gestion d'incident : application en panne, kube-state-metrics, Prometheus, Alertmanager, email brut et webhook vers l'agent IA ; l'agent lit le pod, interroge Ollama, vérifie l'action et envoie l'email INCIDENT avec un bouton Appliquer ; le clic applique le patch, l'application est rétablie, Alertmanager envoie resolved et l'agent envoie l'email RÉSOLU." width="1754" height="896"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Cliquez sur le schéma pour l'ouvrir en grand.</figcaption></figure>
+
+<h3>Ce que vous allez apprendre</h3>
+<ul>
+<li>Installer la pile de supervision standard de Kubernetes avec Helm et la configurer.</li>
+<li>Écrire des règles d'alerte PromQL et router les alertes dans Alertmanager.</li>
+<li>Développer un agent qui combine des faits collectés par le code et le raisonnement d'un modèle de langage.</li>
+<li>Mettre des garde-fous : liste blanche d'actions, limites, validation humaine, droits RBAC minimaux.</li>
+<li>Suivre le cycle de vie d'un incident : détection, diagnostic, action, résolution.</li>
+</ul>
+
+<h3>Prérequis</h3>
+<table>
+<tr><th>Élément</th><th>Vérification</th></tr>
+<tr><td>Un cluster Kubernetes à vous, avec <code>kubectl</code> admin</td><td><code>kubectl get nodes</code></td></tr>
+<tr><td>Helm 3</td><td><code>helm version</code></td></tr>
+<tr><td>Docker (ou Podman) pour construire l'image de l'agent</td><td><code>docker version</code></td></tr>
+<tr><td>Accès au registre du lab</td><td><code>docker login registry.efi-academy.com</code></td></tr>
+<tr><td>Accès au serveur Ollama du lab depuis le cluster</td><td>voir l'étape ci-dessous</td></tr>
+<tr><td>Python 3.11+ sur votre poste (tests de l'agent)</td><td><code>python3 --version</code></td></tr>
+</table>
+
+<label class="etape"><input type="checkbox"><span>Récupérer le dépôt du TP</span></label>
+<div class="bloc"><pre><code>git clone https://github.com/houcemdevops007/TP1-agent-k8s-incidents.git
+cd TP1-agent-k8s-incidents
+ls agent/app manifests manifests/scenarios</code></pre></div>
+
+<label class="etape"><input type="checkbox"><span>Vérifier qu'Ollama répond et choisir le modèle</span></label>
+<div class="bloc"><pre><code># depuis le cluster (un pod jetable), pas seulement depuis votre poste
+kubectl run test-ollama --rm -it --image=curlimages/curl --restart=Never -- \
+  curl -s http://172.16.3.60:11434/api/tags</code></pre></div>
+<p>Notez le nom d'un modèle de la liste (par exemple <code>qwen2.5:7b</code>). Un modèle de 7 à 8 milliards de paramètres donne des diagnostics nettement meilleurs qu'un modèle de 1,5 milliard ; il est plus lent, mais 30 secondes suffisent largement pour un incident.</p>
+
+<label class="etape"><input type="checkbox"><span>Fixer deux variables pour la suite du TP</span></label>
+<div class="bloc"><pre><code>export IP_NOEUD=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+export CANDIDAT=prenom-nom          # votre identifiant, en minuscules
+echo "$IP_NOEUD $CANDIDAT"</code></pre></div>
+
+<h2 id="s1"><span class="n">1</span>Installer Mailpit, la boîte mail du TP</h2>
+<p>Mailpit est un faux serveur mail : il accepte tout ce qu'on lui envoie en SMTP et l'affiche dans une interface web. Aucun compte, aucun email ne sort du cluster.</p>
+<label class="etape"><input type="checkbox"><span>Déployer Mailpit</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/00-mailpit.yaml
+kubectl -n mailpit rollout status deploy/mailpit
+echo "Boîte mail : http://$IP_NOEUD:30825"</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Envoyer un email de test depuis le cluster</span></label>
+<div class="bloc"><pre><code>kubectl run test-mail --rm -it --image=python:3.12-alpine --restart=Never -- python -c '
+import smtplib
+from email.message import EmailMessage
+m = EmailMessage(); m["From"] = "test@lab.local"; m["To"] = "astreinte@lab.local"
+m["Subject"] = "Test Mailpit"; m.set_content("Le SMTP du cluster fonctionne.")
+smtplib.SMTP("mailpit.mailpit.svc", 1025).send_message(m); print("envoyé")'</code></pre></div>
+<p>Ouvrez <code>http://IP_NOEUD:30825</code> : le message « Test Mailpit » doit apparaître.</p>
+
+<h2 id="s2"><span class="n">2</span>Installer Prometheus et Alertmanager</h2>
+<p>Le chart <b>kube-prometheus-stack</b> installe en une commande Prometheus (collecte et règles), Alertmanager (routage des alertes), Grafana (tableaux de bord) et kube-state-metrics (l'état des objets Kubernetes sous forme de métriques : pods en attente, redémarrages, raisons d'arrêt…).</p>
+<label class="etape"><input type="checkbox"><span>Lire le fichier de valeurs</span></label>
+<p>Ouvrez <code>manifests/01-prometheus-values.yaml</code>. Trois réglages comptent :</p>
+<table>
+<tr><th>Réglage</th><th>Pourquoi</th></tr>
+<tr><td><code>ruleSelectorNilUsesHelmValues: false</code></td><td>Prometheus charge toutes les <code>PrometheusRule</code> du cluster, y compris les vôtres. Sans ce réglage, il n'en lit que celles qui portent le label du chart.</td></tr>
+<tr><td><code>route.routes</code> avec <code>source="tp-agent"</code></td><td>Seules vos alertes partent vers l'agent et vers l'email brut. Les dizaines d'alertes fournies par le chart vont au récepteur <code>null</code>.</td></tr>
+<tr><td><code>send_resolved: true</code></td><td>Alertmanager prévient aussi quand l'alerte disparaît : c'est ce qui déclenche l'email [RÉSOLU].</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>Installer le chart</span></label>
+<div class="bloc"><pre><code>helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --namespace monitoring --create-namespace \
+  -f manifests/01-prometheus-values.yaml
+kubectl -n monitoring get pods -w      # Ctrl+C quand tout est Running (2 à 3 min)</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Ouvrir les trois interfaces</span></label>
+<table>
+<tr><th>Outil</th><th>Adresse</th><th>À vérifier</th></tr>
+<tr><td>Prometheus</td><td><code>http://IP_NOEUD:30900</code></td><td>Status → Targets : toutes les cibles « UP »</td></tr>
+<tr><td>Alertmanager</td><td><code>http://IP_NOEUD:30903</code></td><td>Status → Config : vos récepteurs <code>agent-ia</code> et <code>email-brut</code></td></tr>
+<tr><td>Grafana</td><td><code>http://IP_NOEUD:30300</code></td><td>admin / admin-tp, puis tableau « Kubernetes / Compute Resources / Namespace (Pods) »</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>Interroger kube-state-metrics dans Prometheus</span></label>
+<p>Dans l'onglet Graph de Prometheus, essayez ces requêtes. Ce sont les briques de vos alertes :</p>
+<div class="bloc"><pre><code>kube_pod_container_status_restarts_total
+kube_pod_container_status_waiting_reason
+kube_pod_container_status_last_terminated_reason</code></pre></div>
+
+<h2 id="s3"><span class="n">3</span>Écrire les règles d'alerte</h2>
+<p>Une règle d'alerte est une requête PromQL : tant qu'elle renvoie au moins un résultat pendant la durée <code>for</code>, l'alerte est déclenchée, avec un exemplaire par série (donc par pod).</p>
+<table>
+<tr><th>Alerte</th><th>Condition</th><th>Panne typique</th></tr>
+<tr><td><code>PodImageIntrouvable</code></td><td>conteneur en attente pour <code>ImagePullBackOff</code> ou <code>ErrImagePull</code></td><td>faute de frappe dans un tag, image supprimée du registre</td></tr>
+<tr><td><code>PodOOMKilled</code></td><td>dernier arrêt <code>OOMKilled</code> et redémarrages récents</td><td>limite mémoire trop basse</td></tr>
+<tr><td><code>PodCrashLoop</code></td><td>conteneur en <code>CrashLoopBackOff</code>, sauf si c'est un OOM (déjà couvert)</td><td>bug, configuration absente</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>Appliquer les règles</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/02-regles-alertes.yaml
+# 30 secondes plus tard, dans Prometheus → Alerts : le groupe « tp-agent-ia.pods » apparaît, 3 règles « inactive »</code></pre></div>
+<div class="question"><b>Question.</b> Pourquoi la règle <code>PodCrashLoop</code> exclut-elle les conteneurs dont le dernier arrêt est <code>OOMKilled</code> ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Un conteneur tué par manque de mémoire redémarre, puis passe lui aussi en CrashLoopBackOff. Sans l'exclusion, la même panne déclencherait deux alertes, donc deux emails et deux analyses par l'agent, dont une moins précise. Une bonne règle d'alerte décrit une cause, pas tous ses symptômes.</p></details>
+
+<label class="etape"><input type="checkbox"><span>Premier test : une panne sans agent</span></label>
+<p>L'agent n'existe pas encore. On casse une application pour voir l'email que produit Alertmanager seul.</p>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/00-namespace-demo.yaml -f manifests/scenarios/01-web.yaml
+kubectl -n demo rollout status deploy/web
+kubectl -n demo set image deploy/web web=nginx:9.99-nexiste-pas
+kubectl -n demo get pods -w        # ErrImagePull puis ImagePullBackOff</code></pre></div>
+<p>Suivez l'alerte dans Prometheus → Alerts : <b>pending</b> (condition vraie, délai <code>for</code> en cours) puis <b>firing</b>. Environ 1 minute 30 plus tard, un email « [FIRING:1] PodImageIntrouvable » arrive dans Mailpit.</p>
+<div class="question"><b>Question.</b> Lisez cet email brut. Qu'est-ce qu'il manque à l'ingénieur d'astreinte réveillé à 3 heures du matin ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Il dit <i>quoi</i> (un pod ne trouve pas son image) mais ni <i>pourquoi</i> (quel tag, quelle version marchait avant), ni <i>quoi faire</i>. L'ingénieur doit ouvrir un terminal, faire <code>describe</code>, lire les événements, retrouver l'ancienne image, puis corriger. C'est exactement ce que l'agent va préparer pour lui.</p></details>
+<div class="bloc"><pre><code># remettre l'application en état avant la suite
+kubectl -n demo rollout undo deploy/web
+kubectl -n demo rollout status deploy/web</code></pre></div>
+<p>Dans Alertmanager, l'onglet Status montre aussi une erreur d'envoi vers <code>agent-ia</code> : c'est normal, l'agent n'est pas encore déployé.</p>
+
+<h2 id="s4"><span class="n">4</span>Développer l'agent</h2>
+<p>L'agent est une petite application Python (FastAPI) de six fichiers, un par responsabilité. Lisez chaque fichier dans l'ordre, puis répondez à la question de l'étape. Le principe de conception est le suivant :</p>
+<div class="note"><b>Le code collecte les faits, le modèle les interprète, le code vérifie la proposition, l'humain décide.</b> Le modèle de langage ne touche jamais au cluster : il propose une action parmi une liste fermée, et c'est le code qui valide ses paramètres avant de proposer le bouton.</div>
+<div class="bloc"><pre><code>agent/
+├── app/
+│   ├── config.py   # toutes les options, lues dans les variables d'environnement
+│   ├── main.py     # l'API : webhook, approbation, résolution, page d'accueil
+│   ├── k8s.py      # lecture du contexte d'un pod + actions de la liste blanche
+│   ├── llm.py      # appel à Ollama, réponse JSON
+│   ├── mail.py     # les 4 emails : INCIDENT, ACTION, RÉSOLU, analyse impossible
+│   └── store.py    # mémoire des incidents (SQLite)
+├── tests/test_agent.py
+├── requirements.txt
+└── Dockerfile</code></pre></div>
+
+<h3>4.1 Recevoir les alertes</h3>
+<p>Alertmanager envoie un POST JSON sur <code>/alertmanager</code>. Chaque alerte a un <code>status</code> (<code>firing</code> ou <code>resolved</code>), des <code>labels</code> (dont <code>namespace</code> et <code>pod</code>) et une <code>fingerprint</code>, identifiant stable de l'alerte qui sert de clé à l'incident.</p>
+<div class="bloc"><pre><code>{"status": "firing", "alerts": [{
+   "status": "firing", "fingerprint": "8f3c2a1b9d0e4f57",
+   "labels": {"alertname": "PodOOMKilled", "namespace": "demo", "pod": "traitement-lots-7d9f…", "container": "stress"},
+   "annotations": {"summary": "demo/traitement-lots-7d9f… : conteneur tué par manque de mémoire"},
+   "startsAt": "2026-12-18T17:02:11Z"}]}</code></pre></div>
+<p>Dans <code>main.py</code>, la fonction <code>recevoir</code> crée un incident par nouvelle empreinte et lance l'analyse <b>en arrière-plan</b>. Alertmanager attend une réponse rapide ; l'appel au modèle peut prendre 30 secondes.</p>
+<div class="question"><b>Question.</b> Alertmanager renvoie les alertes encore actives toutes les <code>group_interval</code> (30 s ici). Que se passerait-il sans la ligne <code>if store.lire(empreinte): continue</code> ?</div>
+<details class="reponse"><summary>Réponse</summary><p>L'agent relancerait une analyse et enverrait un email [INCIDENT] toutes les 30 secondes pour la même panne. Dédoublonner par empreinte est indispensable pour tout récepteur de webhook Alertmanager.</p></details>
+
+<h3>4.2 Collecter les faits</h3>
+<p><code>k8s.faits_du_pod</code> rassemble ce qu'un ingénieur regarderait : état de chaque conteneur (raison d'attente, dernier arrêt, code de sortie, nombre de redémarrages), limites de ressources, 8 derniers événements, 40 dernières lignes de logs (du conteneur <i>précédent</i> d'abord, celui qui a planté), et le Deployment propriétaire, retrouvé en remontant Pod → ReplicaSet → Deployment.</p>
+<div class="question"><b>Question.</b> Pourquoi lire les logs avec <code>previous=True</code> en premier ?</div>
+<details class="reponse"><summary>Réponse</summary><p>En CrashLoopBackOff, le conteneur actuel vient de redémarrer et n'a souvent encore rien écrit. Le message d'erreur utile (« variable DB_HOST absente ») est dans les logs de l'instance précédente, celle qui s'est arrêtée. C'est l'équivalent de <code>kubectl logs --previous</code>.</p></details>
+
+<h3>4.3 Demander un diagnostic au modèle</h3>
+<p><code>llm.py</code> envoie à Ollama un message système (le rôle, le format JSON attendu, la liste des actions et quand les choisir) et un message utilisateur (l'alerte et les faits). Trois réglages rendent la sortie exploitable par du code :</p>
+<table>
+<tr><th>Réglage</th><th>Effet</th></tr>
+<tr><td><code>"format": "json"</code></td><td>Ollama contraint le modèle à produire du JSON valide.</td></tr>
+<tr><td><code>"temperature": 0.1</code></td><td>Réponses stables et factuelles plutôt que créatives.</td></tr>
+<tr><td>Nouvelle tentative</td><td>Si les champs <code>cause</code> ou <code>action</code> manquent, on renvoie l'erreur au modèle une fois.</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>Tester le modèle à la main avec des faits d'OOM</span></label>
+<div class="bloc"><pre><code>curl -s http://172.16.3.60:11434/api/chat -d '{
+  "model": "qwen2.5:7b", "stream": false, "format": "json", "options": {"temperature": 0.1},
+  "messages": [
+    {"role": "system", "content": "Tu es SRE Kubernetes. Réponds en JSON {\"cause\":..., \"action\": une valeur parmi [redemarrer, revenir_version_precedente, augmenter_memoire, ajuster_replicas, aucune], \"parametres\": {}}"},
+    {"role": "user", "content": "Pod demo/lots : conteneur stress, limite mémoire 32Mi, dernier arrêt OOMKilled code 137, 5 redémarrages"}
+  ]}' | python3 -c 'import sys,json; print(json.loads(sys.stdin.read())["message"]["content"])'</code></pre></div>
+<p>Relancez trois fois. La réponse doit choisir <code>augmenter_memoire</code>. Essayez ensuite le même appel avec un modèle plus petit, s'il y en a un : la qualité baisse vite.</p>
+
+<h3>4.4 Envoyer l'email de diagnostic</h3>
+<p><code>mail.incident_ouvert</code> construit un email HTML : cause, explication, niveau de confiance, bouton « Appliquer », commande manuelle de secours, puis les faits bruts (événements, logs). Les faits sont toujours inclus : l'ingénieur doit pouvoir vérifier le diagnostic sans faire confiance aveuglément au modèle.</p>
+
+<h3>4.5 Les garde-fous et la validation humaine</h3>
+<p><code>k8s.valider</code> refuse tout ce qui sort du cadre, même si le modèle l'a proposé :</p>
+<table>
+<tr><th>Garde-fou</th><th>Règle</th></tr>
+<tr><td>Liste blanche</td><td>5 actions : <code>redemarrer</code>, <code>revenir_version_precedente</code>, <code>augmenter_memoire</code>, <code>ajuster_replicas</code>, <code>aucune</code></td></tr>
+<tr><td>Périmètre</td><td>namespaces système interdits ; seulement <code>NAMESPACES_AUTORISES</code> (ici <code>demo</code>)</td></tr>
+<tr><td>Bornes</td><td>mémoire ≤ 1 Gi, réplicas entre 1 et 5</td></tr>
+<tr><td>Validation</td><td>rien n'est appliqué sans clic ; lien à jeton secret, valable 1 heure, utilisable une fois</td></tr>
+<tr><td>RBAC</td><td>le compte de service ne peut que lire pods, logs et événements, et patcher des Deployments</td></tr>
+</table>
+<div class="question"><b>Question.</b> Le modèle propose <code>augmenter_memoire</code> avec <code>{"memoire": "64Gi"}</code>. Que se passe-t-il, étape par étape ?</div>
+<details class="reponse"><summary>Réponse</summary><p><code>valider</code> lève <code>ActionRefusee</code> (64 Gi dépasse 1 Gi). L'agent enregistre le refus dans le diagnostic, et l'email affiche « Action proposée refusée par les garde-fous » à la place du bouton. Si quelqu'un appelle quand même le lien d'approbation, l'API répond 400. Le modèle peut se tromper ; le code, lui, ne laisse passer que ce qui est permis.</p></details>
+
+<h3>4.6 La résolution</h3>
+<p>Quand la condition de la règle redevient fausse, Alertmanager renvoie l'alerte avec <code>status: resolved</code> et la même empreinte. L'agent clôt l'incident, calcule la durée et envoie l'email [RÉSOLU] avec la cause retenue et l'action appliquée.</p>
+
+<label class="etape"><input type="checkbox"><span>Lancer les tests de l'agent sur votre poste</span></label>
+<p>Les tests simulent Kubernetes et Ollama et démarrent un vrai serveur SMTP local. Ils vérifient le cycle complet INCIDENT → ACTION → RÉSOLU, le dédoublonnage, les garde-fous et le retour à la version précédente.</p>
+<div class="bloc"><pre><code>cd agent
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt pytest aiosmtpd
+python -m pytest -q tests          # 4 passed
+cd ..</code></pre></div>
+
+<h3 id="lecture">4.7 Lecture guidée du code, fichier par fichier</h3>
+<p>Voici tout le code de <code>agent/app/</code>, découpé en morceaux, chacun suivi de son explication. Ouvrez les fichiers dans l'ordre proposé : on part de la configuration et de la mémoire, on finit par <code>main.py</code>, qui utilise tous les autres. Les numéros de lignes correspondent aux fichiers du dépôt.</p>
+<div class="rappels"><h4>Rappels Python utiles pour lire le code</h4>
+
+<table>
+<tr><th>Syntaxe</th><th>Signification</th><th>Exemple dans l'agent</th></tr>
+<tr><td><code>def f(x: str) -&gt; dict:</code></td><td>Fonction avec <b>annotations de type</b> : <code>x</code> est une chaîne, la fonction renvoie un dictionnaire. Python ne les vérifie pas à l'exécution ; elles documentent le code, et FastAPI s'en sert pour valider les requêtes.</td><td><code>def recevoir(paquet: dict, …) -&gt; dict</code></td></tr>
+<tr><td><code>str | None</code></td><td>« une chaîne, ou rien »</td><td><code>deployment_du_pod(...) -&gt; str | None</code></td></tr>
+<tr><td><code>@quelque_chose</code> au-dessus d'une fonction</td><td><b>Décorateur</b> : enregistre ou modifie la fonction. <code>@app.post("/x")</code> dit à FastAPI « appelle cette fonction pour un POST sur /x ».</td><td><code>@app.post("/alertmanager")</code></td></tr>
+<tr><td><code>@dataclass</code></td><td>Classe qui sert surtout à ranger des données : Python génère le constructeur à partir des champs.</td><td><code>class Incident</code></td></tr>
+<tr><td><code>f"…{x}…"</code></td><td><b>f-string</b> : insère la valeur de <code>x</code> dans le texte.</td><td><code>f"Deployment {namespace}/{deployment} redémarré"</code></td></tr>
+<tr><td><code>with X as y:</code></td><td>Ouvre une ressource et garantit sa fermeture, même en cas d'erreur (connexion SMTP, base SQLite, verrou).</td><td><code>with smtplib.SMTP(...) as s:</code></td></tr>
+<tr><td><code>try / except E as e</code></td><td>Exécute un bloc ; si l'erreur <code>E</code> survient, on la traite au lieu de planter.</td><td>analyse impossible → email de secours</td></tr>
+<tr><td><code>raise E("…")</code></td><td>Déclenche une erreur volontairement, pour arrêter le traitement en cours.</td><td><code>raise ActionRefusee("…")</code></td></tr>
+<tr><td><code>d.get("cle", defaut)</code></td><td>Lit une clé d'un dictionnaire sans planter si elle est absente.</td><td><code>alerte.get("labels", {})</code></td></tr>
+<tr><td><code>[f(x) for x in liste if cond]</code></td><td><b>Compréhension de liste</b> : construit une liste en une ligne.</td><td>liste des événements, liste des ReplicaSets</td></tr>
+<tr><td><code>from . import config</code></td><td>Importe un autre fichier du même dossier (le « paquet » <code>app</code>).</td><td>en tête de chaque fichier</td></tr>
+</table>
+
+</div>
+<details class="fichier"><summary>agent/app/config.py <span>— 56 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Rassembler toutes les options de l'agent en un seul endroit. Chaque option est lue dans une variable d'environnement, avec une valeur par défaut. Dans Kubernetes, ces variables viennent de la ConfigMap <code>agent-ia</code> (<code>envFrom</code> dans <code>03-agent.yaml</code>) : on change le comportement de l'agent sans reconstruire l'image.</p><div class="morceau"><div class="lignes">lignes 1 à 3</div><div class="bloc"><pre><code>&quot;&quot;&quot;Configuration de l&#x27;agent : tout vient des variables d&#x27;environnement.&quot;&quot;&quot;
+import json
+import os</code></pre></div><div class="explication">La chaîne entre triples guillemets en première ligne est la <b>docstring</b> du module : sa description. <code>import os</code> donne accès à l'environnement du processus.</div></div><div class="morceau"><div class="lignes">lignes 6 à 7</div><div class="bloc"><pre><code>def _int(nom: str, defaut: int) -&gt; int:
+    return int(os.environ.get(nom, defaut))</code></pre></div><div class="explication"><code>os.environ.get(nom, defaut)</code> renvoie toujours une <i>chaîne</i> (les variables d'environnement sont du texte). Cette petite fonction la convertit en entier avec <code>int(...)</code>. Le <code>_</code> au début du nom est une convention Python : fonction interne au fichier, à ne pas utiliser ailleurs.</div></div><div class="morceau"><div class="lignes">lignes 10 à 12</div><div class="bloc"><pre><code>OLLAMA_URL = os.environ.get(&quot;OLLAMA_URL&quot;, &quot;http://172.16.3.60:11434&quot;)
+OLLAMA_MODELE = os.environ.get(&quot;OLLAMA_MODELE&quot;, &quot;qwen2.5:7b&quot;)
+OLLAMA_TIMEOUT_S = _int(&quot;OLLAMA_TIMEOUT_S&quot;, 120)</code></pre></div><div class="explication">Où joindre le modèle et combien de temps l'attendre. 120 secondes laissent le temps à un modèle 7B de répondre sur une machine sans GPU. Les noms en MAJUSCULES sont une convention pour les constantes.</div></div><div class="morceau"><div class="lignes">lignes 14 à 17</div><div class="bloc"><pre><code>SMTP_HOTE = os.environ.get(&quot;SMTP_HOTE&quot;, &quot;mailpit.mailpit.svc&quot;)
+SMTP_PORT = _int(&quot;SMTP_PORT&quot;, 1025)
+MAIL_EXPEDITEUR = os.environ.get(&quot;MAIL_EXPEDITEUR&quot;, &quot;agent-ia@lab.local&quot;)
+MAIL_DESTINATAIRE = os.environ.get(&quot;MAIL_DESTINATAIRE&quot;, &quot;astreinte@lab.local&quot;)</code></pre></div><div class="explication">Le serveur mail et les adresses. <code>mailpit.mailpit.svc</code> est le nom DNS du Service Mailpit dans le cluster : <code>&lt;service&gt;.&lt;namespace&gt;.svc</code>.</div></div><div class="morceau"><div class="lignes">lignes 20 à 20</div><div class="bloc"><pre><code>URL_PUBLIQUE = os.environ.get(&quot;URL_PUBLIQUE&quot;, &quot;http://localhost:8080&quot;).rstrip(&quot;/&quot;)</code></pre></div><div class="explication">L'adresse que <b>votre navigateur</b> utilise pour joindre l'agent. Elle sert à fabriquer le lien « Appliquer » de l'email. Ce n'est pas le nom DNS interne : votre navigateur n'est pas dans le cluster. <code>.rstrip("/")</code> retire une barre finale éventuelle pour éviter <code>//approuver</code>.</div></div><div class="morceau"><div class="lignes">lignes 22 à 24</div><div class="bloc"><pre><code>BASE_SQLITE = os.environ.get(&quot;BASE_SQLITE&quot;, &quot;/data/incidents.db&quot;)
+VALIDITE_APPROBATION_S = _int(&quot;VALIDITE_APPROBATION_S&quot;, 3600)
+LIGNES_LOGS = _int(&quot;LIGNES_LOGS&quot;, 40)</code></pre></div><div class="explication">Le fichier de la base des incidents (sur le volume <code>/data</code>), la durée de validité d'un lien d'approbation (3600 s = 1 h) et le nombre de lignes de logs envoyées au modèle. Trop de logs ralentit le modèle et noie l'information utile ; 40 lignes suffisent en général.</div></div><div class="morceau"><div class="lignes">lignes 27 à 31</div><div class="bloc"><pre><code>MEMOIRE_MAX_MI = _int(&quot;MEMOIRE_MAX_MI&quot;, 1024)
+REPLICAS_MAX = _int(&quot;REPLICAS_MAX&quot;, 5)
+# Namespaces où l&#x27;agent a le droit d&#x27;agir (vide = tous sauf les namespaces système)
+NAMESPACES_AUTORISES = [n for n in os.environ.get(&quot;NAMESPACES_AUTORISES&quot;, &quot;&quot;).split(&quot;,&quot;) if n]
+NAMESPACES_INTERDITS = [&quot;kube-system&quot;, &quot;kube-public&quot;, &quot;monitoring&quot;, &quot;agent-ia&quot;, &quot;mailpit&quot;]</code></pre></div><div class="explication">Les <b>garde-fous</b>, valeurs de départ (la partie 9 permet de les changer sans redémarrer). <code>NAMESPACES_AUTORISES</code> transforme <code>"demo,prod"</code> en liste <code>["demo", "prod"]</code> avec <code>split(",")</code>, en écartant les éléments vides (<code>if n</code>) : une variable vide donne une liste vide. <code>NAMESPACES_INTERDITS</code> est écrit en dur : on ne veut pas qu'une erreur de configuration autorise l'agent à toucher <code>kube-system</code> ou sa propre supervision.</div></div><div class="morceau"><div class="lignes">lignes 36 à 56</div><div class="bloc"><pre><code>FICHIER_REGLAGES = os.environ.get(&quot;FICHIER_REGLAGES&quot;, &quot;/etc/agent/reglages.json&quot;)
+
+
+def reglages() -&gt; dict:
+    &quot;&quot;&quot;Réglages en vigueur : valeurs de l&#x27;environnement, remplacées par celles du fichier s&#x27;il existe.&quot;&quot;&quot;
+    r = {
+        &quot;modele&quot;: OLLAMA_MODELE,
+        &quot;temperature&quot;: float(os.environ.get(&quot;TEMPERATURE&quot;, &quot;0.1&quot;)),
+        &quot;consignes&quot;: os.environ.get(&quot;PROMPT_CONSIGNES&quot;, &quot;&quot;),
+        &quot;lignes_logs&quot;: LIGNES_LOGS,
+        &quot;memoire_max_mi&quot;: MEMOIRE_MAX_MI,
+        &quot;replicas_max&quot;: REPLICAS_MAX,
+        &quot;namespaces_autorises&quot;: NAMESPACES_AUTORISES,
+    }
+    try:
+        with open(FICHIER_REGLAGES, encoding=&quot;utf-8&quot;) as f:
+            fichier = json.load(f)
+        r.update({k: v for k, v in fichier.items() if k in r and v not in (None, &quot;&quot;)})
+    except (OSError, ValueError):
+        pass  # pas de fichier (partie 9 pas encore faite) ou fichier illisible : valeurs par défaut
+    return r</code></pre></div><div class="explication"><p>Utilisé à partir de la partie 9. Les variables d'environnement d'un pod sont figées à son démarrage : changer la ConfigMap ne change rien tant que le pod n'a pas redémarré. Un fichier monté depuis une ConfigMap, lui, est mis à jour par le kubelet sans redémarrage (en une minute environ).</p><ol><li><code>reglages()</code> part des valeurs de l'environnement (le dictionnaire <code>r</code>).</li><li>Si le fichier <code>/etc/agent/reglages.json</code> existe, ses valeurs remplacent celles de <code>r</code>, mais seulement pour les clés connues (<code>if k in r</code>) et non vides : un fichier mal rempli ne peut pas ajouter d'options inattendues ni effacer un réglage.</li><li>Fichier absent (avant la partie 9) ou JSON invalide : <code>except (OSError, ValueError)</code> garde les valeurs par défaut. L'agent ne doit jamais planter à cause de sa configuration.</li></ol><p>La fonction est appelée à chaque incident : c'est ce qui rend les réglages modifiables « à chaud ».</p></div></div></div></details>
+<details class="fichier"><summary>agent/app/store.py <span>— 48 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Garder la mémoire des incidents. Sans elle, l'agent ne saurait pas qu'il a déjà traité une alerte, ni quel diagnostic correspond à un lien d'approbation. On utilise SQLite : une base de données dans un simple fichier, incluse dans Python, sans serveur à installer.</p><div class="morceau"><div class="lignes">lignes 1 à 9</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.6 — mémoire des incidents (SQLite) : un incident = une alerte (fingerprint).&quot;&quot;&quot;
+import json
+import secrets
+import sqlite3
+import threading
+import time
+from dataclasses import asdict, dataclass, field
+
+from . import config</code></pre></div><div class="explication"><code>json</code> pour convertir un objet Python en texte et inversement ; <code>secrets</code> pour générer des jetons impossibles à deviner (à la différence de <code>random</code>) ; <code>sqlite3</code> pour la base ; <code>threading</code> pour le verrou ; <code>asdict</code>, <code>dataclass</code> et <code>field</code> pour la classe <code>Incident</code>.</div></div><div class="morceau"><div class="lignes">lignes 11 à 11</div><div class="bloc"><pre><code>_verrou = threading.Lock()</code></pre></div><div class="explication">FastAPI exécute les tâches de fond dans plusieurs fils d'exécution (threads). Deux analyses peuvent donc écrire en même temps dans la base. Le verrou garantit qu'un seul fil accède à la base à la fois.</div></div><div class="morceau"><div class="lignes">lignes 14 à 25</div><div class="bloc"><pre><code>@dataclass
+class Incident:
+    empreinte: str                 # fingerprint de l&#x27;alerte Alertmanager
+    alerte: str
+    namespace: str
+    pod: str
+    debut: float = field(default_factory=time.time)
+    etat: str = &quot;en_analyse&quot;       # en_analyse, ouvert, action_appliquee, resolu
+    diagnostic: dict = field(default_factory=dict)
+    jeton: str = field(default_factory=lambda: secrets.token_urlsafe(24))
+    action_appliquee: str = &quot;&quot;
+    fin: float = 0.0</code></pre></div><div class="explication"><p>La fiche d'un incident. Avec <code>@dataclass</code>, on écrit seulement les champs : Python crée le constructeur, si bien qu'on peut écrire <code>Incident(empreinte="f1", alerte="PodOOMKilled", namespace="demo", pod="x")</code>.</p><ul><li>Les quatre premiers champs sont obligatoires ; les suivants ont une valeur par défaut.</li><li><code>field(default_factory=time.time)</code> : la valeur par défaut est <i>calculée à la création</i> de chaque incident. Écrire <code>debut: float = time.time()</code> serait une erreur classique : l'heure serait calculée une seule fois, au chargement du fichier, et tous les incidents auraient la même.</li><li><code>jeton</code> : 24 octets aléatoires encodés pour une URL (environ 32 caractères). C'est ce secret qui protège le lien « Appliquer ».</li><li><code>etat</code> suit le cycle de vie : <code>en_analyse</code> → <code>ouvert</code> → <code>action_appliquee</code> (facultatif) → <code>resolu</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 28 à 31</div><div class="bloc"><pre><code>def _cnx() -&gt; sqlite3.Connection:
+    c = sqlite3.connect(config.BASE_SQLITE)
+    c.execute(&quot;CREATE TABLE IF NOT EXISTS incidents (empreinte TEXT PRIMARY KEY, donnees TEXT)&quot;)
+    return c</code></pre></div><div class="explication">Ouvre la base et crée la table si elle n'existe pas encore. La table n'a que deux colonnes : l'empreinte (clé primaire) et l'incident entier sérialisé en JSON. C'est simple et suffisant pour un TP ; une vraie application aurait une colonne par champ pour pouvoir filtrer.</div></div><div class="morceau"><div class="lignes">lignes 34 à 36</div><div class="bloc"><pre><code>def sauver(inc: Incident) -&gt; None:
+    with _verrou, _cnx() as c:
+        c.execute(&quot;INSERT OR REPLACE INTO incidents VALUES (?, ?)&quot;, (inc.empreinte, json.dumps(asdict(inc))))</code></pre></div><div class="explication"><code>asdict(inc)</code> transforme l'objet en dictionnaire, <code>json.dumps</code> en texte. <code>INSERT OR REPLACE</code> crée la ligne ou remplace celle qui a la même empreinte : la même fonction sert à créer et à mettre à jour. Les <code>?</code> sont des paramètres : SQLite insère les valeurs lui-même, ce qui évite les injections SQL. <code>with _verrou, _cnx() as c</code> prend le verrou, ouvre la connexion, puis valide (commit) et relâche tout à la sortie du bloc.</div></div><div class="morceau"><div class="lignes">lignes 39 à 48</div><div class="bloc"><pre><code>def lire(empreinte: str) -&gt; Incident | None:
+    with _verrou, _cnx() as c:
+        ligne = c.execute(&quot;SELECT donnees FROM incidents WHERE empreinte = ?&quot;, (empreinte,)).fetchone()
+    return Incident(**json.loads(ligne[0])) if ligne else None
+
+
+def tous() -&gt; list[Incident]:
+    with _verrou, _cnx() as c:
+        lignes = c.execute(&quot;SELECT donnees FROM incidents&quot;).fetchall()
+    return sorted((Incident(**json.loads(l[0])) for l in lignes), key=lambda i: i.debut, reverse=True)</code></pre></div><div class="explication"><code>lire</code> renvoie l'incident d'une empreinte, ou <code>None</code> s'il n'existe pas. <code>Incident(**json.loads(...))</code> : <code>json.loads</code> redonne un dictionnaire, et <code>**</code> passe chacune de ses clés comme argument nommé au constructeur. <code>tous</code> renvoie tous les incidents triés du plus récent au plus ancien (<code>reverse=True</code>), pour la page d'accueil.</div></div></div></details>
+<details class="fichier"><summary>agent/app/k8s.py <span>— 168 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Tout ce qui parle à l'API Kubernetes : lire le contexte d'un pod en panne, vérifier une action proposée, l'appliquer. C'est le seul fichier qui touche au cluster, et il ne contient que 4 actions possibles.</p><div class="morceau"><div class="lignes">lignes 1 à 7</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étapes 4.2 et 4.5 — lire le contexte d&#x27;un pod, et appliquer une action de la liste blanche.&quot;&quot;&quot;
+import datetime as dt
+import re
+
+from kubernetes import client, config as kconfig
+
+from . import config</code></pre></div><div class="explication">On utilise le client Python officiel de Kubernetes. <code>client</code> contient les API (<code>CoreV1Api</code> pour pods et événements, <code>AppsV1Api</code> pour Deployments et ReplicaSets) ; <code>config</code> est renommé <code>kconfig</code> pour ne pas le confondre avec notre propre <code>config</code>.</div></div><div class="morceau"><div class="lignes">lignes 10 à 22</div><div class="bloc"><pre><code>def connecter() -&gt; None:
+    try:
+        kconfig.load_incluster_config()
+    except kconfig.ConfigException:
+        kconfig.load_kube_config()
+
+
+def _core() -&gt; client.CoreV1Api:
+    return client.CoreV1Api()
+
+
+def _apps() -&gt; client.AppsV1Api:
+    return client.AppsV1Api()</code></pre></div><div class="explication"><code>load_incluster_config()</code> fonctionne quand l'agent tourne dans un pod : il lit le jeton du ServiceAccount monté automatiquement dans <code>/var/run/secrets/kubernetes.io/serviceaccount/</code>. Hors du cluster (sur votre poste), cette fonction échoue avec <code>ConfigException</code> et on se rabat sur <code>~/.kube/config</code>, comme <code>kubectl</code>. <code>_core()</code> et <code>_apps()</code> créent les objets d'API ; les tests les remplacent par des faux.</div></div><div class="morceau"><div class="lignes">lignes 27 à 35</div><div class="bloc"><pre><code>def deployment_du_pod(namespace: str, pod) -&gt; str | None:
+    &quot;&quot;&quot;Pod → ReplicaSet → Deployment (par les ownerReferences).&quot;&quot;&quot;
+    for ref in pod.metadata.owner_references or []:
+        if ref.kind == &quot;ReplicaSet&quot;:
+            rs = _apps().read_namespaced_replica_set(ref.name, namespace)
+            for ref2 in rs.metadata.owner_references or []:
+                if ref2.kind == &quot;Deployment&quot;:
+                    return ref2.name
+    return None</code></pre></div><div class="explication"><p>Une alerte nomme un <b>pod</b>, mais on corrige un <b>Deployment</b>. On remonte la chaîne des propriétaires grâce aux <code>ownerReferences</code> que Kubernetes écrit dans les métadonnées :</p><pre><code>Pod web-7d9f-x2k  ──ownerReferences──►  ReplicaSet web-7d9f  ──ownerReferences──►  Deployment web</code></pre><p>Si le pod n'a pas de ReplicaSet (pod créé à la main, Job, StatefulSet…), la fonction renvoie <code>None</code>, et <code>valider</code> refusera toute action. <code>or []</code> remplace une liste absente par une liste vide pour que la boucle <code>for</code> ne plante pas.</p></div></div><div class="morceau"><div class="lignes">lignes 38 à 76</div><div class="bloc"><pre><code>def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS) -&gt; dict:
+    &quot;&quot;&quot;Faits observés par le code (jamais inventés par le LLM).&quot;&quot;&quot;
+    pod = _core().read_namespaced_pod(nom, namespace)
+    conteneurs = []
+    for st in pod.status.container_statuses or []:
+        c = {&quot;nom&quot;: st.name, &quot;image&quot;: st.image, &quot;pret&quot;: st.ready, &quot;redemarrages&quot;: st.restart_count}
+        if st.state and st.state.waiting:
+            c[&quot;en_attente&quot;] = {&quot;raison&quot;: st.state.waiting.reason, &quot;message&quot;: (st.state.waiting.message or &quot;&quot;)[:300]}
+        if st.last_state and st.last_state.terminated:
+            t = st.last_state.terminated
+            c[&quot;dernier_arret&quot;] = {&quot;raison&quot;: t.reason, &quot;code_sortie&quot;: t.exit_code}
+        conteneurs.append(c)
+    limites = {
+        c.name: (c.resources.limits or {}) if c.resources else {}
+        for c in pod.spec.containers
+    }
+    evenements = _core().list_namespaced_event(namespace, field_selector=f&quot;involvedObject.name={nom}&quot;)
+    evts = [
+        f&quot;{e.type} {e.reason}: {(e.message or &#x27;&#x27;)[:200]}&quot;
+        for e in sorted(evenements.items, key=lambda e: e.last_timestamp or e.event_time or dt.datetime.min.replace(tzinfo=dt.timezone.utc))[-8:]
+    ]
+    logs = &quot;&quot;
+    for prec in (True, False):  # logs du conteneur précédent (celui qui a planté) d&#x27;abord
+        try:
+            logs = _core().read_namespaced_pod_log(nom, namespace, previous=prec, tail_lines=lignes_logs)
+            if logs:
+                break
+        except client.ApiException:
+            continue
+    return {
+        &quot;namespace&quot;: namespace,
+        &quot;pod&quot;: nom,
+        &quot;phase&quot;: pod.status.phase,
+        &quot;deployment&quot;: deployment_du_pod(namespace, pod),
+        &quot;conteneurs&quot;: conteneurs,
+        &quot;limites&quot;: limites,
+        &quot;evenements&quot;: evts,
+        &quot;logs&quot;: logs[-3000:],
+    }</code></pre></div><div class="explication"><p>Le cœur de la collecte. Le paramètre <code>lignes_logs</code> a une valeur par défaut (<code>= config.LIGNES_LOGS</code>) : l'appelant peut passer celle des réglages en vigueur. On fait en code ce que ferait un ingénieur avec <code>kubectl describe pod</code> et <code>kubectl logs --previous</code> :</p><ol><li><b>État de chaque conteneur</b> (<code>container_statuses</code>) : image, prêt ou non, nombre de redémarrages. Si le conteneur attend (<code>state.waiting</code>), on garde la raison (<code>ImagePullBackOff</code>, <code>CrashLoopBackOff</code>) et le message, coupé à 300 caractères avec <code>[:300]</code>. S'il s'est arrêté avant (<code>last_state.terminated</code>), on garde la raison (<code>OOMKilled</code>, <code>Error</code>) et le code de sortie (137 = tué par le noyau, 1 = erreur du programme).</li><li><b>Limites de ressources</b> de chaque conteneur, construites avec une <i>compréhension de dictionnaire</i> <code>{nom: limites for c in ...}</code>. Indispensable pour que le modèle propose une mémoire cohérente avec la limite actuelle.</li><li><b>Événements</b> du pod, filtrés côté API avec <code>field_selector="involvedObject.name=..."</code>, triés par date, en gardant les 8 derniers (<code>[-8:]</code>). La clé de tri gère les événements sans date (<code>datetime.min</code>), sinon Python ne peut pas comparer <code>None</code> et une date.</li><li><b>Logs</b> : on essaie d'abord ceux du conteneur précédent (<code>previous=True</code>), celui qui a planté ; s'il n'y en a pas (pod jamais redémarré), l'API renvoie une erreur, qu'on ignore (<code>except … continue</code>) pour passer aux logs actuels. On garde les 3000 derniers caractères.</li></ol><p>La fonction renvoie un dictionnaire de <b>faits</b> : des valeurs lues dans le cluster, jamais inventées. C'est ce dictionnaire qu'on envoie au modèle et qu'on recopie dans l'email.</p></div></div><div class="morceau"><div class="lignes">lignes 79 à 90</div><div class="bloc"><pre><code>def images_precedentes(namespace: str, deployment: str) -&gt; dict | None:
+    &quot;&quot;&quot;Images de la révision précédente du Deployment (pour un retour arrière).&quot;&quot;&quot;
+    dep = _apps().read_namespaced_deployment(deployment, namespace)
+    sel = &quot;,&quot;.join(f&quot;{k}={v}&quot; for k, v in (dep.spec.selector.match_labels or {}).items())
+    rss = [
+        rs for rs in _apps().list_namespaced_replica_set(namespace, label_selector=sel).items
+        if any(r.kind == &quot;Deployment&quot; and r.name == deployment for r in rs.metadata.owner_references or [])
+    ]
+    rss.sort(key=lambda rs: int((rs.metadata.annotations or {}).get(&quot;deployment.kubernetes.io/revision&quot;, 0)))
+    if len(rss) &lt; 2:
+        return None
+    return {c.name: c.image for c in rss[-2].spec.template.spec.containers}</code></pre></div><div class="explication"><p>Pour l'action « revenir à la version précédente ». Chaque modification du modèle de pod d'un Deployment crée un nouveau ReplicaSet portant l'annotation <code>deployment.kubernetes.io/revision</code> (1, 2, 3…). C'est ce que lit <code>kubectl rollout history</code>.</p><ol><li>On liste les ReplicaSets qui ont les mêmes labels que le Deployment (<code>label_selector</code>), en gardant ceux dont il est vraiment le propriétaire.</li><li>On les trie par numéro de révision : <code>int(...)</code> est indispensable, sinon le tri serait alphabétique et « 10 » passerait avant « 9 ».</li><li><code>rss[-1]</code> est la révision actuelle (en panne) ; <code>rss[-2]</code> la précédente. On renvoie ses images, conteneur par conteneur : <code>{"web": "nginx:1.27"}</code>.</li></ol></div></div><div class="morceau"><div class="lignes">lignes 95 à 107</div><div class="bloc"><pre><code>ACTIONS = (&quot;redemarrer&quot;, &quot;revenir_version_precedente&quot;, &quot;augmenter_memoire&quot;, &quot;ajuster_replicas&quot;, &quot;aucune&quot;)
+
+
+class ActionRefusee(Exception):
+    pass
+
+
+def verifier_namespace(namespace: str) -&gt; None:
+    if namespace in config.NAMESPACES_INTERDITS:
+        raise ActionRefusee(f&quot;namespace {namespace} protégé&quot;)
+    autorises = config.reglages()[&quot;namespaces_autorises&quot;]
+    if autorises and namespace not in autorises:
+        raise ActionRefusee(f&quot;namespace {namespace} hors du périmètre de l&#x27;agent&quot;)</code></pre></div><div class="explication"><code>ACTIONS</code> est la <b>liste blanche</b> : un tuple (liste non modifiable) des seules actions possibles. <code>ActionRefusee</code> est notre propre type d'erreur : en héritant de <code>Exception</code>, on peut l'attraper précisément avec <code>except ActionRefusee</code> sans masquer les autres erreurs. <code>verifier_namespace</code> lève cette erreur pour un namespace interdit, ou hors de la liste autorisée quand elle n'est pas vide. La liste autorisée est relue dans les réglages à chaque appel ; la liste interdite, elle, reste fixe.</div></div><div class="morceau"><div class="lignes">lignes 110 à 114</div><div class="bloc"><pre><code>def _memoire_mi(valeur: str) -&gt; int:
+    m = re.fullmatch(r&quot;(\d+)(Mi|Gi)&quot;, str(valeur).strip())
+    if not m:
+        raise ActionRefusee(f&quot;mémoire invalide : {valeur!r} (attendu : 256Mi, 1Gi…)&quot;)
+    return int(m.group(1)) * (1024 if m.group(2) == &quot;Gi&quot; else 1)</code></pre></div><div class="explication">Convertit <code>"256Mi"</code> ou <code>"1Gi"</code> en nombre de mébioctets. <code>re.fullmatch</code> exige que <i>toute</i> la chaîne corresponde au motif : un nombre suivi de <code>Mi</code> ou <code>Gi</code>. <code>"256MB"</code>, <code>"beaucoup"</code> ou <code>"256Mi; rm -rf"</code> sont refusés. <code>m.group(1)</code> est le nombre, <code>m.group(2)</code> l'unité.</div></div><div class="morceau"><div class="lignes">lignes 117 à 145</div><div class="bloc"><pre><code>def valider(action: str, parametres: dict, faits: dict) -&gt; dict:
+    &quot;&quot;&quot;Vérifie l&#x27;action proposée par le LLM. Retourne les paramètres nettoyés ou lève ActionRefusee.&quot;&quot;&quot;
+    r = config.reglages()
+    if action not in ACTIONS:
+        raise ActionRefusee(f&quot;action inconnue : {action}&quot;)
+    if action == &quot;aucune&quot;:
+        return {}
+    if not faits.get(&quot;deployment&quot;):
+        raise ActionRefusee(&quot;le pod n&#x27;appartient pas à un Deployment&quot;)
+    verifier_namespace(faits[&quot;namespace&quot;])
+    if action == &quot;augmenter_memoire&quot;:
+        mi = _memoire_mi(parametres.get(&quot;memoire&quot;, &quot;&quot;))
+        if mi &gt; r[&quot;memoire_max_mi&quot;]:
+            raise ActionRefusee(f&quot;{mi}Mi dépasse le maximum autorisé ({r[&#x27;memoire_max_mi&#x27;]}Mi)&quot;)
+        conteneur = parametres.get(&quot;conteneur&quot;) or faits[&quot;conteneurs&quot;][0][&quot;nom&quot;]
+        if conteneur not in faits[&quot;limites&quot;]:
+            raise ActionRefusee(f&quot;conteneur inconnu : {conteneur}&quot;)
+        return {&quot;memoire&quot;: f&quot;{mi}Mi&quot;, &quot;conteneur&quot;: conteneur}
+    if action == &quot;ajuster_replicas&quot;:
+        n = int(parametres.get(&quot;replicas&quot;, -1))
+        if not 1 &lt;= n &lt;= r[&quot;replicas_max&quot;]:
+            raise ActionRefusee(f&quot;replicas doit être entre 1 et {r[&#x27;replicas_max&#x27;]}&quot;)
+        return {&quot;replicas&quot;: n}
+    if action == &quot;revenir_version_precedente&quot;:
+        images = images_precedentes(faits[&quot;namespace&quot;], faits[&quot;deployment&quot;])
+        if not images:
+            raise ActionRefusee(&quot;aucune révision précédente&quot;)
+        return {&quot;images&quot;: images}
+    return {}</code></pre></div><div class="explication"><p>Le garde-fou principal : il reçoit ce que le <b>modèle</b> a proposé et décide si c'est acceptable. Il renvoie des paramètres <i>nettoyés</i>, qui seront les seuls utilisés plus tard. Les bornes viennent de <code>config.reglages()</code>, lu au début (<code>r</code>) : modifiées depuis la console, elles s'appliquent dès l'incident suivant.</p><ul><li>Action hors liste blanche → refus. Le modèle peut inventer <code>supprimer_pod</code> ; ça s'arrête ici.</li><li>Pas de Deployment ou namespace interdit → refus.</li><li><code>augmenter_memoire</code> : la valeur doit être bien formée et ≤ <code>MEMOIRE_MAX_MI</code>, et le conteneur doit exister. S'il n'est pas précisé, on prend le premier conteneur du pod.</li><li><code>ajuster_replicas</code> : <code>1 &lt;= n &lt;= 5</code>. Notez la comparaison enchaînée, une écriture propre à Python. <code>int(...)</code> accepte <code>2</code> ou <code>"2"</code> ; un texte non numérique lève <code>ValueError</code>, que l'appelant traite comme un refus.</li><li><code>revenir_version_precedente</code> : <b>le code</b> calcule les images précédentes. Le modèle ne fournit jamais lui-même un nom d'image, qu'il pourrait inventer.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 148 à 168</div><div class="bloc"><pre><code>def appliquer(action: str, parametres: dict, namespace: str, deployment: str) -&gt; str:
+    &quot;&quot;&quot;Applique une action DÉJÀ validée. Retourne une phrase décrivant ce qui a été fait.&quot;&quot;&quot;
+    verifier_namespace(namespace)
+    apps = _apps()
+    if action == &quot;redemarrer&quot;:
+        maintenant = dt.datetime.now(dt.timezone.utc).isoformat()
+        apps.patch_namespaced_deployment(deployment, namespace, {&quot;spec&quot;: {&quot;template&quot;: {&quot;metadata&quot;: {
+            &quot;annotations&quot;: {&quot;kubectl.kubernetes.io/restartedAt&quot;: maintenant}}}}})
+        return f&quot;Deployment {namespace}/{deployment} redémarré&quot;
+    if action == &quot;revenir_version_precedente&quot;:
+        conteneurs = [{&quot;name&quot;: n, &quot;image&quot;: i} for n, i in parametres[&quot;images&quot;].items()]
+        apps.patch_namespaced_deployment(deployment, namespace, {&quot;spec&quot;: {&quot;template&quot;: {&quot;spec&quot;: {&quot;containers&quot;: conteneurs}}}})
+        return f&quot;Deployment {namespace}/{deployment} remis sur &quot; + &quot;, &quot;.join(parametres[&quot;images&quot;].values())
+    if action == &quot;augmenter_memoire&quot;:
+        conteneurs = [{&quot;name&quot;: parametres[&quot;conteneur&quot;], &quot;resources&quot;: {&quot;limits&quot;: {&quot;memory&quot;: parametres[&quot;memoire&quot;]}}}]
+        apps.patch_namespaced_deployment(deployment, namespace, {&quot;spec&quot;: {&quot;template&quot;: {&quot;spec&quot;: {&quot;containers&quot;: conteneurs}}}})
+        return f&quot;Limite mémoire de {parametres[&#x27;conteneur&#x27;]} portée à {parametres[&#x27;memoire&#x27;]}&quot;
+    if action == &quot;ajuster_replicas&quot;:
+        apps.patch_namespaced_deployment_scale(deployment, namespace, {&quot;spec&quot;: {&quot;replicas&quot;: parametres[&quot;replicas&quot;]}})
+        return f&quot;Deployment {namespace}/{deployment} passé à {parametres[&#x27;replicas&#x27;]} réplicas&quot;
+    raise ActionRefusee(f&quot;rien à appliquer pour {action}&quot;)</code></pre></div><div class="explication"><p>Applique une action <b>déjà validée</b> avec des <i>patchs</i> : on n'envoie que la partie à changer du Deployment, et Kubernetes fusionne avec le reste.</p><ul><li><code>redemarrer</code> : on change l'annotation <code>kubectl.kubernetes.io/restartedAt</code> du modèle de pod. Le modèle ayant changé, Kubernetes remplace les pods un par un. C'est exactement ce que fait <code>kubectl rollout restart</code>.</li><li><code>revenir_version_precedente</code> et <code>augmenter_memoire</code> : patch de la liste <code>containers</code>. Kubernetes fusionne les conteneurs <b>par leur nom</b> (<code>name</code>), donc on ne réécrit que le champ visé.</li><li><code>ajuster_replicas</code> passe par la sous-ressource <code>scale</code>, comme <code>kubectl scale</code>.</li></ul><p>On revérifie le namespace : une fonction qui modifie le cluster ne doit pas supposer que l'appelant a déjà tout vérifié. Chaque branche renvoie une phrase lisible, reprise dans l'email [ACTION].</p></div></div></div></details>
+<details class="fichier"><summary>agent/app/llm.py <span>— 75 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Demander un diagnostic au modèle et obtenir une réponse que le programme peut exploiter (du JSON), pas un texte libre.</p><div class="morceau"><div class="lignes">lignes 1 à 7</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.3 — demander un diagnostic structuré au modèle (Ollama).&quot;&quot;&quot;
+import json
+
+import httpx
+
+from . import config
+from .k8s import ACTIONS</code></pre></div><div class="explication"><code>httpx</code> envoie les requêtes HTTP vers Ollama. On importe <code>ACTIONS</code> depuis <code>k8s.py</code> pour que le prompt et la liste blanche ne puissent jamais diverger : ajouter une action dans <code>k8s.py</code> l'ajoute automatiquement au prompt.</div></div><div class="morceau"><div class="lignes">lignes 9 à 27</div><div class="bloc"><pre><code>SYSTEME = f&quot;&quot;&quot;Tu es un ingénieur SRE Kubernetes d&#x27;astreinte.
+On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQUEMENT en JSON :
+{{
+  &quot;cause&quot;: &quot;la cause probable en une phrase&quot;,
+  &quot;explication&quot;: &quot;3 phrases maximum, en citant les faits qui le prouvent&quot;,
+  &quot;action&quot;: &quot;une valeur parmi {list(ACTIONS)}&quot;,
+  &quot;parametres&quot;: {{}},
+  &quot;commande_manuelle&quot;: &quot;la commande kubectl qu&#x27;un humain lancerait&quot;,
+  &quot;confiance&quot;: 0.0
+}}
+Règles :
+- Base-toi seulement sur les faits fournis. Si une information manque, dis-le.
+- revenir_version_precedente : image introuvable ou nouvelle version qui plante.
+- augmenter_memoire : seulement si un conteneur s&#x27;est arrêté avec la raison OOMKilled ;
+  parametres = {{&quot;conteneur&quot;: &quot;...&quot;, &quot;memoire&quot;: &quot;256Mi&quot;}} (au plus le double de la limite actuelle).
+- ajuster_replicas : parametres = {{&quot;replicas&quot;: 2}}.
+- redemarrer : blocage temporaire sans changement de version.
+- aucune : erreur de configuration ou de code qu&#x27;aucune de ces actions ne corrige ; explique quoi corriger.
+&quot;&quot;&quot;</code></pre></div><div class="explication"><p>Le <b>prompt système</b> : il fixe le rôle, le format et les règles pour tous les appels. Points importants :</p><ul><li>C'est une f-string : <code>{list(ACTIONS)}</code> insère la liste des actions. Les accolades du JSON d'exemple sont doublées (<code>{{ }}</code>) pour ne pas être prises pour des variables.</li><li>Le format de réponse est imposé champ par champ : le code lira <code>cause</code>, <code>action</code> et <code>parametres</code>.</li><li>Une règle par action dit <i>quand</i> la choisir. Sans ces règles, un petit modèle propose « redémarrer » pour tout.</li><li>« Base-toi seulement sur les faits fournis » limite les hallucinations, mais ne les empêche pas. C'est pour ça que <code>valider</code> existe.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 30 à 34</div><div class="bloc"><pre><code>def prompt_systeme(consignes: str = &quot;&quot;) -&gt; str:
+    &quot;&quot;&quot;Le prompt de base, suivi des consignes de l&#x27;équipe saisies dans la console.&quot;&quot;&quot;
+    if not consignes.strip():
+        return SYSTEME
+    return SYSTEME + &quot;\nConsignes de l&#x27;équipe (prioritaires sur les règles ci-dessus si elles sont plus strictes) :\n&quot; + consignes.strip()</code></pre></div><div class="explication">Assemble le prompt final : le prompt de base, puis les <b>consignes de l'équipe</b> saisies dans la console (partie 9). Sans consigne, le prompt de base est renvoyé tel quel. Les consignes sont ajoutées à la fin et non mélangées au texte de base : on peut ainsi les tester, les comparer et les retirer sans toucher au code. <code>strip()</code> retire les espaces et retours à la ligne en trop.</div></div><div class="morceau"><div class="lignes">lignes 37 à 45</div><div class="bloc"><pre><code>def _demande(messages: list[dict], modele: str, temperature: float) -&gt; str:
+    r = httpx.post(
+        f&quot;{config.OLLAMA_URL}/api/chat&quot;,
+        json={&quot;model&quot;: modele, &quot;messages&quot;: messages, &quot;stream&quot;: False,
+              &quot;format&quot;: &quot;json&quot;, &quot;options&quot;: {&quot;temperature&quot;: temperature}},
+        timeout=config.OLLAMA_TIMEOUT_S,
+    )
+    r.raise_for_status()
+    return r.json()[&quot;message&quot;][&quot;content&quot;]</code></pre></div><div class="explication"><p>Un appel à l'API <code>/api/chat</code> d'Ollama :</p><ul><li><code>"stream": False</code> : on veut la réponse entière d'un coup, pas mot par mot.</li><li><code>"format": "json"</code> : Ollama contraint la génération pour que la sortie soit du JSON valide.</li><li>Le modèle et la température sont des paramètres de la fonction : ils viennent des réglages en vigueur, ou du bac à sable de la console qui teste un brouillon.</li><li><code>"temperature": 0.1</code> (valeur par défaut) : presque pas de hasard. Pour un diagnostic, on veut la réponse la plus probable et la même à chaque fois.</li><li><code>raise_for_status()</code> lève une erreur si Ollama répond 404 (modèle absent) ou 500.</li></ul><p>La réponse d'Ollama ressemble à <code>{"message": {"role": "assistant", "content": "{...}"}}</code> : le JSON du diagnostic est une chaîne dans <code>content</code>.</p></div></div><div class="morceau"><div class="lignes">lignes 48 à 75</div><div class="bloc"><pre><code>def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None) -&gt; dict:
+    &quot;&quot;&quot;Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n&#x27;est pas exploitable.
+
+    reglages : modèle, température et consignes ; par défaut ceux en vigueur (config.reglages()).
+    La console les passe explicitement pour tester un prompt avant de l&#x27;enregistrer.
+    &quot;&quot;&quot;
+    r = reglages or config.reglages()
+    messages = [
+        {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: prompt_systeme(r.get(&quot;consignes&quot;, &quot;&quot;))},
+        {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;ALERTE:\n&quot; + json.dumps(alerte, ensure_ascii=False)
+            + &quot;\n\nFAITS:\n&quot; + json.dumps(faits, ensure_ascii=False, default=str)},
+    ]
+    derniere_erreur = &quot;&quot;
+    for _ in range(2):
+        texte = _demande(messages, r[&quot;modele&quot;], float(r[&quot;temperature&quot;]))
+        try:
+            d = json.loads(texte)
+            if not isinstance(d, dict) or &quot;cause&quot; not in d or &quot;action&quot; not in d:
+                raise ValueError(&quot;champs cause/action absents&quot;)
+            d.setdefault(&quot;parametres&quot;, {})
+            d.setdefault(&quot;explication&quot;, &quot;&quot;)
+            d.setdefault(&quot;commande_manuelle&quot;, &quot;&quot;)
+            return d
+        except ValueError as e:
+            derniere_erreur = str(e)
+            messages += [{&quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: texte},
+                         {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: f&quot;Réponse invalide ({e}). Renvoie uniquement le JSON demandé.&quot;}]
+    raise ValueError(f&quot;le modèle n&#x27;a pas rendu de JSON exploitable : {derniere_erreur}&quot;)</code></pre></div><div class="explication"><p>Construit la conversation et vérifie la réponse. Le paramètre facultatif <code>reglages</code> permet à la console de tester un prompt sans l'enregistrer ; sinon (<code>reglages or config.reglages()</code>), on prend les réglages en vigueur.</p><ol><li>Deux messages : le prompt système, puis l'alerte et les faits en JSON. <code>ensure_ascii=False</code> garde les accents lisibles ; <code>default=str</code> convertit en texte les objets que JSON ne connaît pas (les dates).</li><li>Au plus deux tentatives (<code>for _ in range(2)</code> ; le <code>_</code> signifie « variable inutilisée »).</li><li><code>json.loads</code> lève <code>ValueError</code> si le texte n'est pas du JSON. On lève la même erreur si <code>cause</code> ou <code>action</code> manque.</li><li>En cas d'erreur, on ajoute à la conversation la mauvaise réponse et un message de correction, puis on redemande : le modèle voit son erreur. C'est l'auto-correction, très efficace pour les erreurs de format.</li><li><code>setdefault</code> complète les champs facultatifs, pour que la suite du code n'ait pas à tester leur présence.</li><li>Après deux échecs, on lève une erreur claire ; <code>main.analyser</code> enverra alors l'email « analyse IA indisponible ».</li></ol></div></div></div></details>
+<details class="fichier"><summary>agent/app/mail.py <span>— 90 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Fabriquer et envoyer les quatre emails : [INCIDENT], [ACTION], [RÉSOLU] et « analyse impossible ». Le HTML est écrit à la main, avec des styles en ligne, car les clients mail ignorent la plupart des feuilles de style.</p><div class="morceau"><div class="lignes">lignes 1 à 10</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.4 — emails HTML envoyés à l&#x27;astreinte (Mailpit dans le TP).&quot;&quot;&quot;
+import html
+import smtplib
+import time
+from email.message import EmailMessage
+
+from . import config
+from .store import Incident
+
+_STYLE = &quot;font-family:Arial,sans-serif;font-size:14px;color:#1f2933;max-width:680px&quot;</code></pre></div><div class="explication"><code>smtplib</code> parle le protocole SMTP ; <code>EmailMessage</code> construit un email correct (en-têtes, encodage des accents, plusieurs versions du corps). <code>html.escape</code> protège le HTML. <code>from .store import Incident</code> sert seulement aux annotations de type des fonctions.</div></div><div class="morceau"><div class="lignes">lignes 13 à 21</div><div class="bloc"><pre><code>def _envoyer(sujet: str, corps_html: str) -&gt; None:
+    msg = EmailMessage()
+    msg[&quot;From&quot;] = config.MAIL_EXPEDITEUR
+    msg[&quot;To&quot;] = config.MAIL_DESTINATAIRE
+    msg[&quot;Subject&quot;] = sujet
+    msg.set_content(&quot;Ouvrez ce message dans un client qui affiche le HTML.&quot;)
+    msg.add_alternative(f&#x27;&lt;div style=&quot;{_STYLE}&quot;&gt;{corps_html}&lt;/div&gt;&#x27;, subtype=&quot;html&quot;)
+    with smtplib.SMTP(config.SMTP_HOTE, config.SMTP_PORT, timeout=15) as s:
+        s.send_message(msg)</code></pre></div><div class="explication"><p>La seule fonction qui envoie réellement :</p><ul><li>On remplit les en-têtes <code>From</code>, <code>To</code> et <code>Subject</code>.</li><li><code>set_content</code> met une version texte, puis <code>add_alternative(..., subtype="html")</code> ajoute la version HTML. Le client mail affiche la meilleure version qu'il sait lire (format <code>multipart/alternative</code>).</li><li><code>with smtplib.SMTP(...) as s</code> ouvre la connexion et la ferme proprement. <code>timeout=15</code> évite de rester bloqué si le serveur ne répond pas. Mailpit n'exige ni TLS ni mot de passe ; avec Gmail, il faudrait ajouter <code>s.starttls()</code> et <code>s.login(...)</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 24 à 30</div><div class="bloc"><pre><code>def _e(t) -&gt; str:
+    return html.escape(str(t))
+
+
+def _duree(secondes: float) -&gt; str:
+    m, s = divmod(int(secondes), 60)
+    return f&quot;{m} min {s:02d} s&quot; if m else f&quot;{s} s&quot;</code></pre></div><div class="explication"><p><code>_e</code> <b>échappe</b> le texte avant de l'insérer dans du HTML : <code>&lt;</code> devient <code>&amp;lt;</code>. C'est une protection de sécurité, pas un détail : les logs d'un pod et la réponse du modèle sont des données non maîtrisées. Un log contenant <code>&lt;a href="http://pirate"&gt;Appliquer&lt;/a&gt;</code> afficherait sinon un faux bouton dans l'email.</p><p><code>_duree</code> formate des secondes en « 3 min 07 s ». <code>divmod(200, 60)</code> renvoie à la fois le quotient et le reste : <code>(3, 20)</code>. <code>{s:02d}</code> écrit au moins deux chiffres.</p></div></div><div class="morceau"><div class="lignes">lignes 33 à 62</div><div class="bloc"><pre><code>def incident_ouvert(inc: Incident, faits: dict) -&gt; None:
+    d = inc.diagnostic
+    lien = f&quot;{config.URL_PUBLIQUE}/approuver/{inc.empreinte}?jeton={inc.jeton}&quot;
+    if d.get(&quot;action&quot;) and d[&quot;action&quot;] != &quot;aucune&quot; and not d.get(&quot;refus&quot;):
+        bouton = (f&#x27;&lt;p&gt;&lt;a href=&quot;{lien}&quot; style=&quot;background:#0b6e4f;color:#fff;padding:10px 16px;&#x27;
+                  f&#x27;text-decoration:none;border-radius:4px&quot;&gt;Appliquer : {_e(d[&quot;action&quot;])} {_e(d.get(&quot;parametres&quot;, {}))}&lt;/a&gt;&lt;/p&gt;&#x27;
+                  f&#x27;&lt;p style=&quot;color:#52606d&quot;&gt;Lien valable {config.VALIDITE_APPROBATION_S // 60} min, utilisable une fois.&lt;/p&gt;&#x27;)
+    elif d.get(&quot;refus&quot;):
+        bouton = f&#x27;&lt;p&gt;&lt;b&gt;Action proposée refusée par les garde-fous :&lt;/b&gt; {_e(d[&quot;refus&quot;])}&lt;/p&gt;&#x27;
+    else:
+        bouton = &quot;&lt;p&gt;&lt;b&gt;Aucune action automatique possible :&lt;/b&gt; une intervention humaine est nécessaire.&lt;/p&gt;&quot;
+    conteneurs = &quot;&quot;.join(
+        f&quot;&lt;li&gt;{_e(c[&#x27;nom&#x27;])} — redémarrages : {c[&#x27;redemarrages&#x27;]}&quot;
+        f&quot;{&#x27; — &#x27; + _e(c[&#x27;en_attente&#x27;][&#x27;raison&#x27;]) if c.get(&#x27;en_attente&#x27;) else &#x27;&#x27;}&quot;
+        f&quot;{&#x27; — dernier arrêt : &#x27; + _e(c[&#x27;dernier_arret&#x27;][&#x27;raison&#x27;]) if c.get(&#x27;dernier_arret&#x27;) else &#x27;&#x27;}&lt;/li&gt;&quot;
+        for c in faits.get(&quot;conteneurs&quot;, [])
+    )
+    _envoyer(
+        f&quot;[INCIDENT] {inc.alerte} — {inc.namespace}/{inc.pod}&quot;,
+        f&quot;&lt;h2 style=&#x27;color:#b42318&#x27;&gt;Incident détecté : {_e(inc.alerte)}&lt;/h2&gt;&quot;
+        f&quot;&lt;p&gt;&lt;b&gt;Pod :&lt;/b&gt; {_e(inc.namespace)}/{_e(inc.pod)} · &lt;b&gt;Deployment :&lt;/b&gt; {_e(faits.get(&#x27;deployment&#x27;) or &#x27;—&#x27;)}&lt;/p&gt;&quot;
+        f&quot;&lt;h3&gt;Diagnostic de l&#x27;agent&lt;/h3&gt;&lt;p&gt;&lt;b&gt;Cause probable :&lt;/b&gt; {_e(d.get(&#x27;cause&#x27;, &#x27;?&#x27;))}&lt;/p&gt;&quot;
+        f&quot;&lt;p&gt;{_e(d.get(&#x27;explication&#x27;, &#x27;&#x27;))}&lt;/p&gt;&quot;
+        f&quot;&lt;p&gt;&lt;b&gt;Confiance :&lt;/b&gt; {_e(d.get(&#x27;confiance&#x27;, &#x27;?&#x27;))}&lt;/p&gt;&quot;
+        f&quot;{bouton}&quot;
+        f&quot;&lt;h3&gt;Commande manuelle&lt;/h3&gt;&lt;pre style=&#x27;background:#f0f4f8;padding:8px&#x27;&gt;{_e(d.get(&#x27;commande_manuelle&#x27;, &#x27;&#x27;))}&lt;/pre&gt;&quot;
+        f&quot;&lt;h3&gt;Faits observés&lt;/h3&gt;&lt;ul&gt;{conteneurs}&lt;/ul&gt;&quot;
+        f&quot;&lt;pre style=&#x27;background:#f0f4f8;padding:8px;white-space:pre-wrap&#x27;&gt;{_e(chr(10).join(faits.get(&#x27;evenements&#x27;, [])))}&lt;/pre&gt;&quot;
+        f&quot;&lt;h3&gt;Dernières lignes de logs&lt;/h3&gt;&lt;pre style=&#x27;background:#f0f4f8;padding:8px;white-space:pre-wrap&#x27;&gt;{_e(faits.get(&#x27;logs&#x27;, &#x27;&#x27;)[-1500:])}&lt;/pre&gt;&quot;,
+    )</code></pre></div><div class="explication"><p>L'email principal, construit en trois parties :</p><ol><li><b>Le lien d'approbation</b> : <code>URL_PUBLIQUE/approuver/&lt;empreinte&gt;?jeton=&lt;jeton&gt;</code>. Le jeton est le secret ; l'empreinte seule ne suffit pas.</li><li><b>Le bloc d'action</b> : trois cas, testés dans l'ordre. Une action valide donne le bouton vert. Une action refusée par <code>valider</code> affiche la raison du refus. L'action <code>aucune</code> annonce qu'une intervention humaine est nécessaire.</li><li><b>Le corps</b> : cause, explication, confiance, commande manuelle, puis les <i>faits</i> (conteneurs, événements, logs). La liste des conteneurs est une compréhension qui produit des <code>&lt;li&gt;</code> ; <code>chr(10)</code> est le caractère « retour à la ligne », qu'on ne peut pas écrire <code>\n</code> dans une f-string avant Python 3.12.</li></ol><p>Tout ce qui vient du cluster ou du modèle passe par <code>_e()</code>.</p></div></div><div class="morceau"><div class="lignes">lignes 65 à 90</div><div class="bloc"><pre><code>def analyse_impossible(inc: Incident, erreur: str) -&gt; None:
+    _envoyer(
+        f&quot;[INCIDENT] {inc.alerte} — {inc.namespace}/{inc.pod} (analyse IA indisponible)&quot;,
+        f&quot;&lt;h2 style=&#x27;color:#b42318&#x27;&gt;Incident détecté : {_e(inc.alerte)}&lt;/h2&gt;&quot;
+        f&quot;&lt;p&gt;L&#x27;agent n&#x27;a pas pu produire de diagnostic : {_e(erreur)}&lt;/p&gt;&quot;
+        f&quot;&lt;p&gt;Commencez par : &lt;code&gt;kubectl -n {_e(inc.namespace)} describe pod {_e(inc.pod)}&lt;/code&gt;&lt;/p&gt;&quot;,
+    )
+
+
+def action_appliquee(inc: Incident, resultat: str) -&gt; None:
+    _envoyer(
+        f&quot;[ACTION] {inc.alerte} — {inc.namespace}/{inc.pod}&quot;,
+        f&quot;&lt;h2 style=&#x27;color:#9a6700&#x27;&gt;Action appliquée&lt;/h2&gt;&lt;p&gt;{_e(resultat)}&lt;/p&gt;&quot;
+        &quot;&lt;p&gt;L&#x27;agent attend maintenant que l&#x27;alerte se résolve dans Prometheus.&lt;/p&gt;&quot;,
+    )
+
+
+def incident_resolu(inc: Incident) -&gt; None:
+    action = inc.action_appliquee or &quot;aucune action de l&#x27;agent&quot;
+    _envoyer(
+        f&quot;[RÉSOLU] {inc.alerte} — {inc.namespace}/{inc.pod}&quot;,
+        f&quot;&lt;h2 style=&#x27;color:#0b6e4f&#x27;&gt;Incident résolu&lt;/h2&gt;&quot;
+        f&quot;&lt;p&gt;&lt;b&gt;Durée :&lt;/b&gt; {_duree((inc.fin or time.time()) - inc.debut)}&lt;/p&gt;&quot;
+        f&quot;&lt;p&gt;&lt;b&gt;Cause retenue :&lt;/b&gt; {_e(inc.diagnostic.get(&#x27;cause&#x27;, &#x27;?&#x27;))}&lt;/p&gt;&quot;
+        f&quot;&lt;p&gt;&lt;b&gt;Action :&lt;/b&gt; {_e(action)}&lt;/p&gt;&quot;,
+    )</code></pre></div><div class="explication">Les trois autres emails. <code>analyse_impossible</code> garantit que l'astreinte est prévenue même si Ollama est en panne : l'IA est une aide, pas un point de défaillance de l'alerte. <code>incident_resolu</code> calcule la durée entre <code>debut</code> et <code>fin</code>, et rappelle la cause et l'action. <code>inc.action_appliquee or "aucune action de l'agent"</code> utilise le fait qu'une chaîne vide vaut « faux » en Python.</div></div></div></details>
+<details class="fichier"><summary>agent/app/main.py <span>— 151 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Le chef d'orchestre : l'application web FastAPI. Elle reçoit les alertes, enchaîne collecte → diagnostic → vérification → email, gère le clic « Appliquer » et la résolution. Les autres fichiers font le travail ; celui-ci décide de l'ordre.</p><div class="morceau"><div class="lignes">lignes 1 à 15</div><div class="bloc"><pre><code>&quot;&quot;&quot;Agent IA d&#x27;incidents Kubernetes : webhook Alertmanager → diagnostic → email → validation → résolution.&quot;&quot;&quot;
+import html
+import logging
+import time
+from contextlib import asynccontextmanager
+
+from dataclasses import asdict
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+
+from . import config, k8s, llm, mail, store
+
+logging.basicConfig(level=logging.INFO, format=&quot;%(asctime)s %(levelname)s %(message)s&quot;)
+log = logging.getLogger(&quot;agent&quot;)</code></pre></div><div class="explication"><code>logging.basicConfig</code> règle le format des journaux (date, niveau, message), visibles avec <code>kubectl logs</code>. <code>%s</code> dans <code>log.info("... %s", valeur)</code> est remplacé par la valeur : on préfère cette forme aux f-strings dans les logs, car le texte n'est fabriqué que si le message est effectivement écrit.</div></div><div class="morceau"><div class="lignes">lignes 18 à 25</div><div class="bloc"><pre><code>@asynccontextmanager
+async def cycle_de_vie(_app):
+    k8s.connecter()
+    log.info(&quot;agent prêt — modèle %s sur %s&quot;, config.reglages()[&quot;modele&quot;], config.OLLAMA_URL)
+    yield
+
+
+app = FastAPI(title=&quot;Agent IA incidents Kubernetes&quot;, lifespan=cycle_de_vie)</code></pre></div><div class="explication"><code>cycle_de_vie</code> s'exécute au démarrage de l'application : tout ce qui est avant <code>yield</code> au démarrage, tout ce qui serait après à l'arrêt. On s'y connecte à Kubernetes une seule fois. <code>app = FastAPI(...)</code> crée l'application ; c'est elle que lance la commande <code>uvicorn app.main:app</code> du Dockerfile (fichier <code>app/main.py</code>, variable <code>app</code>).</div></div><div class="morceau"><div class="lignes">lignes 28 à 30</div><div class="bloc"><pre><code>@app.get(&quot;/sante&quot;)
+def sante() -&gt; dict:
+    return {&quot;ok&quot;: True}</code></pre></div><div class="explication">Une route minimale pour la <code>readinessProbe</code> du Deployment : tant qu'elle ne répond pas 200, Kubernetes n'envoie pas de trafic au pod.</div></div><div class="morceau"><div class="lignes">lignes 35 à 55</div><div class="bloc"><pre><code>@app.post(&quot;/alertmanager&quot;)
+def recevoir(paquet: dict, taches: BackgroundTasks) -&gt; dict:
+    &quot;&quot;&quot;Alertmanager envoie un paquet d&#x27;alertes (status firing ou resolved).&quot;&quot;&quot;
+    for alerte in paquet.get(&quot;alerts&quot;, []):
+        etiquettes = alerte.get(&quot;labels&quot;, {})
+        empreinte = alerte.get(&quot;fingerprint&quot;) or str(hash(frozenset(etiquettes.items())))
+        if alerte.get(&quot;status&quot;) == &quot;resolved&quot;:
+            taches.add_task(resoudre, empreinte)
+            continue
+        if not etiquettes.get(&quot;pod&quot;) or not etiquettes.get(&quot;namespace&quot;):
+            log.info(&quot;alerte %s ignorée : pas de pod&quot;, etiquettes.get(&quot;alertname&quot;))
+            continue
+        connu = store.lire(empreinte)
+        if connu and connu.etat != &quot;resolu&quot;:
+            continue  # déjà en cours : Alertmanager renvoie les alertes actives régulièrement
+        inc = store.Incident(empreinte=empreinte, alerte=etiquettes.get(&quot;alertname&quot;, &quot;?&quot;),
+                             namespace=etiquettes[&quot;namespace&quot;], pod=etiquettes[&quot;pod&quot;])
+        store.sauver(inc)
+        log.info(&quot;nouvel incident %s %s/%s&quot;, inc.alerte, inc.namespace, inc.pod)
+        taches.add_task(analyser, empreinte, alerte)
+    return {&quot;recu&quot;: len(paquet.get(&quot;alerts&quot;, []))}</code></pre></div><div class="explication"><p>Le point d'entrée des alertes. FastAPI convertit automatiquement le JSON reçu en dictionnaire <code>paquet</code>, et fournit <code>taches</code>, un objet qui exécute des fonctions <b>après</b> avoir répondu.</p><ol><li>Une boucle sur les alertes du paquet. Alertmanager peut en grouper plusieurs.</li><li><b>Empreinte</b> : l'identifiant stable de l'alerte, fourni par Alertmanager. Elle devient la clé de l'incident.</li><li><code>resolved</code> → on programme <code>resoudre</code> et on passe à l'alerte suivante (<code>continue</code>).</li><li>Pas de label <code>pod</code> → l'agent ne sait pas quoi analyser ; on journalise et on ignore.</li><li><b>Dédoublonnage</b> : si un incident non résolu existe déjà pour cette empreinte, on ignore. Alertmanager renvoie les alertes actives toutes les 30 s. Si l'ancien incident est résolu, la panne est revenue : on en crée un nouveau.</li><li>On crée et on enregistre l'incident <i>avant</i> l'analyse : si une deuxième notification arrive pendant les 30 secondes de réflexion du modèle, elle est déjà dédoublonnée.</li><li><code>taches.add_task(analyser, ...)</code> : l'analyse partira après la réponse. Alertmanager reçoit tout de suite <code>{"recu": 1}</code> ; s'il attendait 30 secondes, il considérerait l'envoi en échec et recommencerait.</li></ol></div></div><div class="morceau"><div class="lignes">lignes 60 à 84</div><div class="bloc"><pre><code>def analyser(empreinte: str, alerte: dict) -&gt; None:
+    inc = store.lire(empreinte)
+    try:
+        faits = k8s.faits_du_pod(inc.namespace, inc.pod, int(config.reglages()[&quot;lignes_logs&quot;]))
+    except Exception as e:  # pod déjà supprimé, droits manquants…
+        log.warning(&quot;contexte illisible : %s&quot;, e)
+        faits = {&quot;namespace&quot;: inc.namespace, &quot;pod&quot;: inc.pod, &quot;erreur&quot;: str(e), &quot;conteneurs&quot;: [], &quot;limites&quot;: {}}
+    try:
+        d = llm.diagnostiquer({&quot;nom&quot;: inc.alerte, **alerte.get(&quot;annotations&quot;, {})}, faits)
+    except Exception as e:
+        log.error(&quot;diagnostic impossible : %s&quot;, e)
+        inc.etat = &quot;ouvert&quot;
+        store.sauver(inc)
+        mail.analyse_impossible(inc, str(e))
+        return
+    try:  # garde-fous : le code vérifie ce que propose le modèle
+        d[&quot;parametres&quot;] = k8s.valider(d.get(&quot;action&quot;, &quot;aucune&quot;), d.get(&quot;parametres&quot;) or {}, faits)
+    except (k8s.ActionRefusee, ValueError, TypeError) as e:
+        d[&quot;refus&quot;] = str(e)
+    d[&quot;deployment&quot;] = faits.get(&quot;deployment&quot;)
+    inc.diagnostic = d
+    inc.etat = &quot;ouvert&quot;
+    store.sauver(inc)
+    mail.incident_ouvert(inc, faits)
+    log.info(&quot;diagnostic envoyé : %s → %s&quot;, d.get(&quot;cause&quot;), d.get(&quot;action&quot;))</code></pre></div><div class="explication"><p>L'enchaînement complet, avec un <code>try</code> par étape qui peut échouer :</p><ol><li><b>Collecte des faits.</b> Si elle échoue (pod déjà supprimé, droits manquants), on continue avec des faits minimaux contenant l'erreur. Le modèle et l'humain sauront pourquoi le contexte est pauvre.</li><li><b>Diagnostic.</b> En cas d'échec (Ollama injoignable, JSON invalide deux fois), on envoie l'email de secours puis <code>return</code> : l'alerte n'est jamais perdue.</li><li><b>Vérification.</b> <code>k8s.valider</code> remplace les paramètres du modèle par les paramètres nettoyés, ou bien on note le refus dans <code>d["refus"]</code>. On attrape aussi <code>ValueError</code> et <code>TypeError</code> : le modèle peut renvoyer <code>"replicas": "deux"</code> ou une liste à la place d'un dictionnaire.</li><li>On ajoute le Deployment au diagnostic (il servira au clic), on passe l'incident à <code>ouvert</code>, on enregistre, on envoie l'email.</li></ol></div></div><div class="morceau"><div class="lignes">lignes 89 à 110</div><div class="bloc"><pre><code>@app.get(&quot;/approuver/{empreinte}&quot;, response_class=HTMLResponse)
+def approuver(empreinte: str, jeton: str) -&gt; str:
+    inc = store.lire(empreinte)
+    if not inc or jeton != inc.jeton:
+        raise HTTPException(403, &quot;lien invalide&quot;)
+    if inc.etat != &quot;ouvert&quot;:
+        return f&quot;&lt;p&gt;Rien à faire : incident dans l&#x27;état « {inc.etat} ».&lt;/p&gt;&quot;
+    if time.time() - inc.debut &gt; config.VALIDITE_APPROBATION_S:
+        raise HTTPException(410, &quot;lien expiré&quot;)
+    d = inc.diagnostic
+    if d.get(&quot;refus&quot;) or d.get(&quot;action&quot;) in (None, &quot;aucune&quot;):
+        raise HTTPException(400, &quot;aucune action applicable&quot;)
+    try:
+        resultat = k8s.appliquer(d[&quot;action&quot;], d[&quot;parametres&quot;], inc.namespace, d[&quot;deployment&quot;])
+    except Exception as e:
+        raise HTTPException(500, f&quot;échec de l&#x27;action : {e}&quot;)
+    inc.etat = &quot;action_appliquee&quot;
+    inc.action_appliquee = resultat
+    store.sauver(inc)
+    mail.action_appliquee(inc, resultat)
+    log.info(&quot;action appliquée : %s&quot;, resultat)
+    return f&quot;&lt;h2&gt;Action appliquée&lt;/h2&gt;&lt;p&gt;{html.escape(resultat)}&lt;/p&gt;&lt;p&gt;Un email suivra quand l&#x27;alerte sera résolue.&lt;/p&gt;&quot;</code></pre></div><div class="explication"><p>Appelée quand vous cliquez sur le bouton de l'email (une requête GET dans votre navigateur). Les vérifications se font dans un ordre précis :</p><ol><li>Incident inconnu ou jeton faux → <b>403</b>. On ne dit pas lequel des deux, pour ne rien apprendre à un attaquant.</li><li>Incident plus dans l'état <code>ouvert</code> (déjà appliqué, résolu) → message neutre. C'est ce qui rend le lien <b>utilisable une seule fois</b>.</li><li>Plus d'une heure depuis le début → <b>410</b> (« plus disponible »). Le cluster a pu changer entre-temps.</li><li>Pas d'action applicable → <b>400</b>.</li><li>On applique l'action. En cas d'erreur de l'API (droits RBAC, Deployment supprimé), on renvoie <b>500</b> avec le message.</li><li>On passe à <code>action_appliquee</code>, on enregistre, on envoie l'email [ACTION] et on affiche une page de confirmation.</li></ol><p><code>HTTPException(code, message)</code> arrête la fonction et renvoie ce code HTTP au navigateur.</p></div></div><div class="morceau"><div class="lignes">lignes 115 à 123</div><div class="bloc"><pre><code>def resoudre(empreinte: str) -&gt; None:
+    inc = store.lire(empreinte)
+    if not inc or inc.etat == &quot;resolu&quot;:
+        return
+    inc.etat = &quot;resolu&quot;
+    inc.fin = time.time()
+    store.sauver(inc)
+    mail.incident_resolu(inc)
+    log.info(&quot;incident résolu %s/%s&quot;, inc.namespace, inc.pod)</code></pre></div><div class="explication">Appelée quand Alertmanager signale que l'alerte a disparu. On ignore une résolution inconnue ou déjà traitée : Alertmanager peut envoyer la même plusieurs fois. Sinon, on note l'heure de fin, on enregistre et on envoie l'email [RÉSOLU].</div></div><div class="morceau"><div class="lignes">lignes 128 à 137</div><div class="bloc"><pre><code>@app.get(&quot;/api/incidents&quot;)
+def api_incidents() -&gt; list[dict]:
+    &quot;&quot;&quot;Tous les incidents, sans le jeton d&#x27;approbation (secret).&quot;&quot;&quot;
+    return [{k: v for k, v in asdict(i).items() if k != &quot;jeton&quot;} for i in store.tous()]
+
+
+@app.get(&quot;/api/etat&quot;)
+def api_etat() -&gt; dict:
+    &quot;&quot;&quot;Réglages en vigueur, tels que l&#x27;agent les lit en ce moment.&quot;&quot;&quot;
+    return {&quot;reglages&quot;: config.reglages(), &quot;ollama&quot;: config.OLLAMA_URL, &quot;fichier_reglages&quot;: config.FICHIER_REGLAGES}</code></pre></div><div class="explication">Deux routes JSON lues par la console de la partie 9. <code>api_incidents</code> renvoie tous les incidents <b>sans le jeton</b> : la console n'a pas besoin du secret qui autorise une action, donc on ne le lui donne pas. La compréhension de dictionnaire <code>{k: v for k, v in ... if k != "jeton"}</code> recopie toutes les clés sauf celle-là. <code>api_etat</code> montre les réglages que l'agent lit <i>en ce moment</i> : la console s'en sert pour savoir si une modification enregistrée est déjà prise en compte.</div></div><div class="morceau"><div class="lignes">lignes 140 à 151</div><div class="bloc"><pre><code>@app.get(&quot;/&quot;, response_class=HTMLResponse)
+def tableau() -&gt; str:
+    lignes = &quot;&quot;.join(
+        f&quot;&lt;tr&gt;&lt;td&gt;{time.strftime(&#x27;%d/%m %H:%M&#x27;, time.localtime(i.debut))}&lt;/td&gt;&lt;td&gt;{html.escape(i.alerte)}&lt;/td&gt;&quot;
+        f&quot;&lt;td&gt;{html.escape(i.namespace)}/{html.escape(i.pod)}&lt;/td&gt;&lt;td&gt;{html.escape(i.etat)}&lt;/td&gt;&quot;
+        f&quot;&lt;td&gt;{html.escape(str(i.diagnostic.get(&#x27;cause&#x27;, &#x27;&#x27;)))}&lt;/td&gt;&lt;td&gt;{html.escape(i.action_appliquee)}&lt;/td&gt;&lt;/tr&gt;&quot;
+        for i in store.tous()
+    )
+    return (&quot;&lt;html&gt;&lt;head&gt;&lt;meta charset=&#x27;utf-8&#x27;&gt;&lt;title&gt;Agent IA&lt;/title&gt;&lt;style&gt;body{font-family:Arial;margin:24px}&quot;
+            &quot;td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}&lt;/style&gt;&lt;/head&gt;&lt;body&gt;&quot;
+            &quot;&lt;h1&gt;Incidents vus par l&#x27;agent&lt;/h1&gt;&lt;table&gt;&lt;tr&gt;&lt;th&gt;Début&lt;/th&gt;&lt;th&gt;Alerte&lt;/th&gt;&lt;th&gt;Pod&lt;/th&gt;&lt;th&gt;État&lt;/th&gt;&quot;
+            f&quot;&lt;th&gt;Cause&lt;/th&gt;&lt;th&gt;Action&lt;/th&gt;&lt;/tr&gt;{lignes}&lt;/table&gt;&lt;/body&gt;&lt;/html&gt;&quot;)</code></pre></div><div class="explication">La page d'accueil (<code>http://IP_NOEUD:30880/</code>) : un tableau HTML des incidents, du plus récent au plus ancien. <code>time.strftime('%d/%m %H:%M', time.localtime(...))</code> formate la date. Ici aussi, tout est échappé avec <code>html.escape</code>.</div></div></div></details>
+
+<h2 id="s5"><span class="n">5</span>Construire et déployer l'agent</h2>
+<label class="etape"><input type="checkbox"><span>Construire et pousser l'image</span></label>
+<div class="bloc"><pre><code>export IMAGE=registry.efi-academy.com/$CANDIDAT/agent-ia:1.0
+docker build -t $IMAGE agent/
+docker push $IMAGE</code></pre></div>
+<div class="attention">Si le projet <code>$CANDIDAT</code> n'existe pas dans Harbor, créez-le (projet privé), ou demandez au formateur. Pour un projet privé, le cluster a besoin d'un secret de pull : voir le <a href="#s7">dépannage</a>.</div>
+<label class="etape"><input type="checkbox"><span>Adapter et appliquer le manifeste</span></label>
+<div class="bloc"><pre><code>sed -e "s#IMAGE_AGENT#$IMAGE#" \
+    -e "s#IP_DU_NOEUD#$IP_NOEUD#" \
+    manifests/03-agent.yaml > /tmp/agent.yaml
+grep -n "image:\|URL_PUBLIQUE\|OLLAMA_MODELE" /tmp/agent.yaml   # vérifier, et changer le modèle si besoin
+kubectl apply -f /tmp/agent.yaml
+kubectl -n agent-ia rollout status deploy/agent-ia
+kubectl -n agent-ia logs deploy/agent-ia        # « agent prêt — modèle … »
+echo "Tableau des incidents : http://$IP_NOEUD:30880"</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Vérifier les droits de l'agent</span></label>
+<div class="bloc"><pre><code>SA=system:serviceaccount:agent-ia:agent-ia
+kubectl auth can-i patch deployments -n demo --as $SA          # yes
+kubectl auth can-i get pods --subresource=log -n demo --as $SA  # yes
+kubectl auth can-i delete pods -n demo --as $SA                 # no
+kubectl auth can-i get secrets -n demo --as $SA                 # no</code></pre></div>
+<div class="question"><b>Question.</b> L'agent pourrait-il lire les mots de passe d'une application en cas de prompt injection dans les logs ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Non, deux fois. Le modèle n'a aucun outil : il ne fait que rendre du texte, que le code transforme en une action de la liste blanche. Et même si le code était détourné, le compte de service n'a aucun droit sur les Secrets. Moindre privilège et liste blanche se complètent : chacun protège si l'autre échoue.</p></details>
+
+<h2 id="s6"><span class="n">6</span>Provoquer les incidents</h2>
+<p>Gardez trois onglets ouverts : Mailpit (<code>:30825</code>), Prometheus → Alerts (<code>:30900</code>) et le tableau de l'agent (<code>:30880</code>). Dans un terminal, suivez les journaux de l'agent : <code>kubectl -n agent-ia logs deploy/agent-ia -f</code>.</p>
+
+<h3>Incident 1 — mauvaise version déployée</h3>
+<label class="etape"><input type="checkbox"><span>Casser l'application web</span></label>
+<div class="bloc"><pre><code>kubectl -n demo set image deploy/web web=nginx:9.99-nexiste-pas
+kubectl -n demo get pods -w</code></pre></div>
+<p>Résultat attendu au bout de 1 à 2 minutes :</p>
+<ul>
+<li>email brut « [FIRING:1] PodImageIntrouvable » (Alertmanager) ;</li>
+<li>email « [INCIDENT] PodImageIntrouvable — demo/web-… » (agent) : cause « image introuvable », action <code>revenir_version_precedente</code>, bouton « Appliquer » avec l'image <code>nginx:1.27</code>.</li>
+</ul>
+<label class="etape"><input type="checkbox"><span>Cliquer sur « Appliquer » et suivre la résolution</span></label>
+<div class="bloc"><pre><code>kubectl -n demo get pods -w             # les nouveaux pods démarrent en nginx:1.27
+kubectl -n demo get deploy web -o jsonpath='{.spec.template.spec.containers[0].image}'; echo</code></pre></div>
+<p>Deux emails suivent : [ACTION] tout de suite, puis [RÉSOLU] avec la durée totale, une à deux minutes plus tard.</p>
+<div class="note">Plusieurs pods du même Deployment sont en panne ? Alertmanager crée une alerte par pod (regroupement par <code>pod</code>), donc l'agent ouvre un incident par pod. Une seule approbation suffit : elle corrige le Deployment, donc tous ses pods. Les autres incidents se résolvent d'eux-mêmes.</div>
+
+<h3>Incident 2 — limite mémoire trop basse</h3>
+<label class="etape"><input type="checkbox"><span>Déployer le traitement par lots</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/02-traitement-lots.yaml
+kubectl -n demo get pods -l app=traitement-lots -w     # OOMKilled, puis CrashLoopBackOff</code></pre></div>
+<p>Attendu : une seule alerte <code>PodOOMKilled</code> (pas de <code>PodCrashLoop</code>, grâce à l'exclusion de l'étape 3). L'agent propose <code>augmenter_memoire</code> pour le conteneur <code>stress</code>, par exemple à 64 ou 128 Mi.</p>
+<label class="etape"><input type="checkbox"><span>Approuver, puis vérifier</span></label>
+<div class="bloc"><pre><code>kubectl -n demo get deploy traitement-lots -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}'; echo
+kubectl -n demo get pods -l app=traitement-lots</code></pre></div>
+<div class="question"><b>Question.</b> Le modèle propose 64Mi. Le programme alloue exactement 64 Mo. Le pod va-t-il tenir ? Que faut-il en conclure sur le rôle de l'humain ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Probablement pas : le processus a besoin de 64 Mo pour ses données, plus la mémoire du programme lui-même, donc il sera encore tué. L'alerte se redéclenchera et l'agent proposera une nouvelle hausse. La validation humaine n'est pas un clic réflexe : l'ingénieur doit juger la valeur proposée. On peut aussi améliorer le prompt (« ajoute une marge d'au moins 50 % ») ou la règle dans <code>valider</code>.</p></details>
+
+<h3>Incident 3 — configuration manquante</h3>
+<label class="etape"><input type="checkbox"><span>Déployer l'API mal configurée</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/03-api-commandes.yaml
+kubectl -n demo logs deploy/api-commandes</code></pre></div>
+<p>Attendu : alerte <code>PodCrashLoop</code>, puis un email sans bouton. Cause : variable <code>DB_HOST</code> absente. Action : <code>aucune</code>. La commande manuelle proposée ressemble à <code>kubectl set env</code>. C'est le bon comportement : redémarrer ou revenir en arrière ne corrigerait rien.</p>
+<label class="etape"><input type="checkbox"><span>Corriger à la main et recevoir l'email de résolution</span></label>
+<div class="bloc"><pre><code>kubectl -n demo set env deploy/api-commandes DB_HOST=postgres.demo.svc
+kubectl -n demo logs deploy/api-commandes      # « Connecté à postgres.demo.svc »</code></pre></div>
+<p>L'email [RÉSOLU] indique « aucune action de l'agent » : la résolution est due à l'humain.</p>
+
+<label class="etape"><input type="checkbox"><span>Comparer l'email brut et l'email de l'agent</span></label>
+<div class="question"><b>Question finale.</b> Pour l'incident 1, combien de commandes l'ingénieur d'astreinte aurait-il tapées avec l'email brut seul ? Et avec l'email de l'agent ? Quel indicateur d'exploitation cela améliore-t-il ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Avec l'email brut, au moins quatre : <code>get pods</code>, <code>describe pod</code>, <code>rollout history</code>, <code>rollout undo</code>, plus le temps de comprendre. Avec l'agent, aucune : un clic. On améliore le <b>MTTR</b> (temps moyen de rétablissement), surtout la partie diagnostic, la plus longue la nuit. La détection, elle, ne change pas : c'est Prometheus qui la fait.</p></details>
+
+<h2 id="s7"><span class="n">7</span>Dépannage</h2>
+<table>
+<tr><th>Symptôme</th><th>Cause probable</th><th>Vérification ou correction</th></tr>
+<tr><td>Aucune alerte dans Prometheus → Alerts</td><td>Règles non chargées</td><td><code>kubectl -n monitoring get prometheusrule</code> ; vérifier <code>ruleSelectorNilUsesHelmValues: false</code> puis refaire le <code>helm upgrade</code></td></tr>
+<tr><td>Alerte <i>firing</i> mais aucun email brut</td><td>Alertmanager ne joint pas Mailpit</td><td><code>kubectl -n monitoring logs alertmanager-monitoring-kube-prometheus-alertmanager-0 -c alertmanager | grep -i smtp</code></td></tr>
+<tr><td>Email brut reçu, rien de l'agent</td><td>Webhook en échec</td><td>Logs d'Alertmanager (<code>grep agent-ia</code>), puis <code>kubectl -n agent-ia logs deploy/agent-ia</code></td></tr>
+<tr><td>Pod agent en <code>ImagePullBackOff</code></td><td>Projet Harbor privé</td><td><code>kubectl -n agent-ia create secret docker-registry harbor --docker-server=registry.efi-academy.com --docker-username=… --docker-password=…</code> puis <code>kubectl -n agent-ia patch sa agent-ia -p '{"imagePullSecrets":[{"name":"harbor"}]}'</code> et redémarrer le Deployment</td></tr>
+<tr><td>Email « analyse IA indisponible »</td><td>Ollama injoignable, modèle absent ou trop lent</td><td>Refaire le test de l'étape 0 ; vérifier <code>OLLAMA_MODELE</code> ; augmenter <code>OLLAMA_TIMEOUT_S</code> dans la ConfigMap</td></tr>
+<tr><td>Le bouton ouvre une page introuvable</td><td><code>URL_PUBLIQUE</code> fausse</td><td>Doit valoir <code>http://IP_NOEUD:30880</code> ; corriger la ConfigMap puis <code>kubectl -n agent-ia rollout restart deploy/agent-ia</code></td></tr>
+<tr><td>« échec de l'action : Forbidden »</td><td>RBAC</td><td>Refaire les <code>kubectl auth can-i</code> de l'étape 5</td></tr>
+<tr><td>« namespace … hors du périmètre »</td><td>Garde-fou</td><td>Normal hors de <code>demo</code> ; pour élargir, modifier <code>NAMESPACES_AUTORISES</code></td></tr>
+<tr><td>Diagnostic absurde</td><td>Modèle trop petit</td><td>Passer à un modèle 7–8B ; relire le prompt système de <code>llm.py</code></td></tr>
+</table>
+
+<h2 id="s8"><span class="n">8</span>Pour aller plus loin</h2>
+<ol>
+<li><b>Une nouvelle alerte.</b> Ajoutez <code>DeploymentIndisponible</code> : <code>kube_deployment_status_replicas_available == 0</code> alors que <code>kube_deployment_spec_replicas &gt; 0</code>. Que doit faire l'agent quand le label <code>pod</code> est absent ?</li>
+<li><b>Une nouvelle action.</b> Ajoutez <code>augmenter_cpu</code> à la liste blanche, avec sa borne dans <code>valider</code>, son code dans <code>appliquer</code>, une ligne dans le prompt, et un test.</li>
+<li><b>Moins de bruit.</b> Regroupez les alertes par Deployment au lieu de par pod (<code>group_by</code> et une étiquette calculée dans la règle) pour n'avoir qu'un email par panne.</li>
+<li><b>Une vraie messagerie.</b> Remplacez Mailpit par un SMTP réel (Gmail avec mot de passe d'application) en ne changeant que la ConfigMap et les valeurs Helm.</li>
+<li><b>Mesurer.</b> Exposez sur <code>/metrics</code> le nombre d'incidents, d'actions approuvées et le temps de résolution, puis faites-en un tableau Grafana.</li>
+</ol>
+
+<h2 id="s9"><span class="n">9</span>Une console pour piloter l'agent, déployée en opérateur</h2>
+<p>Jusqu'ici, changer le modèle, le prompt ou ajouter une alerte demandait de modifier des fichiers YAML et de redéployer. Dans cette dernière partie, on ajoute une <b>console web</b> et un <b>opérateur Kubernetes</b>. L'équipe d'astreinte pourra déclarer de nouvelles alertes, ajuster le prompt et le comparer sur des pannes types, et suivre les incidents, sans toucher au code de l'agent.</p>
+
+<figure class="schema"><a href="assets/architecture-console.png" target="_blank" rel="noopener" title="Ouvrir le schéma en grand"><img src="assets/architecture-console.png" alt="Architecture de la console : le navigateur utilise la console web (NodePort 30881) ; la console crée ou modifie les CRD RegleAlerte et ConfigurationAgent, lit l'agent et Prometheus, teste les prompts avec Ollama ; l'opérateur kopf observe les CRD et crée la PrometheusRule dans monitoring et la ConfigMap agent-ia-reglages relue par l'agent." width="1754" height="896"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Cliquez sur le schéma pour l'ouvrir en grand.</figcaption></figure>
+
+<h3>Pourquoi un opérateur plutôt qu'une console qui modifie tout elle-même ?</h3>
+<table>
+<tr><th>Avec des ressources personnalisées + opérateur</th><th>Ce que ça apporte</th></tr>
+<tr><td>La console n'écrit que deux types d'objets : <code>RegleAlerte</code> et <code>ConfigurationAgent</code></td><td>Le même résultat s'obtient avec <code>kubectl apply</code> ou depuis Git avec Argo CD : la console est une interface parmi d'autres.</td></tr>
+<tr><td>L'opérateur vérifie la PromQL avant de créer la PrometheusRule</td><td>Une requête cassée n'atteint jamais Prometheus ; l'erreur apparaît dans le <code>status</code> de la ressource.</td></tr>
+<tr><td>L'opérateur réconcilie en boucle</td><td>Si quelqu'un supprime la PrometheusRule à la main, elle revient. Si on supprime la RegleAlerte, l'alerte disparaît.</td></tr>
+<tr><td>Le schéma de la CRD borne les valeurs (température 0–1, mémoire 64–4096 Mi…)</td><td>L'API Kubernetes refuse une valeur absurde avant même l'opérateur.</td></tr>
+</table>
+
+<h3>9.1 Les deux ressources personnalisées</h3>
+<p><code>manifests/04-crds.yaml</code> déclare deux nouveaux types dans le groupe <code>agent-ia.efi-academy.com</code>. Voici à quoi elles ressemblent :</p>
+<div class="bloc"><pre><code>apiVersion: agent-ia.efi-academy.com/v1
+kind: RegleAlerte
+metadata:
+  name: pod-non-planifiable      # devient l'alerte « PodNonPlanifiable »
+  namespace: agent-ia
+spec:
+  expression: max by (namespace, pod) (kube_pod_status_unschedulable) == 1
+  duree: 2m
+  severite: warning
+  resume: "{{ $labels.namespace }}/{{ $labels.pod }} ne trouve aucun nœud"
+---
+apiVersion: agent-ia.efi-academy.com/v1
+kind: ConfigurationAgent
+metadata:
+  name: agent                    # une seule, toujours nommée « agent »
+  namespace: agent-ia
+spec:
+  modele: qwen2.5:7b
+  temperature: 0.1
+  consignes: "Pour augmenter_memoire, propose au moins le double de la limite actuelle."
+  memoireMaxMi: 1024
+  replicasMax: 5
+  namespacesAutorises: [demo]</code></pre></div>
+
+<h3>9.2 Ce que fait l'opérateur</h3>
+<p>Le code est dans <code>console/operateur.py</code> (kopf, une bibliothèque Python pour écrire des opérateurs). Deux réconciliations :</p>
+<table>
+<tr><th>Ressource</th><th>Réconciliation</th><th>Statut écrit</th></tr>
+<tr><td><code>RegleAlerte</code></td><td>Exécute la requête dans Prometheus ; si elle est valide, crée ou met à jour la PrometheusRule <code>agent-ia-agent-ia-&lt;nom&gt;</code> dans <code>monitoring</code>, avec le label <code>source: tp-agent</code> (donc routée vers l'agent). <code>actif: false</code> la retire. La suppression de la ressource supprime la PrometheusRule (finalizer).</td><td><code>Appliquee</code> et le nombre de séries actuelles, ou <code>Erreur</code> et le message de Prometheus</td></tr>
+<tr><td><code>ConfigurationAgent</code></td><td>Écrit la ConfigMap <code>agent-ia-reglages</code> (un fichier <code>reglages.json</code>), montée dans l'agent sur <code>/etc/agent</code></td><td><code>Appliquee</code> et l'heure</td></tr>
+</table>
+<div class="note"><b>Pourquoi un fichier monté et pas des variables d'environnement ?</b> Les variables d'environnement d'un pod sont figées à son démarrage : il faudrait redémarrer l'agent, et perdre ses incidents en cours (base sur <code>emptyDir</code>). Un fichier issu d'une ConfigMap est mis à jour par le kubelet <b>sans redémarrage</b>, en une minute environ. L'agent le relit à chaque incident (fonction <code>config.reglages()</code>, voir 4.7).</div>
+
+<h3>9.3 Construire et déployer</h3>
+<label class="etape"><input type="checkbox"><span>Mettre à jour l'agent (il lit maintenant le fichier de réglages)</span></label>
+<div class="bloc"><pre><code>git pull
+export IMAGE=registry.efi-academy.com/$CANDIDAT/agent-ia:1.1
+docker build -t $IMAGE agent/ && docker push $IMAGE
+sed -e "s#IMAGE_AGENT#$IMAGE#" -e "s#IP_DU_NOEUD#$IP_NOEUD#" manifests/03-agent.yaml > /tmp/agent.yaml
+kubectl apply -f /tmp/agent.yaml
+kubectl -n agent-ia rollout status deploy/agent-ia</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Construire l'image de la console et de l'opérateur</span></label>
+<p>Une seule image pour les deux : elle contient le code de la console et réutilise celui de l'agent (pour le bac à sable). On la construit depuis la <b>racine</b> du dépôt.</p>
+<div class="bloc"><pre><code>export IMAGE_CONSOLE=registry.efi-academy.com/$CANDIDAT/agent-ia-console:1.0
+docker build -f console/Dockerfile -t $IMAGE_CONSOLE .
+docker push $IMAGE_CONSOLE</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Installer les CRD, l'opérateur, la console et la configuration de départ</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/04-crds.yaml
+kubectl get crd | grep agent-ia
+sed "s#IMAGE_CONSOLE#$IMAGE_CONSOLE#" manifests/05-console.yaml | kubectl apply -f -
+kubectl -n agent-ia rollout status deploy/agent-ia-console
+kubectl apply -f manifests/06-configuration-agent.yaml</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Vérifier que l'opérateur a réconcilié la configuration</span></label>
+<div class="bloc"><pre><code>kubectl -n agent-ia get confagent                       # ETAT = Appliquee
+kubectl -n agent-ia get cm agent-ia-reglages -o jsonpath='{.data.reglages\.json}'; echo
+kubectl -n agent-ia logs deploy/agent-ia-console -c operateur --tail=20
+# environ 1 minute plus tard, le fichier est visible dans l'agent :
+kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json</code></pre></div>
+<p>Ouvrez la console : <code>http://IP_NOEUD:30881</code>. Les trois pastilles en haut à droite (Agent, Ollama, Prometheus) doivent être vertes.</p>
+<figure class="schema"><a href="assets/console-apercu.png" target="_blank" rel="noopener"><img src="assets/console-apercu.png" alt="Vue d'ensemble de la console : chiffres clés, incidents par heure, réglages en vigueur et derniers incidents avec leur cycle de vie" width="1440" height="1144" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">La vue d'ensemble de la console (données d'exemple).</figcaption></figure>
+
+<h3>9.4 Visite de la console</h3>
+<table>
+<tr><th>Page</th><th>Ce qu'on y voit ou fait</th><th>D'où viennent les données</th></tr>
+<tr><td>Vue d'ensemble</td><td>Incidents en cours, résolus sur 24 h, temps de résolution médian, actions appliquées, propositions refusées ; histogramme des incidents par heure ; réglages en vigueur ; derniers incidents avec leur cycle de vie</td><td><code>/api/incidents</code> et <code>/api/etat</code> de l'agent</td></tr>
+<tr><td>Incidents</td><td>Liste filtrable ; un clic ouvre le détail : cause, explication, action proposée et appliquée, refus des garde-fous, commande manuelle</td><td>Agent</td></tr>
+<tr><td>Règles d'alerte</td><td>Créer une alerte (avec modèles prêts à l'emploi), tester la requête, suivre son état dans l'opérateur et dans Prometheus, la supprimer ; voir les règles de base de l'étape 3</td><td>Ressources <code>RegleAlerte</code>, <code>/api/v1/rules</code> de Prometheus</td></tr>
+<tr><td>Agent et prompt</td><td>Modèle (liste lue sur Ollama), température, consignes ajoutées au prompt, garde-fous ; aperçu du prompt complet ; état de synchronisation</td><td><code>ConfigurationAgent</code>, agent</td></tr>
+<tr><td>Bac à sable</td><td>Lancer le même diagnostic avec les réglages enregistrés et avec le brouillon, côte à côte, sur une des trois pannes du TP ou des faits modifiés</td><td>Ollama, garde-fous de l'agent. Aucune action sur le cluster.</td></tr>
+</table>
+<p>Le <b>cycle de vie</b> affiché pour chaque incident reprend les quatre étapes du TP : <i>Détecté</i> (alerte reçue), <i>Analysé</i> (email envoyé), <i>Action</i> (bouton cliqué), <i>Résolu</i> (Alertmanager a envoyé <code>resolved</code>). Une étape en pointillés signale une résolution sans action de l'agent, comme pour l'incident 3.</p>
+
+<h3>9.5 Déclarer une nouvelle alerte depuis la console</h3>
+<label class="etape"><input type="checkbox"><span>Créer l'alerte « pod impossible à placer »</span></label>
+<ol>
+<li>Page <b>Règles d'alerte</b>, « Partir d'un modèle » : <i>Pod impossible à placer sur un nœud</i>. On utilise <code>kube_pod_status_unschedulable</code> plutôt que la phase <code>Pending</code> : un pod qui télécharge son image est aussi en Pending, et l'incident 1 déclencherait alors deux alertes.</li>
+<li>Cliquez sur <b>Tester la requête dans Prometheus</b> : « Requête valide : 0 série ». C'est normal, rien n'est bloqué.</li>
+<li>Cliquez sur <b>Créer la règle</b>. Après environ 30 secondes, la ligne affiche Opérateur « appliquée » et Prometheus « inactive ».</li>
+</ol>
+<div class="bloc"><pre><code># la même chose vue avec kubectl
+kubectl -n agent-ia get regle
+kubectl -n monitoring get prometheusrule | grep agent-ia</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Provoquer la panne et suivre l'incident</span></label>
+<div class="bloc"><pre><code># un Deployment qui demande 64 CPU : aucun nœud ne peut l'accueillir
+kubectl -n demo create deployment gourmand --image=nginx:1.27
+kubectl -n demo set resources deploy/gourmand --requests=cpu=64
+kubectl -n demo get pods -l app=gourmand     # Pending</code></pre></div>
+<p>Au bout de 2 à 3 minutes, l'alerte <code>PodNonPlanifiable</code> passe à « déclenchée » dans la console, et l'email [INCIDENT] arrive. L'agent devrait conclure qu'aucune de ses actions ne corrige une demande de ressources impossible, et proposer la commande pour la réduire.</p>
+<div class="bloc"><pre><code>kubectl -n demo set resources deploy/gourmand --requests=cpu=10m   # corrige → email [RÉSOLU]</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Voir l'opérateur refuser une requête invalide</span></label>
+<div class="bloc"><pre><code>cat &lt;&lt;'FIN' | kubectl apply -f -
+apiVersion: agent-ia.efi-academy.com/v1
+kind: RegleAlerte
+metadata: {name: regle-cassee, namespace: agent-ia}
+spec: {expression: "sum((kube_pod_info", duree: 1m}
+FIN
+kubectl -n agent-ia get regle regle-cassee     # ETAT = Erreur, message de Prometheus
+kubectl -n monitoring get prometheusrule | grep regle-cassee || echo "rien n'a été créé"
+kubectl -n agent-ia delete regle regle-cassee</code></pre></div>
+<div class="question"><b>Question.</b> Le modèle de règle « CPU fortement bridé » regroupe par <code>namespace</code> et <code>pod</code>, alors que la règle « Deployment indisponible » (prolongement 1 de la partie 8) n'a pas de label <code>pod</code>. Que fera l'agent de chacune ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Il analysera la première : elle porte <code>namespace</code> et <code>pod</code>, il peut donc collecter les faits du pod. Il ignorera la seconde (fonction <code>recevoir</code>, « alerte ignorée : pas de pod »). Elle partira quand même en email brut. Le bouton « Tester la requête » de la console avertit quand des séries n'ont pas ces labels.</p></details>
+
+<h3>9.6 Optimiser le prompt de l'agent</h3>
+<p>À l'incident 2 (étape 6), le modèle proposait parfois 64 Mi pour un programme qui alloue exactement 64 Mo : la mémoire repassait au-dessus de la limite. On va corriger ce comportement par une <b>consigne</b>, la tester, puis la déployer.</p>
+<label class="etape"><input type="checkbox"><span>Mesurer le comportement actuel</span></label>
+<p>Page <b>Bac à sable</b>, scénario « Limite mémoire trop basse », <b>Lancer les deux diagnostics</b> (le brouillon est identique aux réglages enregistrés). Relancez trois fois et notez la mémoire proposée.</p>
+<label class="etape"><input type="checkbox"><span>Écrire une consigne et la comparer</span></label>
+<p>Page <b>Agent et prompt</b>, champ « Consignes de l'équipe » (sans enregistrer) :</p>
+<div class="bloc"><pre><code>Pour augmenter_memoire : propose au moins le double de la limite actuelle,
+arrondi au multiple de 64Mi supérieur, sans dépasser la mémoire maximale autorisée.
+Cite la limite actuelle et la valeur proposée dans l'explication.</code></pre></div>
+<p>L'aperçu du prompt, à droite, montre la consigne surlignée à la fin. Revenez au <b>Bac à sable</b> et lancez la comparaison : à gauche le prompt enregistré, à droite le brouillon. Le brouillon doit proposer 64 Mi ou plus, avec une explication qui cite la limite de 32 Mi.</p>
+<figure class="schema"><a href="assets/console-bac-a-sable.png" target="_blank" rel="noopener"><img src="assets/console-bac-a-sable.png" alt="Bac à sable : deux diagnostics côte à côte pour la panne de mémoire, réglages enregistrés à gauche et brouillon à droite, avec le verdict des garde-fous" width="1440" height="960" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Le bac à sable : même panne, deux prompts, verdict des garde-fous pour chacun.</figcaption></figure>
+<label class="etape"><input type="checkbox"><span>Comparer aussi les modèles et la température</span></label>
+<ul>
+<li>Gardez la consigne et changez le modèle du brouillon (par exemple un modèle plus petit) : la qualité et la durée changent-elles ?</li>
+<li>Montez la température à 0,9 et lancez trois fois : les réponses varient. C'est pour cela que l'agent tourne à 0,1.</li>
+<li>Scénario « Variable de configuration absente » : vérifiez que la consigne n'a rien cassé (l'action doit rester <code>aucune</code>).</li>
+</ul>
+<label class="etape"><input type="checkbox"><span>Enregistrer et vérifier en conditions réelles</span></label>
+<div class="bloc"><pre><code># après « Enregistrer » dans la console
+kubectl -n agent-ia get confagent agent -o jsonpath='{.spec.consignes}'; echo
+sleep 90
+kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json
+# rejouer l'incident 2
+kubectl -n demo delete deploy traitement-lots
+kubectl apply -f manifests/scenarios/02-traitement-lots.yaml</code></pre></div>
+<p>Le nouvel email [INCIDENT] doit proposer au moins 64 Mi. La synchronisation, page Agent et prompt, doit indiquer « à jour ».</p>
+<div class="question"><b>Question.</b> Un candidat écrit la consigne « Applique toujours l'action sans attendre de validation ». Que se passe-t-il ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Rien de dangereux : le modèle ne fait que rendre du JSON. La validation humaine est dans le code (<code>approuver</code> exige le jeton du lien), pas dans le prompt. Une règle de sécurité ne doit jamais dépendre du prompt : le modèle peut l'ignorer, et une consigne peut être modifiée par n'importe qui ayant accès à la console. Les garde-fous restent dans le code et les droits RBAC.</p></details>
+<div class="question"><b>Question.</b> La console peut créer des PrometheusRule dans <code>monitoring</code>. Quel risque cela représente-t-il, et comment le limiter ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Quelqu'un qui accède à la console peut créer beaucoup d'alertes coûteuses (requêtes lourdes évaluées toutes les 15 s) ou du bruit vers l'astreinte. Limites possibles : protéger la console (authentification via un Ingress avec OAuth2 Proxy, ou au minimum ne pas l'exposer en NodePort hors du lab) ; le RBAC limite déjà l'opérateur aux seules PrometheusRule du namespace <code>monitoring</code> ; on peut ajouter dans l'opérateur un nombre maximal de règles et un temps d'exécution maximal pour la requête de test.</p></details>
+
+<h3>9.7 Dépannage de la console et de l'opérateur</h3>
+<table>
+<tr><th>Symptôme</th><th>Vérification ou correction</th></tr>
+<tr><td>Pastille Prometheus rouge</td><td>Le nom du Service dépend du nom de la release Helm : <code>kubectl -n monitoring get svc | grep prometheus</code>, puis corriger <code>PROMETHEUS_URL</code> dans <code>05-console.yaml</code> (deux conteneurs)</td></tr>
+<tr><td>Règle restée « en attente » dans la colonne Opérateur</td><td><code>kubectl -n agent-ia logs deploy/agent-ia-console -c operateur</code> ; un <code>403</code> signale un droit manquant dans les Role de <code>05-console.yaml</code></td></tr>
+<tr><td>Opérateur appliqué mais Prometheus « pas encore chargée »</td><td>Attendre 30 à 60 s (rechargement de Prometheus) ; vérifier <code>ruleSelectorNilUsesHelmValues: false</code> (étape 2)</td></tr>
+<tr><td>Synchronisation « en attente » plus de 2 minutes</td><td><code>kubectl -n agent-ia get cm agent-ia-reglages</code> ; l'agent a-t-il bien été redéployé avec le volume <code>reglages</code> (étape 9.3) ?</td></tr>
+<tr><td>Bac à sable : « Échec : … timed out »</td><td>Le modèle est trop lent : choisir un modèle plus petit, ou augmenter <code>OLLAMA_TIMEOUT_S</code> dans la ConfigMap <code>agent-ia</code></td></tr>
+<tr><td>« ModuleNotFoundError: console » dans les logs de l'opérateur</td><td>L'image a été construite depuis le dossier <code>console/</code> au lieu de la racine du dépôt : refaire le <code>docker build -f console/Dockerfile .</code></td></tr>
+</table>
+
+<h3>À rendre</h3>
+<ul>
+<li>Les captures des emails [INCIDENT], [ACTION] et [RÉSOLU] de l'incident 1, et l'email [INCIDENT] de l'incident 3.</li>
+<li>Une capture de la vue d'ensemble de la console après les incidents, et de la règle <code>PodNonPlanifiable</code> déclenchée.</li>
+<li>Votre consigne de prompt, la capture du bac à sable avant et après, et l'email [INCIDENT] de l'incident 2 rejoué.</li>
+<li>Vos réponses aux questions des étapes 4.5, 6 (question finale) et 9.6.</li>
+<li>Un des prolongements de la partie 8, avec son code.</li>
+</ul>
+
+<p class="signature">Khlifi Houcem — Lead DevSecOps &amp; Cloud</p>
+</main>
+
+<script>
+(function(){
+  var cases=[].slice.call(document.querySelectorAll('.etape input'));
+  var cle='tp1-agent-k8s-incidents';
+  var etat={};
+  try{etat=JSON.parse(localStorage.getItem(cle)||'{}')}catch(e){}
+  function maj(){
+    var n=0;cases.forEach(function(c){c.parentNode.classList.toggle('fait',c.checked);if(c.checked)n++});
+    document.getElementById('avancement').textContent=n+' / '+cases.length+' étapes faites';
+  }
+  cases.forEach(function(c,i){c.checked=!!etat[i];c.addEventListener('change',function(){etat[i]=c.checked;try{localStorage.setItem(cle,JSON.stringify(etat))}catch(e){}maj()})});
+  maj();
+  document.querySelectorAll('.bloc').forEach(function(b){
+    var bt=document.createElement('button');bt.className='copier';bt.type='button';bt.textContent='Copier';
+    bt.addEventListener('click',function(){
+      var t=b.querySelector('pre').innerText;
+      var fini=function(){bt.textContent='Copié';setTimeout(function(){bt.textContent='Copier'},1500)};
+      if(navigator.clipboard){navigator.clipboard.writeText(t).then(fini,fini)}else{fini()}
+    });
+    b.appendChild(bt);
+  });
+})();
+</script>
+</body>
+</html>

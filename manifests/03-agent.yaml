@@ -1,0 +1,107 @@
+# Étape 5 — déploiement de l'agent. Remplacer les 2 valeurs marquées « À ADAPTER ».
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-ia
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-ia
+  namespace: agent-ia
+---
+# Droits minimaux : lire pods/logs/événements, lire et modifier les Deployments. Rien d'autre.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-ia
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, events]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, patch]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-ia
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-ia
+subjects:
+  - kind: ServiceAccount
+    name: agent-ia
+    namespace: agent-ia
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-ia
+  namespace: agent-ia
+data:
+  OLLAMA_URL: http://172.16.3.60:11434
+  OLLAMA_MODELE: qwen2.5:7b                      # À ADAPTER : un modèle listé par /api/tags
+  SMTP_HOTE: mailpit.mailpit.svc
+  SMTP_PORT: "1025"
+  MAIL_DESTINATAIRE: astreinte@lab.local
+  URL_PUBLIQUE: http://IP_DU_NOEUD:30880         # À ADAPTER : IP d'un nœud de votre cluster
+  NAMESPACES_AUTORISES: demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-ia
+  namespace: agent-ia
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: agent-ia}
+  template:
+    metadata:
+      labels: {app: agent-ia}
+    spec:
+      serviceAccountName: agent-ia
+      containers:
+        - name: agent
+          image: IMAGE_AGENT                     # remplacé à l'étape 5
+          imagePullPolicy: Always
+          envFrom:
+            - configMapRef: {name: agent-ia}
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /sante, port: 8080}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            # partie 9 : réglages écrits par l'opérateur, relus à chaque incident (optional : absent avant la partie 9)
+            - {name: reglages, mountPath: /etc/agent, readOnly: true}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: reglages
+          configMap: {name: agent-ia-reglages, optional: true}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-ia
+  namespace: agent-ia
+spec:
+  type: NodePort
+  selector: {app: agent-ia}
+  ports:
+    - {port: 8080, targetPort: 8080, nodePort: 30880}
