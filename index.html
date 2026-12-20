@@ -114,8 +114,12 @@ ls agent/app manifests manifests/scenarios</code></pre></div>
 
 <label class="etape"><input type="checkbox"><span>Vérifier qu'Ollama répond et choisir le modèle</span></label>
 <div class="bloc"><pre><code># depuis le cluster (un pod jetable), pas seulement depuis votre poste
-kubectl run test-ollama --rm -it --image=curlimages/curl --restart=Never -- \
-  curl -s http://172.16.3.60:11434/api/tags</code></pre></div>
+kubectl run test-ollama --image=curlimages/curl --restart=Never -- \
+  curl -sS -m 5 -w '\nHTTP %{http_code}\n' http://172.16.3.60:11434/api/tags
+sleep 5
+kubectl logs test-ollama
+kubectl delete pod test-ollama</code></pre></div>
+<p>Attendu : la liste des modèles en JSON puis <code>HTTP 200</code>. <code>Connection refused</code> : Ollama n'écoute que sur 127.0.0.1 (prévenez le formateur). <code>timed out</code> : une NetworkPolicy ou un pare-feu bloque la sortie des pods.</p>
 <p>Notez le nom d'un modèle de la liste (par exemple <code>qwen2.5:7b</code>). Un modèle de 7 à 8 milliards de paramètres donne des diagnostics nettement meilleurs qu'un modèle de 1,5 milliard ; il est plus lent, mais 30 secondes suffisent largement pour un incident.</p>
 
 <label class="etape"><input type="checkbox"><span>Fixer deux variables pour la suite du TP</span></label>
