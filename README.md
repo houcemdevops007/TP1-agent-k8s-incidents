@@ -15,7 +15,6 @@ Prometheus (règles) → Alertmanager → agent IA (Python + Ollama) → emails 
 ```
 
 
-**VM outils partagés (Langfuse, MLflow) pour les TP suivants :** voir [`vm-outils/`](vm-outils/README.md).
 
 | Dossier | Contenu |
 |---|---|
