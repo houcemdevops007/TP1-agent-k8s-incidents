@@ -384,7 +384,7 @@ kubectl -n demo logs deploy/api-commandes      # « Connecté à postgres.demo.s
 <p>Six exercices indépendants, à faire dans l'ordre de votre choix (le 8.3 s'appuie sur le 8.1). Chacun suit le même schéma : on observe la limite actuelle, on modifie, on vérifie. Les corrections sont dans le dossier <code>corrections/</code> du dépôt :</p>
 <table>
 <tr><th>Fichier</th><th>Contenu</th></tr>
-<tr><td><code>corrections/08-agent.patch</code></td><td>Tout le code Python des exercices (8.1, 8.2, 8.3, 8.4, 8.5, 8.6) et leurs tests</td></tr>
+<tr><td><code>corrections/08-agent.patch</code></td><td>Tout le code Python des exercices 8.1, 8.2, 8.3 et 8.5, et leurs tests (8.4 et 8.6 ne demandent pas de code)</td></tr>
 <tr><td><code>corrections/08-1-*.yaml</code></td><td>Règle <code>DeploymentIndisponible</code> et Deployment de test</td></tr>
 <tr><td><code>corrections/08-3-*.yaml</code></td><td>Règles avec l'étiquette <code>deployment</code> et regroupement Alertmanager</td></tr>
 <tr><td><code>corrections/08-4-values-gmail.yaml</code></td><td>Alertmanager vers Gmail</td></tr>
@@ -575,8 +575,12 @@ for alerte in alertes:
 
 <!-- ============================================================ 8.4 -->
 <h3 id="s8-4">8.4 Une vraie messagerie : Gmail</h3>
-<p>Pour Gmail, il faut un <b>mot de passe d'application</b> : compte Google → Sécurité → validation en deux étapes activée → Mots de passe des applications. C'est un code de 16 lettres, propre à cette utilisation et révocable à tout moment, jamais le mot de passe du compte.</p>
+<p>L'agent sait déjà parler à un vrai serveur SMTP : il ne reste que de la configuration. Pour Gmail, il faut un <b>mot de passe d'application</b> : compte Google → Sécurité → validation en deux étapes activée → Mots de passe des applications. C'est un code de 16 lettres, propre à cette utilisation et révocable à tout moment, jamais le mot de passe du compte.</p>
 <div class="attention">Le cluster doit pouvoir joindre <code>smtp.gmail.com</code> sur le port 587. Testez d'abord : <code>kubectl run t --rm -it --image=busybox --restart=Never -- nc -zv -w 5 smtp.gmail.com 587</code>. Si le réseau du lab bloque la sortie, faites l'exercice sur papier.</div>
+
+<label class="etape"><input type="checkbox"><span>Lire le code : qu'est-ce qui change entre Mailpit et Gmail ?</span></label>
+<div class="question"><b>Question.</b> Ouvrez <code>_envoyer</code> dans <code>agent/app/mail.py</code> et <code>secret()</code> dans <code>config.py</code>. Quelles options font la différence entre Mailpit et Gmail, et d'où vient le mot de passe ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Trois options : <code>SMTP_TLS</code> (STARTTLS, exigé par Gmail), <code>SMTP_UTILISATEUR</code> (vide = pas d'authentification, le cas de Mailpit) et le mot de passe. Le mot de passe n'est jamais dans une ConfigMap : <code>secret("smtp_mot_de_passe")</code> le lit dans le fichier monté depuis le Secret <code>agent-ia-secrets</code> (partie 9), à défaut dans la variable d'environnement <code>SMTP_MOT_DE_PASSE</code>. Toutes ces valeurs sont relues à chaque email : passer de Mailpit à Gmail, à Office 365 ou au relais SMTP de l'entreprise ne demande que de la configuration.</p></details>
 
 <label class="etape"><input type="checkbox"><span>Alertmanager : valeurs Helm et secret</span></label>
 <div class="bloc"><pre><code>kubectl -n monitoring create secret generic smtp-gmail \
@@ -586,31 +590,15 @@ helm upgrade monitoring prometheus-community/kube-prometheus-stack -n monitoring
   -f manifests/01-prometheus-values.yaml -f corrections/08-4-values-gmail.yaml</code></pre></div>
 <p>Le mot de passe n'apparaît pas dans les valeurs Helm : <code>alertmanagerSpec.secrets</code> monte le secret dans le pod, et <code>smtp_auth_password_file</code> le lit. Les valeurs Helm finissent souvent dans Git : un mot de passe n'y a pas sa place.</p>
 
-<label class="etape"><input type="checkbox"><span>L'agent : ConfigMap, secret… et un peu de code</span></label>
-<div class="question"><b>Question.</b> Peut-on brancher l'agent sur Gmail en ne changeant que sa ConfigMap ? Lisez <code>_envoyer</code> dans <code>mail.py</code>.</div>
-<details class="reponse"><summary>Réponse</summary><p>Non. Le code ouvre une connexion SMTP en clair, sans authentification : c'est suffisant pour Mailpit, mais Gmail exige le chiffrement (STARTTLS) et un identifiant. Il faut trois nouvelles options (<code>SMTP_TLS</code>, <code>SMTP_UTILISATEUR</code>, <code>SMTP_MOT_DE_PASSE</code>) et quatre lignes de code. Ensuite, passer de Mailpit à Gmail (ou à Office 365, ou au relais SMTP de l'entreprise) ne demande plus que de la configuration.</p></details>
-<details class="reponse"><summary>Correction</summary><pre><code># config.py
-SMTP_TLS = os.environ.get("SMTP_TLS", "false").lower() in ("1", "true", "oui")
-SMTP_UTILISATEUR = os.environ.get("SMTP_UTILISATEUR", "")
-SMTP_MOT_DE_PASSE = os.environ.get("SMTP_MOT_DE_PASSE", "")
-
-# mail.py, dans _envoyer()
-with smtplib.SMTP(config.SMTP_HOTE, config.SMTP_PORT, timeout=15) as s:
-    if config.SMTP_TLS:
-        s.starttls()
-    if config.SMTP_UTILISATEUR:
-        s.login(config.SMTP_UTILISATEUR, config.SMTP_MOT_DE_PASSE)
-    s.send_message(msg)</code></pre></details>
-<p>Reconstruisez l'agent, puis branchez-le sur Gmail sans toucher au manifeste d'origine :</p>
+<label class="etape"><input type="checkbox"><span>L'agent : ConfigMap et secret, sans toucher au code</span></label>
 <div class="bloc"><pre><code>kubectl -n agent-ia create secret generic agent-ia-smtp \
-  --from-literal=SMTP_UTILISATEUR='vous@gmail.com' --from-literal=SMTP_MOT_DE_PASSE='abcd efgh ijkl mnop'
+  --from-literal=SMTP_MOT_DE_PASSE='abcd efgh ijkl mnop'
 kubectl -n agent-ia patch configmap agent-ia --type merge -p '{"data":{
-  "SMTP_HOTE":"smtp.gmail.com","SMTP_PORT":"587","SMTP_TLS":"true",
+  "SMTP_HOTE":"smtp.gmail.com","SMTP_PORT":"587","SMTP_TLS":"true","SMTP_UTILISATEUR":"vous@gmail.com",
   "MAIL_EXPEDITEUR":"vous@gmail.com","MAIL_DESTINATAIRE":"destinataire@exemple.com"}}'
 kubectl -n agent-ia set env deploy/agent-ia --from=secret/agent-ia-smtp   # redémarre le pod</code></pre></div>
-<p>Cassez <code>web</code> : les emails brut et <code>[INCIDENT]</code> arrivent dans votre vraie boîte. Gmail impose l'expéditeur : <code>MAIL_EXPEDITEUR</code> doit être l'adresse du compte. Pour revenir à Mailpit, remettez les valeurs d'origine et <code>SMTP_TLS</code> à <code>false</code>.</p>
+<p>Cassez <code>web</code> : les emails brut et <code>[INCIDENT]</code> arrivent dans votre vraie boîte. Gmail impose l'expéditeur : <code>MAIL_EXPEDITEUR</code> doit être l'adresse du compte. Pour revenir à Mailpit, remettez les valeurs d'origine, <code>SMTP_TLS</code> à <code>false</code> et <code>SMTP_UTILISATEUR</code> vide. La page <b>Paramètres</b> de la console (partie 9) fait la même chose sans redémarrer l'agent.</p>
 
-<!-- ============================================================ 8.5 -->
 <h3 id="s8-5">8.5 Mesurer l'agent</h3>
 <p>Un agent en production se supervise comme n'importe quel service : combien d'incidents, combien d'actions approuvées (si on n'en approuve aucune, l'agent ne sert à rien), en combien de temps les pannes se résolvent.</p>
 
@@ -640,7 +628,9 @@ def metriques() -&gt; Response:
 <div class="bloc"><pre><code>curl -s http://$IP_NOEUD:30880/metrics | grep agent_ia     # après reconstruction</code></pre></div>
 
 <label class="etape"><input type="checkbox"><span>Faire lire ces métriques par Prometheus</span></label>
-<div class="bloc"><pre><code># un ServiceMonitor désigne le port par son nom : on nomme le port du Service
+<div class="bloc"><pre><code># un ServiceMonitor désigne le port par son nom : « http » dans 03-agent.yaml (vérifiez)
+kubectl -n agent-ia get svc agent-ia -o jsonpath='{.spec.ports[0].name}'; echo
+# s'il est vide (Service créé avec une ancienne version du manifeste) :
 kubectl -n agent-ia patch svc agent-ia --type json -p '[{"op":"add","path":"/spec/ports/0/name","value":"http"}]'
 kubectl apply -f corrections/08-5-supervision-agent.yaml      # ServiceMonitor + tableau Grafana</code></pre></div>
 <p>Une minute plus tard : Prometheus → Status → Targets montre <code>serviceMonitor/agent-ia/agent-ia/0</code> en <b>UP</b>, et <code>agent_ia_incidents_total</code> répond dans Query.</p>
@@ -659,61 +649,43 @@ kubectl apply -f corrections/08-5-supervision-agent.yaml      # ServiceMonitor +
 
 <!-- ============================================================ 8.6 -->
 <h3 id="s8-6">8.6 Changer de moteur LLM sans toucher au code</h3>
-<p>L'agent parle l'API propre à Ollama (<code>/api/chat</code>). La plupart des autres moteurs, en local (vLLM, llama.cpp, LM Studio, LocalAI) comme dans le cloud, parlent l'API <b>compatible OpenAI</b> (<code>/v1/chat/completions</code>), et Ollama aussi. Si l'agent parle cette API, changer de moteur devient un simple réglage.</p>
+<p>Ollama a sa propre API (<code>/api/chat</code>). La plupart des autres moteurs, en local (vLLM, llama.cpp, LM Studio, LocalAI) comme en ligne (OpenRouter, OpenAI), parlent l'API <b>compatible OpenAI</b> (<code>/v1/chat/completions</code>), et Ollama aussi. L'agent connaît les deux : changer de moteur est un simple réglage, <code>LLM_API</code>.</p>
 
-<label class="etape"><input type="checkbox"><span>Repérer ce qui est propre à Ollama</span></label>
-<p>Ouvrez <code>_demande</code> dans <code>llm.py</code> et listez les quatre éléments qui changent d'une API à l'autre.</p>
+<label class="etape"><input type="checkbox"><span>Comparer les deux formats dans le code</span></label>
+<p>Ouvrez <code>demande_ollama</code> et <code>demande_openai</code> dans <code>agent/app/llm.py</code> et listez les quatre éléments qui changent d'une API à l'autre.</p>
 <details class="reponse"><summary>Réponse</summary><table>
 <tr><th></th><th>Ollama</th><th>Compatible OpenAI</th></tr>
 <tr><td>Adresse</td><td><code>/api/chat</code></td><td><code>/v1/chat/completions</code></td></tr>
 <tr><td>Sortie JSON</td><td><code>"format": "json"</code></td><td><code>"response_format": {"type": "json_object"}</code></td></tr>
 <tr><td>Température</td><td><code>"options": {"temperature": …}</code></td><td><code>"temperature": …</code></td></tr>
 <tr><td>Réponse</td><td><code>["message"]["content"]</code></td><td><code>["choices"][0]["message"]["content"]</code></td></tr>
-</table><p>Les <code>messages</code> (system, user, assistant) sont identiques. C'est pour ça que le prompt, la validation du JSON et les garde-fous ne changent pas.</p></details>
-
-<label class="etape"><input type="checkbox"><span>Coder le second format</span></label>
-<p>Ajoutez deux options dans <code>config.py</code> : <code>LLM_API</code> (<code>ollama</code> par défaut, ou <code>openai</code>) et <code>LLM_CLE_API</code> (facultative, envoyée en <code>Authorization: Bearer</code>). <code>OLLAMA_URL</code> devient simplement l'adresse du moteur.</p>
-<details class="reponse"><summary>Correction</summary><pre><code># config.py
-LLM_API = os.environ.get("LLM_API", "ollama").lower()
-LLM_CLE_API = os.environ.get("LLM_CLE_API", "")
-
-# llm.py
-def _demande(messages, modele, temperature):
-    if config.LLM_API == "openai":
-        return _demande_openai(messages, modele, temperature)
-    ...                                    # code Ollama inchangé
-
-def _demande_openai(messages, modele, temperature):
-    entetes = {"Authorization": f"Bearer {config.LLM_CLE_API}"} if config.LLM_CLE_API else {}
-    r = httpx.post(f"{config.OLLAMA_URL.rstrip('/')}/v1/chat/completions", headers=entetes,
-                   json={"model": modele, "messages": messages, "temperature": temperature,
-                         "response_format": {"type": "json_object"}},
-                   timeout=config.OLLAMA_TIMEOUT_S)
-    r.raise_for_status()
-    return r.json()["choices"][0]["message"]["content"]</code></pre></details>
+</table><p>Les <code>messages</code> (system, user, assistant) sont identiques. C'est pour cela que le prompt, la validation du JSON et les garde-fous ne changent pas. La clé éventuelle part dans l'en-tête <code>Authorization: Bearer</code>.</p></details>
 
 <label class="etape"><input type="checkbox"><span>Changer d'API, même moteur</span></label>
-<p>Reconstruisez l'agent. Ollama parle aussi l'API OpenAI : on change l'API sans changer de serveur.</p>
+<p>Ollama parle aussi l'API OpenAI : on change l'API sans changer de serveur.</p>
 <div class="bloc"><pre><code>kubectl -n agent-ia set env deploy/agent-ia LLM_API=openai
-kubectl -n agent-ia rollout status deploy/agent-ia</code></pre></div>
+kubectl -n agent-ia rollout status deploy/agent-ia
+kubectl -n agent-ia logs deploy/agent-ia | head -3        # « … (API openai) »</code></pre></div>
 <p>Cassez <code>web</code> : le diagnostic arrive comme avant. Dans les logs d'Ollama (côté serveur), les requêtes passent maintenant par <code>/v1/chat/completions</code>.</p>
 
-<label class="etape"><input type="checkbox"><span>Changer de moteur : vLLM</span></label>
-<p>Le formateur fournit un serveur vLLM (adresse et clé). Vérifiez d'abord depuis le cluster qu'il répond, et notez le nom exact du modèle :</p>
-<div class="bloc"><pre><code>kubectl run test-vllm --image=curlimages/curl --restart=Never -- \
-  curl -sS -m 5 -H "Authorization: Bearer CLE_VLLM" http://IP_VLLM:8000/v1/models
-sleep 5; kubectl logs test-vllm; kubectl delete pod test-vllm</code></pre></div>
-<div class="bloc"><pre><code>kubectl -n agent-ia create secret generic agent-ia-llm --from-literal=LLM_CLE_API='CLE_VLLM'
+<label class="etape"><input type="checkbox"><span>Changer de moteur : vLLM ou OpenRouter</span></label>
+<p>Le formateur fournit un serveur vLLM (adresse et clé), ou vous créez un compte OpenRouter gratuit (modèles dont le nom finit par <code>:free</code>). Vérifiez d'abord depuis le cluster qu'il répond, et notez le nom exact du modèle :</p>
+<div class="bloc"><pre><code>kubectl run test-llm --image=curlimages/curl --restart=Never -- \
+  curl -sS -m 10 -H "Authorization: Bearer VOTRE_CLE" http://IP_VLLM:8000/v1/models
+sleep 8; kubectl logs test-llm | head -c 600; echo; kubectl delete pod test-llm</code></pre></div>
+<div class="bloc"><pre><code>kubectl -n agent-ia create secret generic agent-ia-llm --from-literal=LLM_CLE_API='VOTRE_CLE'
 kubectl -n agent-ia set env deploy/agent-ia --from=secret/agent-ia-llm
 kubectl -n agent-ia set env deploy/agent-ia LLM_API=openai \
-  OLLAMA_URL=http://IP_VLLM:8000 OLLAMA_MODELE=Qwen/Qwen2.5-7B-Instruct</code></pre></div>
-<p>Rejouez les trois pannes du TP et comparez avec Ollama : temps d'analyse (heure de l'alerte et heure de l'email), cause trouvée, action proposée.</p>
-<div class="question"><b>Question.</b> Qu'est-ce qui n'a pas changé entre Ollama et vLLM ? Et que faudrait-il vérifier avant de passer à une API cloud ?</div>
-<details class="reponse"><summary>Réponse</summary><p>Rien dans le code : ni le prompt, ni la validation du JSON, ni la liste blanche, ni la validation humaine. Seuls l'adresse, le nom du modèle et la clé ont changé. C'est l'intérêt de garder les garde-fous <b>dans le code</b> et non dans le modèle. Avant une API cloud, il faut vérifier ce qui sort du cluster : les logs et événements envoyés au modèle peuvent contenir des noms internes, des adresses, parfois des secrets mal masqués. Il faut aussi regarder le coût par incident et la latence. Avec un moteur local, rien ne quitte le réseau.</p></details>
-<p>La console de la partie 9 a sa propre image et sa propre configuration : elle reste sur Ollama tant que vous ne la reconstruisez pas avec le nouveau code et les mêmes réglages.</p>
+  OLLAMA_URL=http://IP_VLLM:8000 OLLAMA_MODELE=Qwen/Qwen2.5-7B-Instruct
+# OpenRouter : OLLAMA_URL=https://openrouter.ai/api  OLLAMA_MODELE=&lt;nom exact du modèle&gt;</code></pre></div>
+<p>Rejouez les trois pannes du TP et comparez avec Ollama : temps d'analyse (heure de l'alerte et heure de l'email), cause trouvée, action proposée. La page <b>Paramètres</b> de la console (partie 9) fait la même chose à chaud, et son <b>banc de test</b> compare deux moteurs sur toutes les pannes.</p>
+<div class="question"><b>Question.</b> Qu'est-ce qui n'a pas changé entre Ollama et vLLM ? Et que faudrait-il vérifier avant de passer à une API en ligne ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Rien dans le code : ni le prompt, ni la validation du JSON, ni la liste blanche, ni la validation humaine. Seuls l'adresse, le nom du modèle et la clé ont changé. C'est l'intérêt de garder les garde-fous <b>dans le code</b> et non dans le modèle. Avant une API en ligne, il faut vérifier ce qui sort du cluster : les logs et événements envoyés au modèle peuvent contenir des noms internes, des adresses, parfois des secrets mal masqués. Il faut aussi regarder le coût par incident, les quotas (les modèles gratuits d'OpenRouter sont limités en requêtes) et la latence. Avec un moteur local, rien ne quitte le réseau.</p></details>
+<p>Pour revenir à Ollama : <code>kubectl -n agent-ia set env deploy/agent-ia LLM_API- OLLAMA_URL- OLLAMA_MODELE- LLM_CLE_API-</code> (le tiret final retire la variable ; les valeurs de la ConfigMap reprennent la main).</p>
 
 <h2 id="s9"><span class="n">9</span>Une console pour piloter l'agent, déployée en opérateur</h2>
 <p>Jusqu'ici, changer le modèle, le prompt ou ajouter une alerte demandait de modifier des fichiers YAML et de redéployer. Dans cette dernière partie, on ajoute une <b>console web</b> et un <b>opérateur Kubernetes</b>. L'équipe d'astreinte pourra déclarer de nouvelles alertes, ajuster le prompt et le comparer sur des pannes types, et suivre les incidents, sans toucher au code de l'agent.</p>
+<p>La console sert aussi de poste de pilotage : <b>barre d'état</b> de tous les composants, <b>fiche détaillée</b> de chaque incident (ce que le modèle a reçu et répondu), <b>approbation ou refus</b> sans passer par l'email, <b>pannes de démonstration</b> à un clic, <b>banc de test</b> des modèles, <b>historique</b> du prompt, <b>silences</b> de maintenance, <b>paramètres</b> du moteur LLM et de la messagerie, et <b>connexion aux outils des TP suivants</b> (MCP, RAG, Langfuse, MLflow, Argo, n8n).</p>
 
 <figure class="schema"><a href="assets/architecture-console.png" target="_blank" rel="noopener" title="Ouvrir le schéma en grand"><img src="assets/architecture-console.png" alt="Architecture de la console : le navigateur utilise la console web (NodePort 30881) ; la console crée ou modifie les CRD RegleAlerte et ConfigurationAgent, lit l'agent et Prometheus, teste les prompts avec Ollama ; l'opérateur kopf observe les CRD et crée la PrometheusRule dans monitoring et la ConfigMap agent-ia-reglages relue par l'agent." width="1754" height="896"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Cliquez sur le schéma pour l'ouvrir en grand.</figcaption></figure>
 
@@ -750,55 +722,80 @@ spec:
   consignes: "Pour augmenter_memoire, propose au moins le double de la limite actuelle."
   memoireMaxMi: 1024
   replicasMax: 5
-  namespacesAutorises: [demo]</code></pre></div>
+  namespacesAutorises: [demo]
+  llm:                           # facultatif : moteur (page Paramètres de la console)
+    api: openai                  # ollama (par défaut) ou openai (vLLM, OpenRouter, OpenAI…)
+    url: https://openrouter.ai/api
+  smtp:                          # facultatif : messagerie ; le mot de passe est dans un Secret
+    hote: smtp.gmail.com
+    port: 587
+    tls: true
+    utilisateur: astreinte.lab@gmail.com
+    expediteur: astreinte.lab@gmail.com
+    destinataire: equipe@exemple.com</code></pre></div>
+<p>Les secrets (clé d'API du LLM, mot de passe SMTP) ne vont <b>jamais</b> dans cette ressource : n'importe qui avec le droit <code>get</code> sur les ConfigurationAgent les lirait. Ils vont dans le Secret <code>agent-ia-secrets</code>, monté dans l'agent sur <code>/etc/agent-secrets</code>.</p>
 
 <h3>9.2 Ce que fait l'opérateur</h3>
 <p>Le code est dans <code>console/operateur.py</code> (kopf, une bibliothèque Python pour écrire des opérateurs). Deux réconciliations :</p>
 <table>
 <tr><th>Ressource</th><th>Réconciliation</th><th>Statut écrit</th></tr>
 <tr><td><code>RegleAlerte</code></td><td>Exécute la requête dans Prometheus ; si elle est valide, crée ou met à jour la PrometheusRule <code>agent-ia-agent-ia-&lt;nom&gt;</code> dans <code>monitoring</code>, avec le label <code>source: tp-agent</code> (donc routée vers l'agent). <code>actif: false</code> la retire. La suppression de la ressource supprime la PrometheusRule (finalizer).</td><td><code>Appliquee</code> et le nombre de séries actuelles, ou <code>Erreur</code> et le message de Prometheus</td></tr>
-<tr><td><code>ConfigurationAgent</code></td><td>Écrit la ConfigMap <code>agent-ia-reglages</code> (un fichier <code>reglages.json</code>), montée dans l'agent sur <code>/etc/agent</code></td><td><code>Appliquee</code> et l'heure</td></tr>
+<tr><td><code>ConfigurationAgent</code></td><td>Écrit la ConfigMap <code>agent-ia-reglages</code> (un fichier <code>reglages.json</code>), montée dans l'agent sur <code>/etc/agent</code>. Garde aussi chaque version distincte dans la ConfigMap <code>agent-ia-historique</code> (30 dernières), avec l'auteur de la modification.</td><td><code>Appliquee</code>, l'heure et le numéro de version</td></tr>
 </table>
 <div class="note"><b>Pourquoi un fichier monté et pas des variables d'environnement ?</b> Les variables d'environnement d'un pod sont figées à son démarrage : il faudrait redémarrer l'agent, et perdre ses incidents en cours (base sur <code>emptyDir</code>). Un fichier issu d'une ConfigMap est mis à jour par le kubelet <b>sans redémarrage</b>, en une minute environ. L'agent le relit à chaque incident (fonction <code>config.reglages()</code>, voir 4.7).</div>
 
 <h3>9.3 Construire et déployer</h3>
-<label class="etape"><input type="checkbox"><span>Mettre à jour l'agent (il lit maintenant le fichier de réglages)</span></label>
+<label class="etape"><input type="checkbox"><span>Mettre à jour l'agent (version 1.1)</span></label>
+<p>L'agent 1.1 relit à chaud ses réglages et ses secrets, note chaque étape d'un incident (chronologie) et accepte les décisions de la console.</p>
 <div class="bloc"><pre><code>git pull
 export IMAGE=registry.efi-academy.com/$CANDIDAT/agent-ia:1.1
-docker build -t $IMAGE agent/ && docker push $IMAGE
-sed -e "s#IMAGE_AGENT#$IMAGE#" -e "s#IP_DU_NOEUD#$IP_NOEUD#" manifests/03-agent.yaml > /tmp/agent.yaml
+docker build --platform linux/amd64 -t $IMAGE agent/ &amp;&amp; docker push $IMAGE</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Créer le Secret partagé par l'agent et la console</span></label>
+<p>Deux valeurs : un <b>jeton</b> que la console présente à l'agent pour approuver, refuser ou noter (sans lui, seuls les liens des emails fonctionnent) ; le <b>mot de passe du rôle formateur</b>. Sans mot de passe, tout le monde peut tout modifier : c'est bien pour votre propre console, pas pour celle que le formateur projette.</p>
+<div class="bloc"><pre><code>kubectl -n agent-ia create secret generic agent-ia-console \
+  --from-literal=jeton=$(openssl rand -hex 24) \
+  --from-literal=mot-de-passe-formateur='choisissez-un-mot-de-passe'
+kubectl -n agent-ia get secret agent-ia-console</code></pre></div>
+<div class="attention">Pour une console en accès libre, omettez la ligne <code>mot-de-passe-formateur</code>. Le jeton, lui, reste nécessaire pour décider depuis la console.</div>
+<label class="etape"><input type="checkbox"><span>Redéployer l'agent</span></label>
+<div class="bloc"><pre><code>sed -e "s#IMAGE_AGENT#$IMAGE#" -e "s#IP_DU_NOEUD#$IP_NOEUD#" manifests/03-agent.yaml &gt; /tmp/agent.yaml
 kubectl apply -f /tmp/agent.yaml
-kubectl -n agent-ia rollout status deploy/agent-ia</code></pre></div>
+kubectl -n agent-ia rollout status deploy/agent-ia
+kubectl -n agent-ia logs deploy/agent-ia | head -3      # « agent prêt — modèle … (API ollama) »</code></pre></div>
 <label class="etape"><input type="checkbox"><span>Construire l'image de la console et de l'opérateur</span></label>
 <p>Une seule image pour les deux : elle contient le code de la console et réutilise celui de l'agent (pour le bac à sable). On la construit depuis la <b>racine</b> du dépôt.</p>
-<div class="bloc"><pre><code>export IMAGE_CONSOLE=registry.efi-academy.com/$CANDIDAT/agent-ia-console:1.0
-docker build -f console/Dockerfile -t $IMAGE_CONSOLE .
+<div class="bloc"><pre><code>export IMAGE_CONSOLE=registry.efi-academy.com/$CANDIDAT/agent-ia-console:1.1
+docker build --platform linux/amd64 -f console/Dockerfile -t $IMAGE_CONSOLE .
 docker push $IMAGE_CONSOLE</code></pre></div>
 <label class="etape"><input type="checkbox"><span>Installer les CRD, l'opérateur, la console et la configuration de départ</span></label>
+<p>Le namespace <code>demo</code> doit exister (étape 3) : la console y reçoit des droits limités pour la page « Démo : pannes ».</p>
 <div class="bloc"><pre><code>kubectl apply -f manifests/04-crds.yaml
 kubectl get crd | grep agent-ia
 sed "s#IMAGE_CONSOLE#$IMAGE_CONSOLE#" manifests/05-console.yaml | kubectl apply -f -
 kubectl -n agent-ia rollout status deploy/agent-ia-console
 kubectl apply -f manifests/06-configuration-agent.yaml</code></pre></div>
 <label class="etape"><input type="checkbox"><span>Vérifier que l'opérateur a réconcilié la configuration</span></label>
-<div class="bloc"><pre><code>kubectl -n agent-ia get confagent                       # ETAT = Appliquee
+<div class="bloc"><pre><code>kubectl -n agent-ia get confagent                       # ETAT = Appliquee, VERSION = 1
 kubectl -n agent-ia get cm agent-ia-reglages -o jsonpath='{.data.reglages\.json}'; echo
 kubectl -n agent-ia logs deploy/agent-ia-console -c operateur --tail=20
 # environ 1 minute plus tard, le fichier est visible dans l'agent :
 kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json</code></pre></div>
-<p>Ouvrez la console : <code>http://IP_NOEUD:30881</code>. Les trois pastilles en haut à droite (Agent, Ollama, Prometheus) doivent être vertes.</p>
-<figure class="schema"><a href="assets/console-apercu.png" target="_blank" rel="noopener"><img src="assets/console-apercu.png" alt="Vue d'ensemble de la console : chiffres clés, incidents par heure, réglages en vigueur et derniers incidents avec leur cycle de vie" width="1440" height="1144" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">La vue d'ensemble de la console (données d'exemple).</figcaption></figure>
+<p>Ouvrez la console : <code>http://IP_NOEUD:30881</code>. La <b>barre d'état</b>, en haut, montre sept pastilles : Agent, Modèle, Prometheus, Alertmanager, Messagerie, Opérateur, Synchro. Survolez une pastille pour son détail. Tant qu'une pastille est rouge, ne cherchez pas plus loin : c'est elle qu'il faut réparer d'abord.</p>
+<figure class="schema"><a href="assets/console-apercu.png" target="_blank" rel="noopener"><img src="assets/console-apercu.png" alt="Vue d'ensemble de la console : barre d'état à sept pastilles, chiffres clés, indicateurs de qualité de l'agent, frise des incidents colorée par état, incidents par heure et réglages en vigueur" width="1440" height="988" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">La vue d'ensemble : barre d'état, indicateurs de qualité de l'agent et frise des incidents (données d'exemple).</figcaption></figure>
 
 <h3>9.4 Visite de la console</h3>
 <table>
 <tr><th>Page</th><th>Ce qu'on y voit ou fait</th><th>D'où viennent les données</th></tr>
-<tr><td>Vue d'ensemble</td><td>Incidents en cours, résolus sur 24 h, temps de résolution médian, actions appliquées, propositions refusées ; histogramme des incidents par heure ; réglages en vigueur ; derniers incidents avec leur cycle de vie</td><td><code>/api/incidents</code> et <code>/api/etat</code> de l'agent</td></tr>
-<tr><td>Incidents</td><td>Liste filtrable ; un clic ouvre le détail : cause, explication, action proposée et appliquée, refus des garde-fous, commande manuelle</td><td>Agent</td></tr>
-<tr><td>Règles d'alerte</td><td>Créer une alerte (avec modèles prêts à l'emploi), tester la requête, suivre son état dans l'opérateur et dans Prometheus, la supprimer ; voir les règles de base de l'étape 3</td><td>Ressources <code>RegleAlerte</code>, <code>/api/v1/rules</code> de Prometheus</td></tr>
-<tr><td>Agent et prompt</td><td>Modèle (liste lue sur Ollama), température, consignes ajoutées au prompt, garde-fous ; aperçu du prompt complet ; état de synchronisation</td><td><code>ConfigurationAgent</code>, agent</td></tr>
-<tr><td>Bac à sable</td><td>Lancer le même diagnostic avec les réglages enregistrés et avec le brouillon, côte à côte, sur une des trois pannes du TP ou des faits modifiés</td><td>Ollama, garde-fous de l'agent. Aucune action sur le cluster.</td></tr>
+<tr><td>Vue d'ensemble</td><td>Chiffres clés ; qualité de l'agent (temps d'analyse, part des propositions approuvées, diagnostics jugés justes) ; <b>frise</b> des incidents sur 1, 6 ou 24 h, colorée par état ; réglages en vigueur</td><td>Agent : <code>/api/incidents</code>, <code>/api/etat</code></td></tr>
+<tr><td>Incidents</td><td>Liste filtrable (dont « À décider ») ; un clic ouvre la <b>fiche</b> ; export du jeu d'évaluation</td><td>Agent : <code>/api/incidents/{empreinte}</code>, <code>/api/evaluation</code></td></tr>
+<tr><td>Démo : pannes</td><td>Casser et réparer les trois applications du TP, et voir leur état</td><td>API Kubernetes, namespace <code>demo</code></td></tr>
+<tr><td>Règles et silences</td><td>Créer une alerte (modèles prêts à l'emploi), la tester, <b>rejouer sa requête sur la dernière heure</b>, la supprimer ; mettre des alertes en <b>sourdine</b></td><td><code>RegleAlerte</code>, Prometheus, Alertmanager</td></tr>
+<tr><td>Agent et prompt</td><td>Modèle (liste lue sur le moteur), température, consignes, garde-fous ; aperçu du prompt ; synchronisation ; <b>historique des versions</b> avec écart et retour arrière</td><td><code>ConfigurationAgent</code>, ConfigMap <code>agent-ia-historique</code></td></tr>
+<tr><td>Bac à sable et banc</td><td>Deux diagnostics côte à côte et leur <b>écart</b> ; <b>banc de test</b> de deux ou trois variantes sur toutes les pannes</td><td>Moteur LLM, garde-fous de l'agent ; rien sur le cluster</td></tr>
+<tr><td>Intégrations</td><td>État et usage des outils des TP 2 à 5</td><td>Serveur MCP, pgvector, Langfuse, MLflow, Argo, n8n</td></tr>
+<tr><td>Paramètres</td><td>Moteur LLM (format d'API, adresse, clé) et messagerie (SMTP, mot de passe), appliqués sans redémarrage</td><td><code>ConfigurationAgent</code> + Secret <code>agent-ia-secrets</code></td></tr>
 </table>
-<p>Le <b>cycle de vie</b> affiché pour chaque incident reprend les quatre étapes du TP : <i>Détecté</i> (alerte reçue), <i>Analysé</i> (email envoyé), <i>Action</i> (bouton cliqué), <i>Résolu</i> (Alertmanager a envoyé <code>resolved</code>). Une étape en pointillés signale une résolution sans action de l'agent, comme pour l'incident 3.</p>
+<p>Le <b>cycle de vie</b> affiché pour chaque incident reprend les étapes du TP : <i>Détecté</i> (alerte reçue), <i>Analysé</i> (diagnostic), <i>Action</i> ou <i>Refusé</i> (décision humaine), <i>Résolu</i> (Alertmanager a envoyé <code>resolved</code>). Une étape en pointillés signale une résolution sans action de l'agent. En haut à droite, « en direct » indique que la page reçoit les changements par <b>Server-Sent Events</b> : un nouvel incident apparaît sans recharger la page, avec une notification (bouton 🔔 pour l'autoriser) même si l'onglet est en arrière-plan. Le bouton ⛶ active le <b>mode projecteur</b> pour la salle ; sur téléphone, la console s'adapte à l'écran.</p>
 
 <h3>9.5 Déclarer une nouvelle alerte depuis la console</h3>
 <label class="etape"><input type="checkbox"><span>Créer l'alerte « pod impossible à placer »</span></label>
@@ -861,7 +858,75 @@ kubectl apply -f manifests/scenarios/02-traitement-lots.yaml</code></pre></div>
 <div class="question"><b>Question.</b> La console peut créer des PrometheusRule dans <code>monitoring</code>. Quel risque cela représente-t-il, et comment le limiter ?</div>
 <details class="reponse"><summary>Réponse</summary><p>Quelqu'un qui accède à la console peut créer beaucoup d'alertes coûteuses (requêtes lourdes évaluées toutes les 15 s) ou du bruit vers l'astreinte. Limites possibles : protéger la console (authentification via un Ingress avec OAuth2 Proxy, ou au minimum ne pas l'exposer en NodePort hors du lab) ; le RBAC limite déjà l'opérateur aux seules PrometheusRule du namespace <code>monitoring</code> ; on peut ajouter dans l'opérateur un nombre maximal de règles et un temps d'exécution maximal pour la requête de test.</p></details>
 
-<h3>9.7 Dépannage de la console et de l'opérateur</h3>
+<h3>9.7 Suivre un incident en direct et décider depuis la console</h3>
+<label class="etape"><input type="checkbox"><span>Provoquer une panne depuis la console</span></label>
+<p>Page <b>Démo : pannes</b>, carte « Mémoire insuffisante », <b>Casser</b>. La carte passe « en panne » au bout de quelques secondes. Restez sur la Vue d'ensemble : en 1 à 2 minutes, une notification « Nouvel incident : PodOOMKilled » apparaît et une barre bleue (« en analyse ») puis orange (« en attente de décision ») s'ajoute à la frise.</p>
+<figure class="schema"><a href="assets/console-pannes.png" target="_blank" rel="noopener"><img src="assets/console-pannes.png" alt="Page Démo : pannes, trois cartes (image introuvable en panne, mémoire insuffisante saine, configuration absente non déployée) avec les boutons Casser et Réparer" width="1440" height="900" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Les trois pannes du TP, à un clic.</figcaption></figure>
+<label class="etape"><input type="checkbox"><span>Lire la fiche de l'incident</span></label>
+<p>Cliquez sur la barre. La fiche s'ouvre avec la <b>chronologie</b> horodatée : alerte reçue, faits collectés, diagnostic (durée et nombre d'appels au modèle), décision des garde-fous, email envoyé. Dépliez ensuite « Faits collectés », « Prompt système », « Message envoyé » et « Réponses brutes du modèle ».</p>
+<figure class="schema"><a href="assets/console-fiche-incident.png" target="_blank" rel="noopener"><img src="assets/console-fiche-incident.png" alt="Fiche d'un incident : état, encadré de décision avec Approuver et Refuser, chronologie horodatée de l'alerte au diagnostic, aux garde-fous et à l'email, puis le diagnostic du modèle" width="1440" height="900" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">La fiche d'un incident : décision, chronologie, puis tout ce que le modèle a reçu et répondu.</figcaption></figure>
+<div class="question"><b>Question.</b> Dans la chronologie, quelle étape prend le plus de temps ? Que faudrait-il changer pour la raccourcir ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Presque toujours le diagnostic du modèle (de quelques secondes à une minute sur CPU). Les leviers : un modèle plus petit ou quantifié, moins de lignes de logs envoyées (réglage « Lignes de logs »), un GPU, ou un moteur plus rapide (vLLM). Le délai avant l'alerte (<code>for: 1m</code>) et le regroupement d'Alertmanager (<code>group_wait</code>) pèsent aussi, mais ils sont en amont de l'agent.</p></details>
+<label class="etape"><input type="checkbox"><span>Refuser, puis approuver</span></label>
+<p>Dans la fiche, saisissez une raison (« test du refus ») et cliquez <b>Refuser</b> : l'état passe à « Action refusée » et le lien de l'email ne fonctionne plus (« Rien à faire »). Cassez à nouveau la panne (bouton <b>Réparer</b> puis <b>Casser</b>) et, cette fois, <b>Approuvez</b> : l'action est appliquée, la chronologie note « Approuvée par console (formateur) », puis « Résolue » quelques minutes plus tard.</p>
+<div class="question"><b>Question.</b> Pourquoi la console passe-t-elle par l'agent (avec un jeton) au lieu de modifier elle-même le Deployment ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Parce que les garde-fous et la liste blanche sont dans l'agent : une seule porte d'entrée pour agir sur le cluster, un seul endroit à auditer. La console n'a d'ailleurs aucun droit d'écriture sur les Deployments en dehors de <code>demo</code>. Le jeton empêche n'importe quel pod du cluster d'appeler <code>/api/incidents/…/decision</code>. Et l'agent refuse une seconde décision (code 409) : un incident ne peut être approuvé qu'une fois, par l'email ou par la console.</p></details>
+<label class="etape"><input type="checkbox"><span>Noter les diagnostics</span></label>
+<p>Pour chaque incident, un 👍 si le diagnostic est juste ; un 👎 sinon, avec la vraie cause et l'action attendue. Les tuiles « Diagnostics jugés justes » et « Propositions approuvées » de la vue d'ensemble se mettent à jour. Page <b>Incidents</b>, <b>Exporter le jeu d'évaluation</b> télécharge un fichier JSONL (une ligne par incident noté : faits, diagnostic, réponse attendue) : c'est le point de départ de l'évaluation du TP3.</p>
+
+<h3>9.8 Changer de moteur LLM et de messagerie sans redéployer</h3>
+<p>Page <b>Paramètres</b>. Le moteur et la messagerie vont dans la <code>ConfigurationAgent</code> (donc dans <code>reglages.json</code>, relu à chaque incident) ; la clé d'API et le mot de passe SMTP dans le Secret <code>agent-ia-secrets</code>, monté dans l'agent. Aucun redémarrage : le kubelet met à jour les deux volumes en une à deux minutes.</p>
+<figure class="schema"><a href="assets/console-parametres.png" target="_blank" rel="noopener"><img src="assets/console-parametres.png" alt="Page Paramètres : moteur LLM (préréglages Ollama du lab, vLLM, OpenRouter, OpenAI, format d'API, adresse, clé) et messagerie (préréglages Mailpit, Gmail, Office 365, serveur, port, chiffrement, identifiants)" width="1440" height="900" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">La page Paramètres.</figcaption></figure>
+<label class="etape"><input type="checkbox"><span>Basculer sur l'API compatible OpenAI, même serveur</span></label>
+<p>Format d'API « Compatible OpenAI », adresse inchangée (celle d'Ollama, qui parle aussi cette API), <b>Tester la connexion</b> (la liste des modèles s'affiche), puis <b>Enregistrer</b>. Deux minutes plus tard, la pastille Synchro est verte ; cassez une application : le diagnostic arrive comme avant.</p>
+<label class="etape"><input type="checkbox"><span>Facultatif : un autre moteur</span></label>
+<p>Préréglage <b>OpenRouter</b> (compte gratuit, modèles dont le nom finit par <code>:free</code>) ou <b>vLLM</b> si le formateur en fournit un : adresse, clé, <b>Tester</b>, <b>Enregistrer</b>, puis choisissez un modèle de ce moteur dans « Agent et prompt ». Comparez la qualité et le temps des diagnostics.</p>
+<div class="attention">Avec un service en ligne, les logs et les événements de vos pods quittent le cluster à chaque incident. Sur le lab, ce n'est pas un problème ; en entreprise, c'est la première question à se poser.</div>
+<label class="etape"><input type="checkbox"><span>Messagerie : vérifier les réglages</span></label>
+<p>Préréglage <b>Mailpit (TP)</b>, <b>Envoyer un email de test</b> : un email <code>[TEST]</code> arrive dans Mailpit. Pour Gmail : préréglage Gmail, votre adresse comme utilisateur et expéditeur, un <b>mot de passe d'application</b> (jamais celui du compte), enregistrer, attendre deux minutes, tester. Le cluster doit pouvoir joindre <code>smtp.gmail.com:587</code>.</p>
+<div class="question"><b>Question.</b> La clé d'API est dans un Secret. Est-elle pour autant chiffrée ? Qui peut la lire ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Un Secret est seulement encodé en base64, et stocké en clair dans etcd si le chiffrement au repos n'est pas activé. Peuvent la lire : les comptes qui ont <code>get</code> sur ce Secret (la console, limitée à ce nom par <code>resourceNames</code>), et tout pod qui le monte (l'agent, la console). La console ne la renvoie jamais au navigateur : elle indique seulement « enregistrée ». En production, on active le chiffrement d'etcd et on passe par un coffre-fort (Vault, External Secrets Operator).</p></details>
+
+<h3>9.9 Banc de test des modèles et des prompts</h3>
+<p>Le bac à sable compare deux réponses sur une panne. Le <b>banc de test</b> fait tourner deux ou trois variantes sur <b>toutes</b> les pannes types, plusieurs fois, et donne un score : bonne action (celle qu'un ingénieur choisirait), JSON valide du premier coup, temps moyen, stabilité d'une répétition à l'autre.</p>
+<label class="etape"><input type="checkbox"><span>Comparer deux modèles</span></label>
+<p>Page <b>Bac à sable et banc</b>, en bas. Variante « 7B » avec votre modèle habituel, variante « petit » avec un modèle plus léger (par exemple <code>qwen2.5:1.5b</code>), 2 répétitions, les trois pannes, <b>Lancer le banc</b>. Comptez une à cinq minutes.</p>
+<figure class="schema"><a href="assets/console-banc.png" target="_blank" rel="noopener"><img src="assets/console-banc.png" alt="Banc de test : deux variantes, un modèle 7B et un petit modèle, avec leur pourcentage de bonnes actions, de JSON valides, temps moyen et stabilité" width="1440" height="1161" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Le banc de test : 100 % de bonnes actions pour le 7B, 0 % pour le petit modèle (données d'exemple).</figcaption></figure>
+<label class="etape"><input type="checkbox"><span>Mesurer l'effet de la température</span></label>
+<p>Deux variantes identiques, températures 0,1 et 0,9, 3 répétitions. Regardez la colonne « Stable ».</p>
+<div class="question"><b>Question.</b> Le petit modèle obtient 100 % de JSON valides mais 0 % de bonnes actions. Qu'en concluez-vous sur les garde-fous ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Un JSON bien formé ne dit rien de la justesse du diagnostic. Les garde-fous empêchent les actions <i>dangereuses</i> (hors liste blanche, hors bornes, hors namespace), pas les actions <i>inutiles</i> : redémarrer un pod en manque de mémoire est autorisé, mais ne règle rien. C'est la validation humaine, et la mesure avec un banc comme celui-ci avant de changer de modèle, qui protègent de ces erreurs.</p></details>
+
+<h3>9.10 Historique, silences et rôles</h3>
+<label class="etape"><input type="checkbox"><span>Revenir à une version précédente du prompt</span></label>
+<p>Page <b>Agent et prompt</b>, tableau « Historique des versions » : chaque enregistrement (depuis la console ou avec <code>kubectl apply</code>) crée une version. « N ligne(s) modifiée(s) » affiche l'écart avec la précédente. <b>Revenir à cette version</b> réapplique tout (modèle, température, consignes, garde-fous, paramètres) et crée une nouvelle version : on ne perd jamais rien.</p>
+<div class="bloc"><pre><code>kubectl -n agent-ia get confagent                  # colonne VERSION
+kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.json}' | python3 -m json.tool | head -30</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Mettre une alerte en sourdine</span></label>
+<p>Page <b>Règles et silences</b>, en bas : alerte <code>PodCrashLoop</code>, namespace <code>demo</code>, 30 min, motif « maintenance de la base ». Cassez « Configuration absente » : l'alerte est <i>firing</i> dans Prometheus, mais ni email brut ni incident chez l'agent. Le silence est aussi visible dans Alertmanager (<code>:30903</code>, onglet Silences). <b>Lever</b> le silence : l'incident arrive.</p>
+<figure class="schema"><a href="assets/console-apercu-promql.png" target="_blank" rel="noopener"><img src="assets/console-apercu-promql.png" alt="Aperçu d'une règle : courbe du nombre de séries sur la dernière heure et traits rouges aux instants où l'alerte se serait déclenchée" width="1440" height="900" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">« Aperçu sur la dernière heure » : avant de créer une règle, voir combien de fois elle aurait sonné.</figcaption></figure>
+<label class="etape"><input type="checkbox"><span>Tester le rôle candidat</span></label>
+<p>Ouvrez la console dans une fenêtre de navigation privée : un bandeau « Lecture seule » s'affiche, les boutons qui modifient quelque chose disparaissent, et l'API répond <code>403</code> si on l'appelle quand même. Cliquez <b>Connexion formateur</b> et saisissez le mot de passe du Secret <code>agent-ia-console</code>.</p>
+<div class="bloc"><pre><code>curl -s -X PUT http://$IP_NOEUD:30881/api/configuration -H 'Content-Type: application/json' \
+  -d '{"modele":"x","temperature":0.5}'          # {"detail":"réservé au formateur : …"}</code></pre></div>
+
+<h3>9.11 Brancher les outils des TP suivants</h3>
+<p>Page <b>Intégrations</b>. Chaque outil est facultatif : tant qu'il n'est pas déployé, sa carte affiche « injoignable » ou « non configuré ». Renseignez les adresses (et les clés quand il en faut) dans « Adresse et clés », puis <b>Enregistrer</b>.</p>
+<figure class="schema"><a href="assets/console-integrations.png" target="_blank" rel="noopener"><img src="assets/console-integrations.png" alt="Page Intégrations : serveur MCP avec la liste de ses outils lecture et écriture, RAG des runbooks, Langfuse, MLflow avec le modèle champion, service d'anomalies, Argo Workflows avec ses derniers workflows, n8n" width="1440" height="1573" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Les outils des TP 2 à 5, vus depuis la console.</figcaption></figure>
+<table>
+<tr><th>Outil</th><th>Adresse par défaut</th><th>Ce que la console en fait</th></tr>
+<tr><td>Serveur MCP (TP2)</td><td><code>http://mcp-k8s.agent-ia.svc:8080/mcp</code></td><td>Liste des outils (lecture ou écriture, d'après <code>readOnlyHint</code>) ; appel d'un outil en lecture, par exemple <code>lister_pods_en_erreur</code></td></tr>
+<tr><td>RAG des runbooks (TP3)</td><td><code>pgvector.agent-ia.svc:5432</code>, base et utilisateur <code>rag</code></td><td>Nombre de morceaux indexés ; recherche hybride (mots + vecteurs) ; dans la fiche d'un incident, bouton « Runbooks pertinents »</td></tr>
+<tr><td>Langfuse (TP3)</td><td><code>http://IP_VM_OUTILS:3000</code> + clés du projet</td><td>Export des diagnostics notés (9.7) dans un dataset : entrée = alerte et faits, sortie attendue = cause et action</td></tr>
+<tr><td>MLflow (TP4)</td><td><code>http://IP_VM_OUTILS:5000</code></td><td>Modèles enregistrés et version « champion »</td></tr>
+<tr><td>Service d'anomalies (TP4)</td><td><code>http://anomalies.agent-ia.svc:8080</code></td><td>Score des pods d'un namespace ; dans la fiche d'un incident, bouton « Score d'anomalie »</td></tr>
+<tr><td>Argo Workflows (TP4)</td><td><code>http://argo-workflows-server.argo.svc:2746</code></td><td>Derniers workflows du namespace <code>mlops</code> et leur état</td></tr>
+<tr><td>n8n (TP5)</td><td><code>http://IP_VM_OUTILS:5678</code> + URL d'un webhook</td><td>Envoi du dernier incident au webhook, pour tester un workflow</td></tr>
+</table>
+<div class="question"><b>Question.</b> La console n'appelle que les outils MCP marqués en lecture seule. Pourquoi ne pas lui laisser appeler <code>redemarrer_deployment</code> ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Ce serait une seconde porte pour agir sur le cluster, qui contournerait les garde-fous et la validation humaine de l'agent (9.7). Et le serveur MCP demande une confirmation par élicitation (TP2) que la console ne sait pas présenter. Une règle simple : un seul chemin d'écriture, audité.</p></details>
+
+<h3>9.12 Dépannage de la console et de l'opérateur</h3>
 <table>
 <tr><th>Symptôme</th><th>Vérification ou correction</th></tr>
 <tr><td>Pastille Prometheus rouge</td><td>Le nom du Service dépend du nom de la release Helm : <code>kubectl -n monitoring get svc | grep prometheus</code>, puis corriger <code>PROMETHEUS_URL</code> dans <code>05-console.yaml</code> (deux conteneurs)</td></tr>
@@ -869,6 +934,14 @@ kubectl apply -f manifests/scenarios/02-traitement-lots.yaml</code></pre></div>
 <tr><td>Opérateur appliqué mais Prometheus « pas encore chargée »</td><td>Attendre 30 à 60 s (rechargement de Prometheus) ; vérifier <code>ruleSelectorNilUsesHelmValues: false</code> (étape 2)</td></tr>
 <tr><td>Synchronisation « en attente » plus de 2 minutes</td><td><code>kubectl -n agent-ia get cm agent-ia-reglages</code> ; l'agent a-t-il bien été redéployé avec le volume <code>reglages</code> (étape 9.3) ?</td></tr>
 <tr><td>Bac à sable : « Échec : … timed out »</td><td>Le modèle est trop lent : choisir un modèle plus petit, ou augmenter <code>OLLAMA_TIMEOUT_S</code> dans la ConfigMap <code>agent-ia</code></td></tr>
+<tr><td>Pastille Alertmanager rouge, silences « injoignable »</td><td><code>kubectl -n monitoring get svc | grep alertmanager</code>, puis corriger <code>ALERTMANAGER_URL</code> dans <code>05-console.yaml</code></td></tr>
+<tr><td>Pastille Opérateur grise (« état illisible »)</td><td>Droit <code>list</code> sur les pods manquant : réappliquer <code>05-console.yaml</code></td></tr>
+<tr><td>Approuver ou noter : « CONSOLE_JETON absent » ou « décisions depuis la console désactivées »</td><td>Secret <code>agent-ia-console</code> absent ou créé après les pods : le créer (9.3), puis <code>kubectl -n agent-ia rollout restart deploy/agent-ia deploy/agent-ia-console</code></td></tr>
+<tr><td>« jeton de la console invalide »</td><td>Le Secret a été recréé : redémarrer l'agent ET la console pour qu'ils lisent le même jeton</td></tr>
+<tr><td>Démo : pannes « lecture refusée (403) » ou « Kubernetes : Forbidden »</td><td>Le namespace <code>demo</code> n'existait pas quand <code>05-console.yaml</code> a été appliqué : <code>kubectl apply -f manifests/scenarios/00-namespace-demo.yaml</code> puis réappliquer <code>05-console.yaml</code></td></tr>
+<tr><td>Paramètres : « Forbidden » à l'enregistrement</td><td>Droits sur les Secrets <code>agent-ia-secrets</code> et <code>agent-ia-integrations</code> : réappliquer <code>05-console.yaml</code></td></tr>
+<tr><td>Après un changement de moteur, pastille Modèle rouge « modèle absent »</td><td>Normal : choisissez un modèle de ce moteur dans « Agent et prompt »</td></tr>
+<tr><td>« en direct » reste sur « reconnexion… »</td><td>Un proxy coupe les connexions longues (Server-Sent Events) : la page reste utilisable, elle se recharge simplement à chaque navigation</td></tr>
 <tr><td>« ModuleNotFoundError: console » dans les logs de l'opérateur</td><td>L'image a été construite depuis le dossier <code>console/</code> au lieu de la racine du dépôt : refaire le <code>docker build -f console/Dockerfile .</code></td></tr>
 </table>
 
@@ -877,7 +950,9 @@ kubectl apply -f manifests/scenarios/02-traitement-lots.yaml</code></pre></div>
 <li>Les captures des emails [INCIDENT], [ACTION] et [RÉSOLU] de l'incident 1, et l'email [INCIDENT] de l'incident 3.</li>
 <li>Une capture de la vue d'ensemble de la console après les incidents, et de la règle <code>PodNonPlanifiable</code> déclenchée.</li>
 <li>Votre consigne de prompt, la capture du bac à sable avant et après, et l'email [INCIDENT] de l'incident 2 rejoué.</li>
-<li>Vos réponses aux questions des étapes 4.5, 6 (question finale) et 9.6.</li>
+<li>La fiche d'un incident refusé puis d'un incident approuvé depuis la console (9.7), et le fichier JSONL exporté.</li>
+<li>Le résultat du banc de test de deux modèles (9.9), avec votre conclusion en trois lignes.</li>
+<li>Vos réponses aux questions des étapes 4.5, 6 (question finale), 9.6 à 9.11.</li>
 <li>Un des prolongements de la partie 8, avec son code.</li>
 </ul>
 

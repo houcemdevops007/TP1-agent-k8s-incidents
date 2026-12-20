@@ -1,5 +1,6 @@
 """Étape 4.3 — demander un diagnostic structuré au modèle (Ollama)."""
 import json
+import time
 
 import httpx
 
@@ -35,8 +36,16 @@ def prompt_systeme(consignes: str = "") -> str:
 
 
 def _demande(messages: list[dict], modele: str, temperature: float) -> str:
+    """Un appel au moteur configuré (réglages en vigueur : format d'API, adresse, clé)."""
+    r = config.reglages()
+    if r["llm_api"] == "openai":
+        return demande_openai(messages, modele, temperature, r["llm_url"], config.secret("llm_cle"))
+    return demande_ollama(messages, modele, temperature, r["llm_url"])
+
+
+def demande_ollama(messages: list[dict], modele: str, temperature: float, url: str) -> str:
     r = httpx.post(
-        f"{config.OLLAMA_URL}/api/chat",
+        f"{url.rstrip('/')}/api/chat",
         json={"model": modele, "messages": messages, "stream": False,
               "format": "json", "options": {"temperature": temperature}},
         timeout=config.OLLAMA_TIMEOUT_S,
@@ -45,11 +54,27 @@ def _demande(messages: list[dict], modele: str, temperature: float) -> str:
     return r.json()["message"]["content"]
 
 
-def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None) -> dict:
+def demande_openai(messages: list[dict], modele: str, temperature: float, url: str, cle: str = "") -> str:
+    """Même demande au format OpenAI : quatre différences seulement (adresse, format JSON, température, réponse)."""
+    r = httpx.post(
+        f"{url.rstrip('/')}/v1/chat/completions",
+        headers={"Authorization": f"Bearer {cle}"} if cle else {},
+        json={"model": modele, "messages": messages, "temperature": temperature,
+              "response_format": {"type": "json_object"}},
+        timeout=config.OLLAMA_TIMEOUT_S,
+    )
+    r.raise_for_status()
+    return r.json()["choices"][0]["message"]["content"]
+
+
+def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
+                  demande=None) -> dict:
     """Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n'est pas exploitable.
 
     reglages : modèle, température et consignes ; par défaut ceux en vigueur (config.reglages()).
     La console les passe explicitement pour tester un prompt avant de l'enregistrer.
+    trace : si fourni, reçoit le prompt, les réponses brutes du modèle et la durée (fiche incident de la console).
+    demande : fonction d'appel au modèle (par défaut _demande) ; le banc de test de la console en passe une autre.
     """
     r = reglages or config.reglages()
     messages = [
@@ -57,9 +82,17 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None) -> di
         {"role": "user", "content": "ALERTE:\n" + json.dumps(alerte, ensure_ascii=False)
             + "\n\nFAITS:\n" + json.dumps(faits, ensure_ascii=False, default=str)},
     ]
+    appeler = demande or _demande
+    debut = time.time()
+    if trace is not None:
+        trace.update({"modele": r["modele"], "temperature": float(r["temperature"]),
+                      "prompt_systeme": messages[0]["content"], "message": messages[1]["content"], "reponses": []})
     derniere_erreur = ""
     for _ in range(2):
-        texte = _demande(messages, r["modele"], float(r["temperature"]))
+        texte = appeler(messages, r["modele"], float(r["temperature"]))
+        if trace is not None:
+            trace["reponses"].append(texte)
+            trace["duree_s"] = round(time.time() - debut, 2)
         try:
             d = json.loads(texte)
             if not isinstance(d, dict) or "cause" not in d or "action" not in d:

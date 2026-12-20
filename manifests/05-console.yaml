@@ -18,10 +18,22 @@ rules:
     verbs: [get, list, watch, create, patch, update, delete]
   - apiGroups: [""]
     resources: [configmaps]
-    verbs: [get, create, patch]
+    verbs: [get, create, patch, update]
   - apiGroups: [""]
     resources: [events]
     verbs: [create]
+  # page Paramètres et Intégrations : seulement ces deux Secrets (create ne peut pas être limité par nom)
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [agent-ia-secrets, agent-ia-integrations]
+    verbs: [get, update]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  # barre d'état : le conteneur operateur est-il prêt ?
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -47,6 +59,28 @@ kind: RoleBinding
 metadata:
   name: agent-ia-console
   namespace: monitoring
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-ia-console}
+subjects: [{kind: ServiceAccount, name: agent-ia-console, namespace: agent-ia}]
+---
+# Dans demo : page « Démo : pannes » (casser et réparer les trois applications du TP), rien d'autre
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-ia-console
+  namespace: demo
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-ia-console
+  namespace: demo
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-ia-console}
 subjects: [{kind: ServiceAccount, name: agent-ia-console, namespace: agent-ia}]
 ---
@@ -106,18 +140,29 @@ spec:
             - {name: PROMETHEUS_URL, value: "http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090"}
             - {name: NAMESPACE, value: agent-ia}
             - {name: BASE_SQLITE, value: /tmp/inutile.db}
+            - {name: ALERTMANAGER_URL, value: "http://monitoring-kube-prometheus-alertmanager.monitoring.svc:9093"}
+            - {name: MAILPIT_URL, value: "http://mailpit.mailpit.svc:8025"}
+            - {name: PANNES_NAMESPACE, value: demo}
+            # Secret agent-ia-console (étape 9) : jeton partagé avec l'agent, mot de passe du rôle formateur
+            - name: CONSOLE_JETON
+              valueFrom: {secretKeyRef: {name: agent-ia-console, key: jeton, optional: true}}
+            - name: CONSOLE_MDP_FORMATEUR
+              valueFrom: {secretKeyRef: {name: agent-ia-console, key: mot-de-passe-formateur, optional: true}}
           envFrom:
             - configMapRef: {name: agent-ia}     # même OLLAMA_URL et mêmes valeurs par défaut que l'agent
           readinessProbe:
             httpGet: {path: /sante, port: 8080}
           volumeMounts:
             - {name: reglages, mountPath: /etc/agent, readOnly: true}
+            - {name: secrets, mountPath: /etc/agent-secrets, readOnly: true}
           resources:
-            requests: {cpu: 20m, memory: 96Mi}
-            limits: {memory: 256Mi}
+            requests: {cpu: 20m, memory: 128Mi}
+            limits: {memory: 320Mi}
       volumes:
         - name: reglages
           configMap: {name: agent-ia-reglages, optional: true}
+        - name: secrets
+          secret: {secretName: agent-ia-secrets, optional: true}
 ---
 apiVersion: v1
 kind: Service

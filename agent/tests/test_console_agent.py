@@ -1,0 +1,157 @@
+"""Partie 9 — ce que l'agent offre à la console : fiche incident, décisions, avis, réglages à chaud."""
+import json
+import os
+
+import pytest
+
+from app import config, llm, mail, main
+from tests.test_agent import alerte, env, lus  # noqa: F401  (env est une fixture)
+
+DIAG = json.dumps({"cause": "Mémoire insuffisante", "explication": "OOMKilled", "action": "augmenter_memoire",
+                   "parametres": {"conteneur": "stress", "memoire": "128Mi"}, "commande_manuelle": "kubectl …",
+                   "confiance": 0.9})
+
+
+@pytest.fixture()
+def jeton(monkeypatch):
+    monkeypatch.setattr(config, "JETON_CONSOLE", "secret-console")
+    return {"X-Jeton-Console": "secret-console"}
+
+
+def test_fiche_incident_et_chronologie(env, monkeypatch):
+    client, boite, _ = env
+    monkeypatch.setattr(llm, "_demande", lambda *_: DIAG)
+    client.post("/alertmanager", json=alerte("firing", "c1"))
+    fiche = client.get("/api/incidents/c1").json()
+    etapes = [e["etape"] for e in fiche["chronologie"]]
+    assert etapes == ["alerte_recue", "faits_collectes", "diagnostic", "garde_fous", "email_envoye"]
+    assert "jeton" not in fiche
+    assert fiche["trace"]["reponses"] == [DIAG] and "SRE Kubernetes" in fiche["trace"]["prompt_systeme"]
+    assert fiche["trace"]["faits"]["pod"] == "traitement-lots-abc" and fiche["trace"]["modele"]
+    liste = client.get("/api/incidents").json()
+    assert "trace" not in liste[0] and "jeton" not in liste[0] and liste[0]["chronologie"]
+    assert client.get("/api/incidents/inconnu").status_code == 404
+
+
+def test_decision_depuis_la_console(env, monkeypatch, jeton):
+    client, boite, appels = env
+    monkeypatch.setattr(llm, "_demande", lambda *_: DIAG)
+    client.post("/alertmanager", json=alerte("firing", "c2"))
+    url = "/api/incidents/c2/decision"
+    assert client.post(url, json={"decision": "approuver"}).status_code == 403                  # sans jeton
+    assert client.post(url, json={"decision": "approuver"}, headers={"X-Jeton-Console": "x"}).status_code == 403
+    assert client.post(url, json={"decision": "refuser"}, headers=jeton).status_code == 422      # raison obligatoire
+    r = client.post(url, json={"decision": "approuver", "par": "formateur"}, headers=jeton)
+    assert r.status_code == 200 and appels == [("augmenter_memoire", {"memoire": "128Mi", "conteneur": "stress"},
+                                                 "demo", "traitement-lots")]
+    fiche = client.get("/api/incidents/c2").json()
+    assert fiche["decision"]["par"] == "formateur" and fiche["etat"] == "action_appliquee"
+    assert client.post(url, json={"decision": "approuver"}, headers=jeton).status_code == 409   # une seule fois
+
+    client.post("/alertmanager", json=alerte("firing", "c3"))
+    r = client.post("/api/incidents/c3/decision", json={"decision": "refuser", "raison": "pas en production"},
+                    headers=jeton)
+    assert r.json()["etat"] == "refuse" and len(appels) == 1
+    # l'email reçu ensuite ne peut plus appliquer l'action
+    lien = [c for s, c in lus(boite) if "c3" in c][0]
+    assert "Rien à faire" in client.get(f"/approuver/c3?jeton={main.store.lire('c3').jeton}").text
+    assert lien
+    client.post("/alertmanager", json=alerte("resolved", "c3"))
+    assert client.get("/api/incidents/c3").json()["etat"] == "resolu"
+
+
+def test_decisions_desactivees_sans_jeton(env, monkeypatch):
+    client, _, _ = env
+    monkeypatch.setattr(config, "JETON_CONSOLE", "")
+    r = client.post("/api/incidents/x/decision", json={"decision": "approuver"}, headers={"X-Jeton-Console": ""})
+    assert r.status_code == 403 and "désactivées" in r.json()["detail"]
+
+
+def test_avis_et_jeu_d_evaluation(env, monkeypatch, jeton):
+    client, _, _ = env
+    monkeypatch.setattr(llm, "_demande", lambda *_: DIAG)
+    client.post("/alertmanager", json=alerte("firing", "c4"))
+    client.post("/alertmanager", json=alerte("firing", "c5"))
+    assert client.post("/api/incidents/c4/avis", json={"note": 1}, headers=jeton).status_code == 200
+    client.post("/api/incidents/c5/avis", json={"note": -1, "vraie_cause": "fuite mémoire du code",
+                                                "action_attendue": "aucune"}, headers=jeton)
+    assert client.post("/api/incidents/c5/avis", json={"note": 5}, headers=jeton).status_code == 422
+    jeu = {e["note"]: e for e in client.get("/api/evaluation").json()}
+    assert jeu[1]["attendu"] == {"cause": "Mémoire insuffisante", "action": "augmenter_memoire"}
+    assert jeu[-1]["attendu"] == {"cause": "fuite mémoire du code", "action": "aucune"}
+    assert jeu[-1]["faits"]["pod"] == "traitement-lots-abc"
+
+
+def test_email_impossible_n_arrete_pas_l_agent(env, monkeypatch):
+    client, _, _ = env
+    monkeypatch.setattr(llm, "_demande", lambda *_: DIAG)
+
+    def panne(*_):
+        raise OSError("connexion SMTP refusée")
+    monkeypatch.setattr(mail, "incident_ouvert", panne)
+    client.post("/alertmanager", json=alerte("firing", "c6"))
+    fiche = client.get("/api/incidents/c6").json()
+    assert fiche["etat"] == "ouvert" and fiche["chronologie"][-1]["etape"] == "email_echec"
+
+
+def test_reglages_a_chaud_llm_et_smtp(monkeypatch, tmp_path):
+    """Les réglages écrits par l'opérateur (page Paramètres) et les secrets montés sont relus à chaque appel."""
+    fichier, secrets = tmp_path / "reglages.json", tmp_path / "secrets"
+    secrets.mkdir()
+    monkeypatch.setattr(config, "FICHIER_REGLAGES", str(fichier))
+    monkeypatch.setattr(config, "DOSSIER_SECRETS", str(secrets))
+    fichier.write_text(json.dumps({"llm_api": "openai", "llm_url": "https://openrouter.ai/api",
+                                   "smtp_hote": "smtp.gmail.com", "smtp_port": 587, "smtp_tls": True,
+                                   "smtp_utilisateur": "astreinte@gmail.com"}))
+    (secrets / "llm_cle").write_text("sk-or-123\n")
+    (secrets / "smtp_mot_de_passe").write_text("abcd efgh")
+    vus = {}
+
+    def faux_openai(messages, modele, temperature, url, cle=""):
+        vus.update(url=url, cle=cle)
+        return "{}"
+    monkeypatch.setattr(llm, "demande_openai", faux_openai)
+    llm._demande([], "m", 0.1)
+    assert vus == {"url": "https://openrouter.ai/api", "cle": "sk-or-123"}
+
+    appels = []
+
+    class FauxSMTP:
+        def __init__(self, hote, port, timeout):
+            appels.append(("connexion", hote, port))
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            return False
+        def starttls(self):
+            appels.append(("starttls",))
+        def login(self, u, p):
+            appels.append(("login", u, p))
+        def send_message(self, m):
+            appels.append(("envoi", m["Subject"]))
+    monkeypatch.setattr(mail.smtplib, "SMTP", FauxSMTP)
+    mail._envoyer("test", "<p>x</p>")
+    assert appels == [("connexion", "smtp.gmail.com", 587), ("starttls",),
+                      ("login", "astreinte@gmail.com", "abcd efgh"), ("envoi", "test")]
+    # sans secret monté : variable d'environnement, puis rien
+    os.remove(secrets / "llm_cle")
+    monkeypatch.setenv("LLM_CLE_API", "depuis-env")
+    assert config.secret("llm_cle") == "depuis-env"
+
+
+def test_format_openai(monkeypatch):
+    vu = {}
+
+    class Reponse:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"choices": [{"message": {"content": "{}"}}]}
+
+    def faux_post(url, headers, json, timeout):
+        vu.update(url=url, headers=headers, corps=json)
+        return Reponse()
+    monkeypatch.setattr(llm.httpx, "post", faux_post)
+    llm.demande_openai([{"role": "user", "content": "x"}], "qwen", 0.1, "http://vllm:8000/", "cle")
+    assert vu["url"] == "http://vllm:8000/v1/chat/completions" and vu["headers"] == {"Authorization": "Bearer cle"}
+    assert vu["corps"]["response_format"] == {"type": "json_object"}

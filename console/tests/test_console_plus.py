@@ -1,0 +1,399 @@
+"""Tests des fonctions ajoutées à la console : rôles, santé, fiche incident, décisions, flux en direct, historique,
+paramètres, silences, pannes, banc de test, aperçu PromQL et intégrations. Sans cluster ni réseau."""
+import asyncio
+import base64
+import json
+import time
+from types import SimpleNamespace as N
+
+import httpx
+import kubernetes
+import pytest
+from fastapi.testclient import TestClient
+
+from test_console import FauxCRD, console  # noqa: F401  (console est une fixture)
+
+from app import llm  # noqa: E402
+from console import banc, integrations, pannes, regles, securite, web  # noqa: E402
+
+
+class FauxCore:
+    """CoreV1Api en mémoire : Secrets, ConfigMaps, pods."""
+    def __init__(self):
+        self.secrets, self.cms, self.pods = {}, {}, []
+
+    def read_namespaced_secret(self, nom, ns):
+        if nom not in self.secrets:
+            raise kubernetes.client.ApiException(status=404)
+        return N(data={k: base64.b64encode(v.encode()).decode() for k, v in self.secrets[nom].items()})
+
+    def replace_namespaced_secret(self, nom, ns, corps):
+        if nom not in self.secrets:
+            raise kubernetes.client.ApiException(status=404)
+        self.secrets[nom] = dict(corps["stringData"])
+
+    def create_namespaced_secret(self, ns, corps):
+        self.secrets[corps["metadata"]["name"]] = dict(corps["stringData"])
+
+    def read_namespaced_config_map(self, nom, ns):
+        if nom not in self.cms:
+            raise kubernetes.client.ApiException(status=404)
+        return N(data=self.cms[nom])
+
+    def replace_namespaced_config_map(self, nom, ns, corps):
+        if nom not in self.cms:
+            raise kubernetes.client.ApiException(status=404)
+        self.cms[nom] = corps["data"]
+
+    def create_namespaced_config_map(self, ns, corps):
+        self.cms[corps["metadata"]["name"]] = corps["data"]
+
+    def list_namespaced_pod(self, ns, label_selector=""):
+        return N(items=self.pods)
+
+
+class Reponse:
+    def __init__(self, statut=200, corps=None, texte=None, entetes=None):
+        self.status_code, self._corps = statut, corps
+        self.text = texte if texte is not None else json.dumps(corps)
+        self.headers = entetes or {"content-type": "application/json"}
+
+    def json(self):
+        return self._corps if self._corps is not None else json.loads(self.text)
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise httpx.HTTPStatusError("erreur", request=None, response=self)
+
+
+@pytest.fixture()
+def plus(console, monkeypatch):
+    client, crd = console
+    core = FauxCore()
+    monkeypatch.setattr(web, "_core", lambda: core)
+    crd.replace_namespaced_custom_object = lambda g, v, ns, pl, nom, corps: crd.objets.__setitem__((pl, nom), corps)
+    monkeypatch.setattr(web, "JETON_CONSOLE", "jeton-test")
+    return client, crd, core
+
+
+# ---------------------------------------------------------------- rôles
+
+def test_roles(plus, monkeypatch):
+    client, _, _ = plus
+    assert client.get("/api/moi").json() == {"role": "formateur", "protege": False}   # sans mot de passe
+    monkeypatch.setattr(securite, "MOT_DE_PASSE", "formateur-2026")
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    assert client.get("/api/moi").json()["role"] == "candidat"
+    assert client.put("/api/configuration", json={"modele": "m", "temperature": 0.1}).status_code == 403
+    assert client.delete("/api/regles/x").status_code == 403
+    assert client.post("/api/connexion", json={"mot_de_passe": "faux"}).status_code == 401
+    assert client.post("/api/connexion", json={"mot_de_passe": "formateur-2026"}).status_code == 200
+    assert client.get("/api/moi").json()["role"] == "formateur"
+    assert client.put("/api/configuration", json={"modele": "m", "temperature": 0.1}).status_code == 200
+    client.post("/api/deconnexion")
+    assert client.get("/api/moi").json()["role"] == "candidat"
+    assert client.get("/api/resume").status_code == 200        # la lecture reste ouverte
+
+
+# ---------------------------------------------------------------- santé, indicateurs, fiche, décisions
+
+def test_sante_des_composants(plus, monkeypatch):
+    client, crd, core = plus
+    monkeypatch.setattr(web, "_ping", lambda url, timeout=3, **kw: ("alertmanager" not in url, "HTTP 200"))
+    core.pods = [N(status=N(container_statuses=[N(name="operateur", ready=True, restart_count=0)]))]
+    crd.objets[("configurationagents", "agent")] = {"spec": {"modele": "qwen2.5:7b", "temperature": 0.1, "consignes": ""}}
+    etats = {c["id"]: c for c in client.get("/api/sante").json()["composants"]}
+    assert etats["agent"]["ok"] and etats["llm"]["ok"] and etats["prometheus"]["ok"] and etats["operateur"]["ok"]
+    assert etats["alertmanager"]["ok"] is False and etats["synchro"]["ok"] is True
+    crd.objets[("configurationagents", "agent")]["spec"]["temperature"] = 0.5
+    assert "temperature" in {c["id"]: c for c in client.get("/api/sante").json()["composants"]}["synchro"]["detail"]
+
+
+def test_indicateurs():
+    t = 1000.0
+    incidents = [
+        {"alerte": "PodOOMKilled", "debut": t, "fin": t + 300, "etat": "resolu", "action_appliquee": "x",
+         "diagnostic": {"action": "augmenter_memoire"}, "decision": {"decision": "approuvee"}, "avis": {"note": 1},
+         "chronologie": [{"t": t, "etape": "alerte_recue"}, {"t": t + 20, "etape": "diagnostic"}]},
+        {"alerte": "PodOOMKilled", "debut": t, "fin": 0, "etat": "refuse", "action_appliquee": "",
+         "diagnostic": {"action": "redemarrer"}, "decision": {"decision": "refusee"}, "avis": {"note": -1},
+         "chronologie": [{"t": t + 40, "etape": "diagnostic"}]},
+        {"alerte": "PodCrashLoop", "debut": t, "fin": 0, "etat": "ouvert", "diagnostic": {"action": "aucune"},
+         "chronologie": []},
+    ]
+    i = web.indicateurs(incidents)
+    assert i["analyse_moyenne_s"] == 30 and i["actions_proposees"] == 2 and i["part_approuvee"] == 50
+    assert i["actions_refusees_humain"] == 1 and i["part_avis_positifs"] == 50
+    assert i["par_alerte"] == {"PodOOMKilled": 2, "PodCrashLoop": 1} and i["resolution_mediane_s"] == 300
+
+
+def test_decision_et_avis_relayes_avec_le_jeton(plus, monkeypatch):
+    client, _, _ = plus
+    envoyes = []
+    monkeypatch.setattr(httpx, "post", lambda url, json=None, timeout=None, headers=None:
+                        envoyes.append((url, json, headers)) or Reponse(corps={"etat": "refuse"}))
+    r = client.post("/api/incidents/abc/decision", json={"decision": "refuser", "raison": "démo"})
+    assert r.json() == {"etat": "refuse"}
+    url, corps, entetes = envoyes[-1]
+    assert url.endswith("/api/incidents/abc/decision") and entetes == {"X-Jeton-Console": "jeton-test"}
+    assert corps["par"] == "console (formateur)"
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: Reponse(409, {"detail": "plus de décision possible"}))
+    r = client.post("/api/incidents/abc/decision", json={"decision": "approuver"})
+    assert r.status_code == 409 and "plus de décision" in r.json()["detail"]
+    monkeypatch.setattr(web, "JETON_CONSOLE", "")
+    assert client.post("/api/incidents/abc/avis", json={"note": 1}).status_code == 503
+
+
+def test_flux_en_direct(monkeypatch):
+    listes = iter([[{"empreinte": "a", "etat": "ouvert", "alerte": "A", "namespace": "demo", "pod": "p"}],
+                   [{"empreinte": "a", "etat": "ouvert", "alerte": "A", "namespace": "demo", "pod": "p"}],
+                   [{"empreinte": "a", "etat": "resolu", "alerte": "A", "namespace": "demo", "pod": "p"},
+                    {"empreinte": "b", "etat": "en_analyse", "alerte": "B", "namespace": "demo", "pod": "q"}]])
+    monkeypatch.setattr(web, "_incidents", lambda: next(listes))
+
+    async def recolter():
+        return [m async for m in web.evenements(intervalle=0, tours=3)]
+    messages = asyncio.run(recolter())
+    assert messages[0].startswith("event: incidents") and '"initial": true' in messages[0]
+    assert messages[1] == ": ping\n\n"
+    donnees = json.loads(messages[2].split("data: ")[1])
+    assert donnees["nouveaux"][0]["alerte"] == "B" and donnees["changes"] == ["a"] and donnees["ouverts"] == 1
+
+
+# ---------------------------------------------------------------- historique, paramètres
+
+def test_historique_et_retour_arriere(plus):
+    client, crd, core = plus
+    from console import operateur
+    v = operateur.ajouter_version([], {"modele": "a", "temperature": 0.1, "consignes": ""}, "d1", "console")
+    v = operateur.ajouter_version(v, {"modele": "a", "temperature": 0.1, "consignes": ""}, "d2")   # identique : ignorée
+    v = operateur.ajouter_version(v, {"modele": "b", "temperature": 0.3, "consignes": "Sois bref.\nCite les faits."}, "d3")
+    assert [x["version"] for x in v] == [1, 2]
+    core.cms["agent-ia-historique"] = {"versions.json": json.dumps(v)}
+    h = client.get("/api/configuration/historique").json()["versions"]
+    assert h[0]["version"] == 2 and "+modele : \"b\"" in h[0]["ecart"] and "+  Sois bref." in h[0]["ecart"]
+    crd.objets[("configurationagents", "agent")] = {"metadata": {"name": "agent"}, "spec": {"modele": "b"}}
+    assert client.post("/api/configuration/restaurer/1").json() == {"restauree": 1}
+    cr = crd.objets[("configurationagents", "agent")]
+    assert cr["spec"]["modele"] == "a" and "retour à la version 1" in cr["metadata"]["annotations"][f"{regles.GROUPE}/modifie-par"]
+    assert client.post("/api/configuration/restaurer/9").status_code == 404
+
+
+def test_parametres_llm_et_smtp(plus, monkeypatch):
+    client, crd, core = plus
+    p = client.get("/api/parametres").json()
+    assert p["llm"]["api"] == "ollama" and p["secrets"] == {"llm_cle": False, "smtp_mot_de_passe": False}
+    corps = {"llm": {"api": "openai", "url": "https://openrouter.ai/api"},
+             "smtp": {"hote": "smtp.gmail.com", "port": 587, "tls": True, "utilisateur": "a@gmail.com",
+                      "expediteur": "a@gmail.com", "destinataire": "astreinte@exemple.com"},
+             "llm_cle": "sk-or-1", "smtp_mot_de_passe": "abcd"}
+    assert client.put("/api/parametres", json=corps).status_code == 200
+    cr = crd.objets[("configurationagents", "agent")]
+    assert cr["spec"]["llm"]["api"] == "openai" and cr["spec"]["modele"] == "qwen2.5:7b"   # créée à partir de l'agent
+    assert "sk-or-1" not in json.dumps(cr)                                                 # jamais dans la CR
+    assert core.secrets["agent-ia-secrets"] == {"llm_cle": "sk-or-1", "smtp_mot_de_passe": "abcd"}
+    client.put("/api/parametres", json={**corps, "llm_cle": "", "smtp_mot_de_passe": ""})   # vides : inchangés
+    assert core.secrets["agent-ia-secrets"]["llm_cle"] == "sk-or-1"
+    client.put("/api/parametres", json={**corps, "llm_cle": "", "smtp_mot_de_passe": "", "effacer": ["smtp_mot_de_passe"]})
+    assert core.secrets["agent-ia-secrets"] == {"llm_cle": "sk-or-1"}
+    assert client.get("/api/parametres").json()["llm"]["url"] == "https://openrouter.ai/api"
+    corps_mauvais = {**corps, "llm": {"api": "autre", "url": "ftp://x"}}
+    assert client.put("/api/parametres", json=corps_mauvais).status_code == 422
+    vus = {}
+    monkeypatch.setattr(web, "_llm_modeles", lambda api, url, cle="": vus.update(cle=cle) or (True, ["m1", "m2"]))
+    r = client.post("/api/parametres/tester-llm", json={"api": "openai", "url": "https://openrouter.ai/api"}).json()
+    assert r == {"ok": True, "modeles": ["m1", "m2"], "total": 2} and vus["cle"] == "sk-or-1"   # clé enregistrée
+
+
+# ---------------------------------------------------------------- silences, pannes, aperçu PromQL
+
+def test_silences(plus, monkeypatch):
+    client, _, _ = plus
+    envoyes = []
+    monkeypatch.setattr(httpx, "post", lambda url, timeout=None, json=None: envoyes.append(json) or Reponse(corps={"silenceID": "s1"}))
+    assert client.post("/api/silences", json={"commentaire": "rien"}).status_code == 422
+    r = client.post("/api/silences", json={"namespace": "demo", "alerte": "PodCrashLoop", "duree_min": 30,
+                                           "commentaire": "maintenance de la base"})
+    assert r.json() == {"id": "s1"}
+    m = {x["name"]: x["value"] for x in envoyes[0]["matchers"]}
+    assert m == {"alertname": "PodCrashLoop", "namespace": "demo"} and "formateur" in envoyes[0]["createdBy"]
+
+
+def test_pannes(plus, monkeypatch):
+    client, _, _ = plus
+    deploiements, actions = {}, []
+
+    class FauxApps:
+        def read_namespaced_deployment(self, nom, ns):
+            if nom not in deploiements:
+                raise kubernetes.client.ApiException(status=404)
+            d = deploiements[nom]
+            return N(metadata=N(resource_version="7"), spec=N(replicas=1, template=N(spec=N(containers=[N(image=d)]))),
+                     status=N(ready_replicas=0))
+
+        def create_namespaced_deployment(self, ns, corps):
+            actions.append(("create", corps["metadata"]["name"]))
+            deploiements[corps["metadata"]["name"]] = corps["spec"]["template"]["spec"]["containers"][0]["image"]
+
+        def replace_namespaced_deployment(self, nom, ns, corps):
+            actions.append(("replace", nom, corps["metadata"]["resourceVersion"]))
+
+        def patch_namespaced_deployment(self, nom, ns, corps):
+            deploiements[nom] = corps["spec"]["template"]["spec"]["containers"][0]["image"]
+            actions.append(("patch", nom, deploiements[nom]))
+
+        def delete_namespaced_deployment(self, nom, ns):
+            deploiements.pop(nom)
+            actions.append(("delete", nom))
+
+    monkeypatch.setattr(pannes, "_apps", FauxApps)
+    monkeypatch.setattr(pannes, "_core", lambda: N(list_namespaced_pod=lambda ns, label_selector: N(items=[N(status=N(
+        container_statuses=[N(state=N(waiting=N(reason="ImagePullBackOff")), last_state=None)]))])))
+    monkeypatch.setattr(web, "_charger_k8s", lambda: None)
+    assert {p["cle"]: p["etat"] for p in client.get("/api/pannes").json()["pannes"]}["image"] == "absente"
+    client.post("/api/pannes/image/casser")
+    assert actions[:2] == [("create", "web"), ("patch", "web", pannes.IMAGE_CASSEE)]
+    etat = {p["cle"]: p for p in client.get("/api/pannes").json()["pannes"]}["image"]
+    assert etat["etat"] == "en_panne" and "ImagePullBackOff" in etat["detail"]
+    client.post("/api/pannes/image/reparer")
+    assert actions[-1] == ("patch", "web", pannes.IMAGE_SAINE)
+    client.post("/api/pannes/oom/casser"); client.post("/api/pannes/oom/casser")   # noqa: E702
+    assert ("create", "traitement-lots") in actions and ("replace", "traitement-lots", "7") in actions
+    client.post("/api/pannes/oom/reparer")
+    assert actions[-1] == ("delete", "traitement-lots")
+    assert client.post("/api/pannes/inconnue/casser").status_code == 404
+
+
+def test_apercu_promql(monkeypatch):
+    fin = 10_000.0
+    monkeypatch.setattr(time, "time", lambda: fin)
+    debut = fin - 3600
+    # une série présente 10 min d'affilée (déclenche avec for=5m), une autre 2 min seulement (ne déclenche pas)
+    longue = [[debut + 600 + 30 * k, "1"] for k in range(21)]
+    courte = [[debut + 2400 + 30 * k, "1"] for k in range(5)]
+    corps = {"status": "success", "data": {"resultType": "matrix", "result": [
+        {"metric": {"namespace": "demo", "pod": "a", "job": "x"}, "values": longue},
+        {"metric": {"namespace": "demo", "pod": "b"}, "values": courte}]}}
+    monkeypatch.setattr(httpx, "get", lambda url, timeout=None, params=None: Reponse(corps=corps))
+    r = regles.apercu_promql("up == 0", "5m")
+    assert r["ok"] and r["series"] == 2 and len(r["declenchements"]) == 1
+    assert r["declenchements"][0]["serie"] == {"namespace": "demo", "pod": "a"}
+    assert r["declenchements"][0]["declenche_a"] == debut + 600 + 300
+    assert max(n for _, n in r["points"]) == 1 and len(r["points"]) == 121
+
+
+# ---------------------------------------------------------------- banc de test
+
+def test_banc(monkeypatch):
+    def faux_ollama(messages, modele, t, url):
+        if modele == "petit":   # invente une action et rate le JSON la première fois
+            return "pas du json" if "Réponse invalide" not in messages[-1]["content"] else json.dumps(
+                {"cause": "?", "action": "redemarrer"})
+        attendu = {"PodImageIntrouvable": "revenir_version_precedente", "PodOOMKilled": "augmenter_memoire",
+                   "PodCrashLoop": "aucune"}
+        nom = json.loads(messages[1]["content"].split("\n")[1])["nom"]
+        return json.dumps({"cause": "ok", "action": attendu[nom],
+                           "parametres": {"memoire": "64Mi", "conteneur": "stress"} if nom == "PodOOMKilled" else {}})
+    monkeypatch.setattr(llm, "demande_ollama", faux_ollama)
+    b = banc.Banc(variantes=[banc.Variante(nom="7B", modele="qwen2.5:7b"), banc.Variante(nom="1.5B", modele="petit")],
+                  repetitions=2)
+    job = banc.lire(banc.lancer(b, en_arriere_plan=False))
+    assert job["etat"] == "termine" and job["fait"] == job["total"] == 12
+    resume = {r["variante"]: r for r in job["resume"]}
+    assert resume["7B"]["bonnes_actions"] == 100 and resume["7B"]["json_valides"] == 100 and resume["7B"]["stable"]
+    assert resume["1.5B"]["bonnes_actions"] == 0 and resume["1.5B"]["json_valides"] == 0
+    assert all("cle" not in v for v in job["variantes"])
+    with pytest.raises(ValueError):
+        banc.lancer(banc.Banc(variantes=[banc.Variante(nom="a", modele="m"), banc.Variante(nom="a", modele="n")]))
+
+
+# ---------------------------------------------------------------- intégrations
+
+def test_mcp_liste_et_appel(monkeypatch):
+    vus = []
+
+    def faux_post(url, json=None, headers=None, timeout=None):
+        vus.append((json.get("method"), headers.get("Mcp-Session-Id")))
+        if json["method"] == "initialize":
+            return Reponse(corps={"jsonrpc": "2.0", "id": 1, "result": {}}, entetes={"content-type": "application/json",
+                                                                                   "mcp-session-id": "S1"})
+        if "id" not in json:
+            return Reponse(202, texte="", entetes={})
+        if json["method"] == "tools/list":
+            data = {"jsonrpc": "2.0", "id": 2, "result": {"tools": [
+                {"name": "decrire_pod", "description": "Décrit un pod.\nDétails…", "annotations": {"readOnlyHint": True},
+                 "inputSchema": {"properties": {"namespace": {}, "pod": {}}}},
+                {"name": "redemarrer_deployment", "description": "Écriture", "annotations": {"readOnlyHint": False}}]}}
+            return Reponse(texte=f"event: message\ndata: {json_dumps(data)}\n\n", entetes={"content-type": "text/event-stream"})
+        data = {"jsonrpc": "2.0", "id": 3, "result": {"content": [{"type": "text", "text": "pod OK"}], "isError": False}}
+        return Reponse(texte=f"data: {json_dumps(data)}\n\n", entetes={"content-type": "text/event-stream"})
+    json_dumps = json.dumps
+    monkeypatch.setattr(httpx, "post", faux_post)
+    conf = integrations.fusionner({})
+    outils = integrations.mcp_outils(conf)
+    assert outils[0] == {"nom": "decrire_pod", "description": "Décrit un pod.", "lecture_seule": True,
+                         "parametres": ["namespace", "pod"]}
+    assert ("tools/list", "S1") in vus and ("notifications/initialized", "S1") in vus
+    assert integrations.mcp_appeler(conf, "decrire_pod", {"namespace": "demo", "pod": "p"})["texte"] == "pod OK"
+    with pytest.raises(PermissionError):
+        integrations.mcp_appeler(conf, "redemarrer_deployment", {})
+
+
+def test_langfuse_et_etats(monkeypatch):
+    envoyes = []
+    monkeypatch.setattr(httpx, "post", lambda url, auth=None, timeout=None, json=None:
+                        envoyes.append((url, auth, json)) or Reponse(corps={}))
+    conf = integrations.fusionner({"langfuse": {"url": "http://outils:3000", "dataset": "incidents"}})
+    secrets = {"langfuse": {"cle_publique": "pk", "cle_secrete": "sk"}}
+    jeu = [{"empreinte": "e1", "alerte": "PodOOMKilled", "faits": {"pod": "p"}, "attendu": {"action": "augmenter_memoire"},
+            "diagnostic": {"action": "augmenter_memoire"}, "note": 1}]
+    r = integrations.langfuse_exporter(conf, secrets, jeu)
+    assert r["elements"] == 1 and envoyes[0][0].endswith("/api/public/v2/datasets") and envoyes[0][1] == ("pk", "sk")
+    item = envoyes[1][2]
+    assert item["datasetName"] == "incidents" and item["id"] == "incidents-e1" and item["expectedOutput"]["action"]
+
+    def faux_get(url, timeout=None, **kw):
+        if "mlflow" in url:
+            return Reponse(corps={"registered_models": [{"name": "anomalies-alice", "aliases": [{"alias": "champion", "version": "3"}],
+                                                         "latest_versions": [{"version": "3"}]}]})
+        if "argo" in url:
+            return Reponse(corps={"items": [{"metadata": {"name": "anomalies-x"}, "status": {"phase": "Succeeded"}}]})
+        raise httpx.ConnectError("injoignable")
+    monkeypatch.setattr(httpx, "get", faux_get)
+    monkeypatch.setattr(integrations, "mcp_outils", lambda c: [{"nom": "x"}])
+    monkeypatch.setattr(integrations, "_rag_connexion", lambda c, s: (_ for _ in ()).throw(OSError("base absente")))
+    conf = integrations.fusionner({"mlflow": {"url": "http://mlflow:5000"}})
+    etats = {e["id"]: e for e in integrations.etats(conf, {})}
+    assert etats["mlflow"]["modeles"] == [{"nom": "anomalies-alice", "champion": "3", "versions": ["3"]}]
+    assert etats["argo"]["workflows"][0]["phase"] == "Succeeded" and etats["mcp"]["ok"]
+    assert etats["rag"]["ok"] is False and etats["langfuse"]["ok"] is None and etats["anomalies"]["ok"] is False
+
+
+def test_integrations_enregistrement(plus):
+    client, _, core = plus
+    r = client.put("/api/integrations", json={"config": {"langfuse": {"url": "http://outils:3000", "inconnu": "x"},
+                                                         "pirate": {"url": "x"}},
+                                              "secrets": {"langfuse": {"cle_secrete": "sk"}, "pirate": {"a": "b"}}})
+    assert r.status_code == 200
+    conf = json.loads(core.cms["agent-ia-integrations"]["integrations.json"])
+    assert conf["langfuse"] == {"url": "http://outils:3000", "dataset": "agent-ia-incidents"} and "pirate" not in conf
+    assert core.secrets["agent-ia-integrations"] == {"langfuse.cle_secrete": "sk"}
+    conf2, secrets = web._integrations()
+    assert secrets == {"langfuse": {"cle_secrete": "sk"}} and conf2["mcp"]["url"].endswith("/mcp")
+
+
+def test_rag(monkeypatch):
+    class Cnx:
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def execute(self, sql, p):
+            if "tsv @@" in sql:
+                return N(fetchall=lambda: [("oom.md", "OOM", "Diagnostic", "Augmenter la limite", 0.5),
+                                           ("image.md", "Image", "Retour", "rollout undo", 0.2)])
+            return N(fetchall=lambda: [("oom.md", "OOM", "Diagnostic", "Augmenter la limite", 0.9)])
+    monkeypatch.setattr(integrations, "_rag_connexion", lambda c, s: Cnx())
+    monkeypatch.setattr(httpx, "post", lambda url, timeout=None, json=None: Reponse(corps={"embeddings": [[0.1, 0.2]]}))
+    r = integrations.rag_chercher(integrations.fusionner({}), {}, "conteneur OOMKilled", "hybride", 2, "http://ollama")
+    assert [x["source"] for x in r] == ["oom.md", "image.md"]

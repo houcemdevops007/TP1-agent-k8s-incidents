@@ -2,6 +2,7 @@
 
 SCENARIOS = {
     "image": {
+        "attendu": "revenir_version_precedente",          # action correcte, pour le banc de test
         "titre": "Image introuvable après une mise à jour",
         "alerte": {"nom": "PodImageIntrouvable", "summary": "demo/web-6c8d9 : impossible de télécharger l'image"},
         "faits": {
@@ -17,6 +18,7 @@ SCENARIOS = {
         },
     },
     "oom": {
+        "attendu": "augmenter_memoire",          # action correcte, pour le banc de test
         "titre": "Limite mémoire trop basse",
         "alerte": {"nom": "PodOOMKilled", "summary": "demo/traitement-lots : conteneur tué par manque de mémoire"},
         "faits": {
@@ -30,6 +32,7 @@ SCENARIOS = {
         },
     },
     "config": {
+        "attendu": "aucune",          # action correcte, pour le banc de test
         "titre": "Variable de configuration absente",
         "alerte": {"nom": "PodCrashLoop", "summary": "demo/api-commandes : le conteneur redémarre en boucle"},
         "faits": {

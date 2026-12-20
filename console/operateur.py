@@ -80,17 +80,58 @@ def supprimer_regle(name, namespace, logger, **_):
 # ---------------------------------------------------------------- ConfigurationAgent
 
 def reglages_depuis_spec(spec: dict) -> dict:
-    """Spec de la CR (camelCase, convention Kubernetes) → réglages de l'agent (snake_case)."""
+    """Spec de la CR (camelCase, convention Kubernetes) → réglages de l'agent (snake_case).
+    Les secrets (clé d'API, mot de passe SMTP) ne passent jamais par ici : ils sont dans le Secret agent-ia-secrets."""
     correspondance = {"modele": "modele", "temperature": "temperature", "consignes": "consignes",
                       "lignesLogs": "lignes_logs", "memoireMaxMi": "memoire_max_mi",
                       "replicasMax": "replicas_max", "namespacesAutorises": "namespaces_autorises"}
-    return {cible: spec[cle] for cle, cible in correspondance.items() if cle in spec}
+    r = {cible: spec[cle] for cle, cible in correspondance.items() if cle in spec}
+    llm = spec.get("llm") or {}
+    r.update({cible: llm[cle] for cle, cible in (("api", "llm_api"), ("url", "llm_url")) if llm.get(cle)})
+    smtp = spec.get("smtp") or {}
+    for cle, cible in (("hote", "smtp_hote"), ("port", "smtp_port"), ("tls", "smtp_tls"),
+                       ("utilisateur", "smtp_utilisateur"), ("expediteur", "mail_expediteur"),
+                       ("destinataire", "mail_destinataire")):
+        if cle in smtp:
+            r[cible] = smtp[cle]
+    return r
+
+
+# ---------------------------------------------------------------- historique des versions de la configuration
+
+HISTORIQUE = "agent-ia-historique"
+VERSIONS_GARDEES = 30
+
+
+def ajouter_version(versions: list, spec: dict, date: str, par: str = "") -> list:
+    """Ajoute la spec si elle diffère de la dernière version. Garde les 30 dernières."""
+    if versions and versions[-1]["spec"] == spec:
+        return versions
+    numero = versions[-1]["version"] + 1 if versions else 1
+    return (versions + [{"version": numero, "date": date, "par": par, "spec": spec}])[-VERSIONS_GARDEES:]
+
+
+def lire_historique(namespace: str) -> list:
+    try:
+        cm = kubernetes.client.CoreV1Api().read_namespaced_config_map(HISTORIQUE, namespace)
+        return json.loads((cm.data or {}).get("versions.json", "[]"))
+    except (kubernetes.client.ApiException, ValueError):
+        return []
+
+
+def _ecrire_historique(namespace: str, versions: list) -> None:
+    cm = {"apiVersion": "v1", "kind": "ConfigMap",
+          "metadata": {"name": HISTORIQUE, "namespace": namespace,
+                       "labels": {"app.kubernetes.io/managed-by": GESTIONNAIRE}},
+          "data": {"versions.json": json.dumps(versions, ensure_ascii=False)}}
+    api = _dyn().resources.get(api_version="v1", kind="ConfigMap")
+    _dyn().server_side_apply(api, body=cm, namespace=namespace, field_manager=GESTIONNAIRE, force_conflicts=True)
 
 
 @kopf.on.create(GROUPE, VERSION, "configurationagents")
 @kopf.on.update(GROUPE, VERSION, "configurationagents")
 @kopf.on.resume(GROUPE, VERSION, "configurationagents")
-def reconcilier_configuration(spec, name, namespace, patch, logger, **_):
+def reconcilier_configuration(spec, name, namespace, patch, logger, meta=None, **_):
     if name != "agent":
         patch.status.update({"etat": "Ignoree", "message": "seule la ConfigurationAgent nommée « agent » est prise en compte"})
         return
@@ -104,6 +145,12 @@ def reconcilier_configuration(spec, name, namespace, patch, logger, **_):
     api = _dyn().resources.get(api_version="v1", kind="ConfigMap")
     _dyn().server_side_apply(api, body=configmap, namespace=namespace,
                              field_manager=GESTIONNAIRE, force_conflicts=True)
-    patch.status.update({"etat": "Appliquee", "maj": _maintenant(),
+    # historique : chaque version distincte est gardée (page « Agent et prompt » de la console : écart, retour arrière)
+    par = ((meta or {}).get("annotations") or {}).get(f"{GROUPE}/modifie-par", "")
+    avant = lire_historique(namespace)
+    apres = ajouter_version(avant, dict(spec), _maintenant(), par)
+    if apres is not avant:
+        _ecrire_historique(namespace, apres)
+    patch.status.update({"etat": "Appliquee", "maj": _maintenant(), "version": apres[-1]["version"],
                          "message": "ConfigMap agent-ia-reglages à jour ; l'agent la lit en moins de 2 minutes"})
     logger.info("réglages de l'agent mis à jour : %s", ", ".join(sorted(reglages)))

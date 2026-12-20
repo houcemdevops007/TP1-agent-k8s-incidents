@@ -47,8 +47,25 @@ transformées en PrometheusRule par l'opérateur), de régler le modèle, la tem
 et les garde-fous (ressource `ConfigurationAgent` → ConfigMap relue à chaud par l'agent), et de comparer
 deux prompts sur les pannes du TP dans un bac à sable.
 
-Khlifi Houcem — Lead DevSecOps & Cloud
+Elle sert aussi de poste de pilotage :
+
+| Page | Fonctions |
+|---|---|
+| Barre d'état | Agent, modèle, Prometheus, Alertmanager, messagerie, opérateur, synchronisation ; mise à jour en direct (Server-Sent Events) et notifications du navigateur |
+| Vue d'ensemble | Chiffres clés, qualité de l'agent (temps d'analyse, part approuvée, avis), frise des incidents sur 1, 6 ou 24 h |
+| Incidents | Fiche détaillée : chronologie horodatée, faits, prompt, réponses brutes du modèle ; approuver ou refuser (avec raison) ; noter le diagnostic ; export JSONL du jeu d'évaluation |
+| Démo : pannes | Casser et réparer les trois applications du namespace `demo` |
+| Règles et silences | Règles d'alerte (test et aperçu sur la dernière heure), silences Alertmanager |
+| Agent et prompt | Modèle, température, consignes, garde-fous ; historique des versions avec écart et retour arrière |
+| Bac à sable et banc | Deux réponses et leur écart ; banc de test de plusieurs modèles ou moteurs sur toutes les pannes, avec un score |
+| Intégrations | Serveur MCP (TP2), RAG et Langfuse (TP3), MLflow, service d'anomalies et Argo (TP4), n8n (TP5) |
+| Paramètres | Moteur LLM (Ollama ou API compatible OpenAI : vLLM, OpenRouter, OpenAI) et SMTP, avec clé et mot de passe dans un Secret |
+
+Deux rôles : formateur et candidat (lecture seule), selon le Secret `agent-ia-console` (jeton partagé avec l'agent,
+mot de passe formateur). Mode projecteur et affichage adapté au téléphone.
 
 ### Partie 8 — Pour aller plus loin
 
-Six exercices guidés dans l'énoncé (alerte au niveau du Deployment, action `augmenter_cpu`, un email par panne, Gmail, métriques et tableau Grafana, API compatible OpenAI pour changer de moteur LLM). Corrections dans `corrections/` : `git apply corrections/08-agent.patch` applique tout le code et ses tests.
+Six exercices guidés dans l'énoncé (alerte au niveau du Deployment, action `augmenter_cpu`, un email par panne, Gmail, métriques et tableau Grafana, changer de moteur LLM). Corrections dans `corrections/` : `git apply corrections/08-agent.patch` applique le code des exercices 8.1, 8.2, 8.3 et 8.5 et leurs tests (8.4 et 8.6 se font par configuration).
+
+Khlifi Houcem — Lead DevSecOps & Cloud

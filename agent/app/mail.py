@@ -12,12 +12,17 @@ _STYLE = "font-family:Arial,sans-serif;font-size:14px;color:#1f2933;max-width:68
 
 def _envoyer(sujet: str, corps_html: str) -> None:
     msg = EmailMessage()
-    msg["From"] = config.MAIL_EXPEDITEUR
-    msg["To"] = config.MAIL_DESTINATAIRE
+    r = config.reglages()
+    msg["From"] = r["mail_expediteur"]
+    msg["To"] = r["mail_destinataire"]
     msg["Subject"] = sujet
     msg.set_content("Ouvrez ce message dans un client qui affiche le HTML.")
     msg.add_alternative(f'<div style="{_STYLE}">{corps_html}</div>', subtype="html")
-    with smtplib.SMTP(config.SMTP_HOTE, config.SMTP_PORT, timeout=15) as s:
+    with smtplib.SMTP(r["smtp_hote"], int(r["smtp_port"]), timeout=15) as s:
+        if r["smtp_tls"]:                 # chiffrement STARTTLS (obligatoire chez Gmail, Office 365…)
+            s.starttls()
+        if r["smtp_utilisateur"]:         # authentification ; Mailpit n'en demande pas
+            s.login(r["smtp_utilisateur"], config.secret("smtp_mot_de_passe"))
         s.send_message(msg)
 
 

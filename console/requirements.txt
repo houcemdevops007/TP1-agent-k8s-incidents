@@ -3,3 +3,4 @@ uvicorn==0.58.0
 kubernetes==37.0.3
 httpx==0.29.0
 kopf==1.45.2
+psycopg[binary]==3.3.10

@@ -1,4 +1,5 @@
 """Agent IA d'incidents Kubernetes : webhook Alertmanager → diagnostic → email → validation → résolution."""
+import hmac
 import html
 import logging
 import time
@@ -6,8 +7,9 @@ from contextlib import asynccontextmanager
 
 from dataclasses import asdict
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 
 from . import config, k8s, llm, mail, store
 
@@ -18,7 +20,8 @@ log = logging.getLogger("agent")
 @asynccontextmanager
 async def cycle_de_vie(_app):
     k8s.connecter()
-    log.info("agent prêt — modèle %s sur %s", config.reglages()["modele"], config.OLLAMA_URL)
+    r = config.reglages()
+    log.info("agent prêt — modèle %s sur %s (API %s)", r["modele"], r["llm_url"], r["llm_api"])
     yield
 
 
@@ -49,6 +52,7 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
             continue  # déjà en cours : Alertmanager renvoie les alertes actives régulièrement
         inc = store.Incident(empreinte=empreinte, alerte=etiquettes.get("alertname", "?"),
                              namespace=etiquettes["namespace"], pod=etiquettes["pod"])
+        inc.noter("alerte_recue", f"{inc.alerte} sur {inc.namespace}/{inc.pod}")
         store.sauver(inc)
         log.info("nouvel incident %s %s/%s", inc.alerte, inc.namespace, inc.pod)
         taches.add_task(analyser, empreinte, alerte)
@@ -57,30 +61,55 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
 
 # ---------------------------------------------------------------- étapes 4.2 à 4.4 : analyser et prévenir
 
+LIBELLES_EMAILS = {"incident_ouvert": "[INCIDENT] diagnostic et lien d'approbation", "analyse_impossible": "[INCIDENT] analyse impossible",
+                   "action_appliquee": "[ACTION] action appliquée", "incident_resolu": "[RÉSOLU] fin de l'incident"}
+
+
+def _envoyer(inc: store.Incident, fonction, *args) -> None:
+    """Envoie un email et note le résultat dans la chronologie (un SMTP mal réglé ne bloque pas l'agent)."""
+    try:
+        fonction(inc, *args)
+        inc.noter("email_envoye", f"{LIBELLES_EMAILS.get(fonction.__name__, fonction.__name__)} → {config.reglages()['mail_destinataire']}")
+    except Exception as e:
+        log.error("email non envoyé : %s", e)
+        inc.noter("email_echec", f"{fonction.__name__} : {e}")
+
+
 def analyser(empreinte: str, alerte: dict) -> None:
     inc = store.lire(empreinte)
     try:
         faits = k8s.faits_du_pod(inc.namespace, inc.pod, int(config.reglages()["lignes_logs"]))
+        inc.noter("faits_collectes", f"{len(faits.get('conteneurs', []))} conteneur(s), "
+                                     f"{len(faits.get('evenements', []))} événement(s), {len(faits.get('logs', ''))} caractères de logs")
     except Exception as e:  # pod déjà supprimé, droits manquants…
         log.warning("contexte illisible : %s", e)
         faits = {"namespace": inc.namespace, "pod": inc.pod, "erreur": str(e), "conteneurs": [], "limites": {}}
+        inc.noter("faits_incomplets", str(e))
+    trace = {"faits": faits}
+    inc.trace = trace
     try:
-        d = llm.diagnostiquer({"nom": inc.alerte, **alerte.get("annotations", {})}, faits)
+        d = llm.diagnostiquer({"nom": inc.alerte, **alerte.get("annotations", {})}, faits, trace=trace)
+        inc.noter("diagnostic", f"{d.get('cause', '?')} → {d.get('action', '?')} "
+                                f"({trace.get('duree_s', '?')} s, {len(trace.get('reponses', []))} appel(s) au modèle)")
     except Exception as e:
         log.error("diagnostic impossible : %s", e)
+        inc.noter("diagnostic_impossible", str(e))
         inc.etat = "ouvert"
+        _envoyer(inc, mail.analyse_impossible, str(e))
         store.sauver(inc)
-        mail.analyse_impossible(inc, str(e))
         return
     try:  # garde-fous : le code vérifie ce que propose le modèle
         d["parametres"] = k8s.valider(d.get("action", "aucune"), d.get("parametres") or {}, faits)
+        inc.noter("garde_fous", "aucune action à vérifier" if d.get("action") in (None, "aucune")
+                  else f"acceptée : {d.get('action')} {d['parametres']}")
     except (k8s.ActionRefusee, ValueError, TypeError) as e:
         d["refus"] = str(e)
+        inc.noter("garde_fous", f"refusée : {e}")
     d["deployment"] = faits.get("deployment")
     inc.diagnostic = d
     inc.etat = "ouvert"
+    _envoyer(inc, mail.incident_ouvert, faits)
     store.sauver(inc)
-    mail.incident_ouvert(inc, faits)
     log.info("diagnostic envoyé : %s → %s", d.get("cause"), d.get("action"))
 
 
@@ -95,19 +124,120 @@ def approuver(empreinte: str, jeton: str) -> str:
         return f"<p>Rien à faire : incident dans l'état « {inc.etat} ».</p>"
     if time.time() - inc.debut > config.VALIDITE_APPROBATION_S:
         raise HTTPException(410, "lien expiré")
+    resultat = _executer(inc, par="lien de l'email")
+    return f"<h2>Action appliquée</h2><p>{html.escape(resultat)}</p><p>Un email suivra quand l'alerte sera résolue.</p>"
+
+
+def _executer(inc: store.Incident, par: str) -> str:
+    """Applique l'action proposée, après approbation humaine (email ou console)."""
     d = inc.diagnostic
     if d.get("refus") or d.get("action") in (None, "aucune"):
         raise HTTPException(400, "aucune action applicable")
+    inc.decision = {"decision": "approuvee", "par": par, "raison": "", "t": time.time()}
+    inc.noter("approuvee", f"par {par}")
     try:
         resultat = k8s.appliquer(d["action"], d["parametres"], inc.namespace, d["deployment"])
     except Exception as e:
+        inc.noter("action_echec", str(e))
+        store.sauver(inc)
         raise HTTPException(500, f"échec de l'action : {e}")
     inc.etat = "action_appliquee"
     inc.action_appliquee = resultat
+    inc.noter("action_appliquee", resultat)
+    _envoyer(inc, mail.action_appliquee, resultat)
     store.sauver(inc)
-    mail.action_appliquee(inc, resultat)
     log.info("action appliquée : %s", resultat)
-    return f"<h2>Action appliquée</h2><p>{html.escape(resultat)}</p><p>Un email suivra quand l'alerte sera résolue.</p>"
+    return resultat
+
+
+# ---------------------------------------------------------------- partie 9 : décisions et avis depuis la console
+
+def _verifier_jeton(jeton: str | None) -> None:
+    """Les appels d'écriture de la console portent un jeton partagé (Secret agent-ia-console-jeton)."""
+    if not config.JETON_CONSOLE:
+        raise HTTPException(403, "décisions depuis la console désactivées : CONSOLE_JETON absent dans l'agent")
+    if not jeton or not hmac.compare_digest(jeton, config.JETON_CONSOLE):
+        raise HTTPException(403, "jeton de la console invalide")
+
+
+def _incident_ou_404(empreinte: str) -> store.Incident:
+    inc = store.lire(empreinte)
+    if not inc:
+        raise HTTPException(404, "incident inconnu")
+    return inc
+
+
+class Decision(BaseModel):
+    decision: str = Field(pattern="^(approuver|refuser)$")
+    raison: str = Field(default="", max_length=1000)
+    par: str = Field(default="console", max_length=80)
+
+
+@app.post("/api/incidents/{empreinte}/decision")
+def decider(empreinte: str, d: Decision, x_jeton_console: str | None = Header(default=None)) -> dict:
+    _verifier_jeton(x_jeton_console)
+    inc = _incident_ou_404(empreinte)
+    if inc.etat != "ouvert":
+        raise HTTPException(409, f"incident dans l'état « {inc.etat} » : plus de décision possible")
+    if d.decision == "approuver":
+        return {"etat": "action_appliquee", "resultat": _executer(inc, par=d.par)}
+    if not d.raison.strip():
+        raise HTTPException(422, "indiquez pourquoi vous refusez l'action")
+    inc.etat = "refuse"
+    inc.decision = {"decision": "refusee", "par": d.par, "raison": d.raison.strip(), "t": time.time()}
+    inc.noter("refusee", f"par {d.par} : {d.raison.strip()}")
+    store.sauver(inc)
+    return {"etat": "refuse"}
+
+
+class Avis(BaseModel):
+    note: int = Field(ge=-1, le=1)
+    vraie_cause: str = Field(default="", max_length=1000)
+    action_attendue: str = Field(default="", max_length=60)
+    par: str = Field(default="console", max_length=80)
+
+
+@app.post("/api/incidents/{empreinte}/avis")
+def noter_diagnostic(empreinte: str, a: Avis, x_jeton_console: str | None = Header(default=None)) -> dict:
+    _verifier_jeton(x_jeton_console)
+    inc = _incident_ou_404(empreinte)
+    inc.avis = {**a.model_dump(), "t": time.time()}
+    inc.noter("avis", ("👍" if a.note > 0 else "👎" if a.note < 0 else "neutre") + (f" — vraie cause : {a.vraie_cause}" if a.vraie_cause else ""))
+    store.sauver(inc)
+    return {"enregistre": True}
+
+
+@app.get("/api/evaluation")
+def evaluation() -> list[dict]:
+    """Jeu d'évaluation : les incidents notés, avec les faits envoyés et la réponse attendue (TP3, Langfuse)."""
+    sortie = []
+    for i in store.tous():
+        if not i.avis:
+            continue
+        d = i.diagnostic
+        bon = i.avis["note"] > 0
+        sortie.append({
+            "empreinte": i.empreinte, "alerte": i.alerte, "faits": i.trace.get("faits", {}),
+            "diagnostic": {k: d.get(k) for k in ("cause", "action", "parametres")},
+            "attendu": {"cause": d.get("cause") if bon else i.avis.get("vraie_cause", ""),
+                        "action": d.get("action") if bon else (i.avis.get("action_attendue") or None)},
+            "note": i.avis["note"], "modele": i.trace.get("modele"), "temperature": i.trace.get("temperature"),
+            "date": i.debut,
+        })
+    return sortie
+
+
+@app.post("/api/email-test")
+def email_test(x_jeton_console: str | None = Header(default=None)) -> dict:
+    """Page Paramètres de la console : vérifier les réglages SMTP en vigueur."""
+    _verifier_jeton(x_jeton_console)
+    r = config.reglages()
+    try:
+        mail._envoyer("[TEST] Agent IA — réglages SMTP",
+                      f"<p>Email de test envoyé par l'agent via {html.escape(r['smtp_hote'])}:{r['smtp_port']}.</p>")
+    except Exception as e:
+        raise HTTPException(502, f"échec de l'envoi : {e}")
+    return {"envoye": True, "destinataire": r["mail_destinataire"]}
 
 
 # ---------------------------------------------------------------- étape 4.6 : résolution
@@ -118,8 +248,9 @@ def resoudre(empreinte: str) -> None:
         return
     inc.etat = "resolu"
     inc.fin = time.time()
+    inc.noter("resolue", "alerte résolue dans Prometheus")
+    _envoyer(inc, mail.incident_resolu)
     store.sauver(inc)
-    mail.incident_resolu(inc)
     log.info("incident résolu %s/%s", inc.namespace, inc.pod)
 
 
@@ -127,14 +258,23 @@ def resoudre(empreinte: str) -> None:
 
 @app.get("/api/incidents")
 def api_incidents() -> list[dict]:
-    """Tous les incidents, sans le jeton d'approbation (secret)."""
-    return [{k: v for k, v in asdict(i).items() if k != "jeton"} for i in store.tous()]
+    """Tous les incidents, sans le jeton d'approbation (secret) ni la trace (volumineuse : voir la fiche)."""
+    return [{k: v for k, v in asdict(i).items() if k not in ("jeton", "trace")} for i in store.tous()]
+
+
+@app.get("/api/incidents/{empreinte}")
+def api_incident(empreinte: str) -> dict:
+    """Fiche complète : chronologie, faits, prompt, réponses brutes du modèle."""
+    return {k: v for k, v in asdict(_incident_ou_404(empreinte)).items() if k != "jeton"}
 
 
 @app.get("/api/etat")
 def api_etat() -> dict:
     """Réglages en vigueur, tels que l'agent les lit en ce moment."""
-    return {"reglages": config.reglages(), "ollama": config.OLLAMA_URL, "fichier_reglages": config.FICHIER_REGLAGES}
+    r = config.reglages()
+    return {"reglages": r, "ollama": r["llm_url"], "fichier_reglages": config.FICHIER_REGLAGES,
+            "secrets": {nom: bool(config.secret(nom)) for nom in config.SECRETS},   # présents ou non, jamais leur valeur
+            "decisions_console": bool(config.JETON_CONSOLE)}
 
 
 @app.get("/", response_class=HTMLResponse)

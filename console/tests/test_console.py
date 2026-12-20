@@ -71,6 +71,7 @@ def console(monkeypatch):
             {"name": "Watchdog", "query": "vector(1)", "duration": 0, "state": "firing", "labels": {}, "alerts": [{}]},
         ]}]}},
     }
+    monkeypatch.setattr(web, "_llm_modeles", lambda api, url, cle="": (True, ["qwen2.5:7b", "llama3.1:8b"]))
     monkeypatch.setattr(web, "_get", lambda url, timeout=5: next(((True, v) for k, v in reponses.items() if url.endswith(k)), (False, "injoignable")))
     monkeypatch.setattr(regles, "tester_promql", lambda e, timeout=10: {"ok": False, "erreur": "parse error"} if "((" in e
                         else {"ok": True, "series": 1, "exemples": [{"namespace": "demo", "pod": "p"}]})
@@ -150,10 +151,13 @@ def test_operateur(monkeypatch):
     assert patch.status["etat"] == "Erreur" and len(appliques) == 1
 
     patch = N(status={})
+    monkeypatch.setattr(operateur, "lire_historique", lambda ns: [])
     operateur.reconcilier_configuration(spec={"modele": "m", "temperature": 0.2, "memoireMaxMi": 512, "namespacesAutorises": ["demo"]},
                                         name="agent", namespace="agent-ia", patch=patch, logger=log)
-    kind, cm = appliques[-1]
-    assert kind == "ConfigMap" and json.loads(cm["data"]["reglages.json"]) == {
+    cms = {b["metadata"]["name"]: b for k, b in appliques if k == "ConfigMap"}
+    assert json.loads(cms["agent-ia-reglages"]["data"]["reglages.json"]) == {
         "modele": "m", "temperature": 0.2, "memoire_max_mi": 512, "namespaces_autorises": ["demo"]}
+    assert json.loads(cms["agent-ia-historique"]["data"]["versions.json"])[0]["version"] == 1
+    assert patch.status["version"] == 1
     operateur.supprimer_regle(name="pod-pending", namespace="agent-ia", logger=log)
     assert appliques[-1] == ("delete", "agent-ia-agent-ia-pod-pending")

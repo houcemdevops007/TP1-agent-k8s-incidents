@@ -18,11 +18,19 @@ class Incident:
     namespace: str
     pod: str
     debut: float = field(default_factory=time.time)
-    etat: str = "en_analyse"       # en_analyse, ouvert, action_appliquee, resolu
+    etat: str = "en_analyse"       # en_analyse, ouvert, action_appliquee, refuse, resolu
     diagnostic: dict = field(default_factory=dict)
     jeton: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     action_appliquee: str = ""
     fin: float = 0.0
+    # fiche incident de la console : chaque étape horodatée, et ce que le modèle a vraiment reçu et répondu
+    chronologie: list = field(default_factory=list)   # [{"t", "etape", "detail"}]
+    trace: dict = field(default_factory=dict)          # faits, prompt, réponses brutes, durée
+    decision: dict = field(default_factory=dict)       # {"decision": approuvee|refusee, "par", "raison", "t"}
+    avis: dict = field(default_factory=dict)           # {"note": 1|-1, "vraie_cause", "action_attendue", "t"}
+
+    def noter(self, etape: str, detail: str = "") -> None:
+        self.chronologie.append({"t": time.time(), "etape": etape, "detail": detail})
 
 
 def _cnx() -> sqlite3.Connection:

@@ -61,6 +61,8 @@ spec:
       additionalPrinterColumns:
         - {name: Modele, type: string, jsonPath: .spec.modele}
         - {name: Temperature, type: number, jsonPath: .spec.temperature}
+        - {name: Moteur, type: string, jsonPath: .spec.llm.api}
+        - {name: Version, type: integer, jsonPath: .status.version}
         - {name: Etat, type: string, jsonPath: .status.etat}
       schema:
         openAPIV3Schema:
@@ -77,6 +79,20 @@ spec:
                 memoireMaxMi: {type: integer, minimum: 64, maximum: 4096, default: 1024}
                 replicasMax: {type: integer, minimum: 1, maximum: 20, default: 5}
                 namespacesAutorises: {type: array, items: {type: string}}
+                llm:                       # moteur : Ollama, ou toute API compatible OpenAI (vLLM, OpenRouter…)
+                  type: object
+                  properties:
+                    api: {type: string, enum: [ollama, openai]}
+                    url: {type: string, pattern: '^https?://'}
+                smtp:                      # messagerie ; le mot de passe est dans le Secret agent-ia-secrets
+                  type: object
+                  properties:
+                    hote: {type: string}
+                    port: {type: integer, minimum: 1, maximum: 65535}
+                    tls: {type: boolean}
+                    utilisateur: {type: string}
+                    expediteur: {type: string}
+                    destinataire: {type: string}
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true

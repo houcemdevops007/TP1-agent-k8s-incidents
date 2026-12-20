@@ -80,6 +80,10 @@ spec:
           imagePullPolicy: Always
           envFrom:
             - configMapRef: {name: agent-ia}
+          env:
+            # partie 9 : jeton partagé avec la console (approuver, refuser, noter depuis la console) ; facultatif
+            - name: CONSOLE_JETON
+              valueFrom: {secretKeyRef: {name: agent-ia-console, key: jeton, optional: true}}
           ports:
             - containerPort: 8080
           readinessProbe:
@@ -88,6 +92,8 @@ spec:
             - {name: data, mountPath: /data}
             # partie 9 : réglages écrits par l'opérateur, relus à chaque incident (optional : absent avant la partie 9)
             - {name: reglages, mountPath: /etc/agent, readOnly: true}
+            # partie 9 : clé d'API du LLM et mot de passe SMTP, écrits par la console (page Paramètres)
+            - {name: secrets, mountPath: /etc/agent-secrets, readOnly: true}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {memory: 256Mi}
@@ -96,6 +102,8 @@ spec:
           emptyDir: {}
         - name: reglages
           configMap: {name: agent-ia-reglages, optional: true}
+        - name: secrets
+          secret: {secretName: agent-ia-secrets, optional: true}
 ---
 apiVersion: v1
 kind: Service
@@ -106,4 +114,4 @@ spec:
   type: NodePort
   selector: {app: agent-ia}
   ports:
-    - {port: 8080, targetPort: 8080, nodePort: 30880}
+    - {name: http, port: 8080, targetPort: 8080, nodePort: 30880}
