@@ -118,6 +118,7 @@ def test_configuration_et_bac_a_sable(console, monkeypatch):
                                               "consignes": "Double toujours la mémoire."}).json()
     assert r["ok"] and r["garde_fous"]["accepte"] is True and vus[-1][1] == "llama3.1:8b"
     assert "Double toujours" in vus[-1][0] and "Double toujours" in r["prompt"]
+    assert r["memoire"] == {"proposee": "64Mi", "limite": "32Mi", "facteur": 2.0}
     monkeypatch.setattr(llm, "_demande", lambda *a: json.dumps({"cause": "x", "action": "supprimer_namespace"}))
     r = client.post("/api/bac-a-sable", json={"scenario": "config", "modele": "m", "temperature": 0}).json()
     assert r["garde_fous"]["accepte"] is False
@@ -174,3 +175,26 @@ def test_moteur_sans_liste_de_modeles(monkeypatch):
     ok, modeles = web._llm_modeles("openai", "https://bedrock-runtime.us-west-2.amazonaws.com/openai/", "cle-test")
     assert (ok, modeles) == (True, [])
     assert vus == [("https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1/models", {"Authorization": "Bearer cle-test"})]
+
+
+def test_banc_valeur_memoire(console, monkeypatch):
+    """Le banc montre la mémoire proposée par variante : 32Mi → 64Mi pour l'une, → 128Mi pour l'autre."""
+    from console import banc
+
+    def fausse_demande(messages, modele, temperature, url):
+        double = "marge" in messages[0]["content"]          # la consigne de la variante B
+        limite = 128 if "128Mi" in messages[1]["content"] else 32
+        memoire = f"{limite * 2 + (64 if double else 0)}Mi"
+        conteneur = "rapports" if limite == 128 else "stress"
+        return json.dumps({"cause": "OOM", "action": "augmenter_memoire",
+                           "parametres": {"conteneur": conteneur, "memoire": memoire}})
+    monkeypatch.setattr(llm, "demande_ollama", fausse_demande)
+    b = banc.Banc(variantes=[banc.Variante(nom="A", modele="m"),
+                             banc.Variante(nom="B", modele="m", consignes="Ajoute 64Mi de marge au double.")],
+                  scenarios=["oom", "oom-128"])
+    job = banc.lire(banc.lancer(b, en_arriere_plan=False))
+    resume = {r["variante"]: r for r in job["resume"]}
+    assert resume["A"]["memoires"] == {"oom": ["64Mi"], "oom-128": ["256Mi"]}
+    assert resume["B"]["memoires"] == {"oom": ["128Mi"], "oom-128": ["320Mi"]}
+    assert all(x["bonne_action"] for x in job["resultats"])
+    assert job["resultats"][0]["memoire"]["facteur"] == 2.0

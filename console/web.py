@@ -763,7 +763,8 @@ def bac_a_sable(e: Essai) -> dict:
         verdict = {"accepte": False, "raison": str(err)}
     except Exception as err:  # p. ex. retour arrière : demande l'historique réel du Deployment
         verdict = {"accepte": None, "raison": f"non vérifiable hors incident réel ({type(err).__name__})"}
-    return {"ok": True, "diagnostic": d, "garde_fous": verdict, "duree_s": round(time.time() - debut, 1),
+    return {"ok": True, "diagnostic": d, "garde_fous": verdict, "memoire": banc.controle_memoire(d, faits),
+            "duree_s": round(time.time() - debut, 1),
             "prompt": agent_llm.prompt_systeme(e.consignes)}
 
 

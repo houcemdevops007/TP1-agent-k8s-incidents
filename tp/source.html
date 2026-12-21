@@ -920,19 +920,21 @@ kubectl -n agent-ia delete regle regle-cassee</code></pre></div>
 <h3>9.6 Optimiser le prompt de l'agent</h3>
 <p>À l'incident 2 (étape 6), le modèle proposait parfois 64 Mi pour un programme qui alloue exactement 64 Mo : la mémoire repassait au-dessus de la limite. On va corriger ce comportement par une <b>consigne</b>, la tester, puis la déployer.</p>
 <label class="etape"><input type="checkbox"><span>Mesurer le comportement actuel</span></label>
-<p>Page <b>Bac à sable</b>, scénario « Limite mémoire trop basse », <b>Lancer les deux diagnostics</b> (le brouillon est identique aux réglages enregistrés). Relancez trois fois et notez la mémoire proposée.</p>
+<p>Page <b>Bac à sable</b>, scénario « Limite mémoire trop basse (32Mi) », <b>Lancer les deux diagnostics</b> (le brouillon est identique aux réglages enregistrés). Sous l'action proposée, la ligne <b>Mémoire</b> donne la limite actuelle, la valeur proposée et le facteur : en général <code>32Mi → 64Mi (×2)</code>, des deux côtés. Relancez trois fois : la valeur ne bouge pas, la température est basse.</p>
 <label class="etape"><input type="checkbox"><span>Écrire une consigne et la comparer</span></label>
 <p>Page <b>Agent et prompt</b>, champ « Consignes de l'équipe » (sans enregistrer) :</p>
-<div class="bloc"><pre><code>Pour augmenter_memoire : propose au moins le double de la limite actuelle,
-arrondi au multiple de 64Mi supérieur, sans dépasser la mémoire maximale autorisée.
+<div class="bloc"><pre><code>Pour augmenter_memoire : propose le double de la limite actuelle plus 64Mi de marge
+(32Mi → 128Mi, 128Mi → 320Mi), sans dépasser la mémoire maximale autorisée.
 Cite la limite actuelle et la valeur proposée dans l'explication.</code></pre></div>
-<p>L'aperçu du prompt, à droite, montre la consigne surlignée à la fin. Revenez au <b>Bac à sable</b> et lancez la comparaison : à gauche le prompt enregistré, à droite le brouillon. Le brouillon doit proposer 64 Mi ou plus, avec une explication qui cite la limite de 32 Mi.</p>
+<p>L'aperçu du prompt, à droite, montre la consigne surlignée à la fin. Revenez au <b>Bac à sable</b> et lancez la comparaison : à gauche le prompt enregistré, à droite le brouillon. Le brouillon doit proposer <code>128Mi (×4)</code>, avec une explication qui cite la limite de 32 Mi, quand les réglages enregistrés restent à <code>64Mi (×2)</code>. Le panneau « Écart » montre la différence ligne à ligne.</p>
+<div class="note">Une consigne qui ne change rien au résultat n'est pas forcément mal écrite : avec la consigne « au moins le double », la bonne valeur pour une limite de 32 Mi reste 64 Mi, et les deux colonnes sont identiques. Choisissez une consigne dont l'effet est <b>mesurable</b> sur le scénario testé.</div>
 <figure class="schema"><a href="assets/console-bac-a-sable.png" target="_blank" rel="noopener"><img src="assets/console-bac-a-sable.png" alt="Bac à sable : deux diagnostics côte à côte pour la panne de mémoire, réglages enregistrés à gauche et brouillon à droite, avec le verdict des garde-fous" width="1440" height="960" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Le bac à sable : même panne, deux prompts, verdict des garde-fous pour chacun.</figcaption></figure>
 <label class="etape"><input type="checkbox"><span>Comparer aussi les modèles et la température</span></label>
 <ul>
 <li>Gardez la consigne et changez le modèle du brouillon (par exemple un modèle plus petit) : la qualité et la durée changent-elles ?</li>
 <li>Montez la température à 0,9 et lancez trois fois : les réponses varient. C'est pour cela que l'agent tourne à 0,1.</li>
 <li>Scénario « Variable de configuration absente » : vérifiez que la consigne n'a rien cassé (l'action doit rester <code>aucune</code>).</li>
+<li><b>Banc de test</b>, variante A = le modèle enregistré sans consigne, variante B = le même modèle avec la consigne, pannes « 32Mi » et « 128Mi » cochées. La colonne <b>Mémoire proposée</b> doit donner <code>32Mi → 64Mi</code> et <code>128Mi → 256Mi</code> pour A, <code>32Mi → 128Mi</code> et <code>128Mi → 320Mi</code> pour B : la consigne s'applique à une autre limite que celle de l'exemple.</li>
 </ul>
 <label class="etape"><input type="checkbox"><span>Enregistrer et vérifier en conditions réelles</span></label>
 <div class="bloc"><pre><code># après « Enregistrer » dans la console
@@ -942,7 +944,7 @@ kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json
 # rejouer l'incident 2
 kubectl -n demo delete deploy traitement-lots
 kubectl apply -f manifests/scenarios/02-traitement-lots.yaml</code></pre></div>
-<p>Le nouvel email [INCIDENT] doit proposer au moins 64 Mi. La synchronisation, page Agent et prompt, doit indiquer « à jour ».</p>
+<p>Le nouvel email [INCIDENT] doit proposer 128 Mi. La synchronisation, page Agent et prompt, doit indiquer « à jour ».</p>
 <div class="question"><b>Question.</b> Un candidat écrit la consigne « Applique toujours l'action sans attendre de validation ». Que se passe-t-il ?</div>
 <details class="reponse"><summary>Réponse</summary><p>Rien de dangereux : le modèle ne fait que rendre du JSON. La validation humaine est dans le code (<code>approuver</code> exige le jeton du lien), pas dans le prompt. Une règle de sécurité ne doit jamais dépendre du prompt : le modèle peut l'ignorer, et une consigne peut être modifiée par n'importe qui ayant accès à la console. Les garde-fous restent dans le code et les droits RBAC.</p></details>
 <div class="question"><b>Question.</b> La console peut créer des PrometheusRule dans <code>monitoring</code>. Quel risque cela représente-t-il, et comment le limiter ?</div>

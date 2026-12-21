@@ -33,6 +33,23 @@ _JOBS: dict[str, dict] = {}
 _VERROU = threading.Lock()
 
 
+def controle_memoire(diag: dict, faits: dict) -> dict | None:
+    """Pour augmenter_memoire : la valeur proposée, la limite actuelle et le facteur (64Mi pour 32Mi → ×2)."""
+    if diag.get("action") != "augmenter_memoire":
+        return None
+    p = diag.get("parametres") or {}
+    limite = ((faits.get("limites") or {}).get(p.get("conteneur")) or {}).get("memory")
+    try:
+        proposee = agent_k8s._memoire_mi(p.get("memoire", ""))
+    except Exception:
+        return {"proposee": str(p.get("memoire", "?")), "limite": limite, "facteur": None}
+    try:
+        facteur = round(proposee / agent_k8s._memoire_mi(limite), 2) if limite else None
+    except Exception:
+        facteur = None
+    return {"proposee": f"{proposee}Mi", "limite": limite, "facteur": facteur}
+
+
 def _fonction_demande(v: Variante):
     r = agent_config.reglages()
     api, url = v.api or r["llm_api"], v.url or r["llm_url"]
@@ -62,6 +79,7 @@ def _essai(v: Variante, cle_scenario: str) -> dict:
     except Exception:
         garde_fous = None   # retour arrière : demande l'historique réel du Deployment
     return {**res, "ok": True, "action": d.get("action"), "cause": d.get("cause", ""),
+            "memoire": controle_memoire(d, sc["faits"]),
             "json_valide": len(trace.get("reponses", [])) == 1, "bonne_action": d.get("action") == sc["attendu"],
             "garde_fous": garde_fous, "duree_s": round(time.time() - debut, 1)}
 
@@ -82,6 +100,9 @@ def resumer(resultats: list[dict], variantes: list[str]) -> list[dict]:
             "echecs": sum(not x["ok"] for x in r),
             "duree_moyenne_s": round(sum(x["duree_s"] for x in r) / len(r), 1),
             "stable": all(len(a) == 1 for a in actions.values()),
+            # valeurs de mémoire proposées, par panne : on voit si une consigne ou un modèle change la valeur
+            "memoires": {sc: sorted({x["memoire"]["proposee"] for x in r if x["scenario"] == sc and x.get("memoire")})
+                         for sc in sorted({x["scenario"] for x in r if x.get("memoire")})},
         })
     return sortie
 

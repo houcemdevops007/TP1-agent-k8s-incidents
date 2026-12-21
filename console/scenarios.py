@@ -19,7 +19,7 @@ SCENARIOS = {
     },
     "oom": {
         "attendu": "augmenter_memoire",          # action correcte, pour le banc de test
-        "titre": "Limite mémoire trop basse",
+        "titre": "Limite mémoire trop basse (32Mi)",
         "alerte": {"nom": "PodOOMKilled", "summary": "demo/traitement-lots : conteneur tué par manque de mémoire"},
         "faits": {
             "namespace": "demo", "pod": "traitement-lots-7f9c-2mvxp", "phase": "Running", "deployment": "traitement-lots",
@@ -29,6 +29,20 @@ SCENARIOS = {
             "limites": {"stress": {"memory": "32Mi"}},
             "evenements": ["Warning BackOff: Back-off restarting failed container stress"],
             "logs": "stress: info: [1] dispatching hogs: 0 cpu, 0 io, 1 vm, 0 hdd",
+        },
+    },
+    "oom-128": {
+        "attendu": "augmenter_memoire",          # même panne, limite plus haute : la valeur proposée doit suivre
+        "titre": "Limite mémoire trop basse (128Mi)",
+        "alerte": {"nom": "PodOOMKilled", "summary": "demo/rapports : conteneur tué par manque de mémoire"},
+        "faits": {
+            "namespace": "demo", "pod": "rapports-6b8d-x4kq2", "phase": "Running", "deployment": "rapports",
+            "conteneurs": [{"nom": "rapports", "image": "python:3.12-slim", "pret": False, "redemarrages": 3,
+                            "en_attente": {"raison": "CrashLoopBackOff", "message": "back-off 40s restarting failed container"},
+                            "dernier_arret": {"raison": "OOMKilled", "code_sortie": 137}}],
+            "limites": {"rapports": {"memory": "128Mi"}},
+            "evenements": ["Warning BackOff: Back-off restarting failed container rapports"],
+            "logs": "Génération du rapport mensuel : 412 000 lignes chargées en mémoire",
         },
     },
     "config": {

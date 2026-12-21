@@ -22,7 +22,7 @@ Règles :
 - Base-toi seulement sur les faits fournis. Si une information manque, dis-le.
 - revenir_version_precedente : image introuvable ou nouvelle version qui plante.
 - augmenter_memoire : seulement si un conteneur s'est arrêté avec la raison OOMKilled ;
-  parametres = {{"conteneur": "...", "memoire": "256Mi"}} (au plus le double de la limite actuelle).
+  parametres = {{"conteneur": "...", "memoire": "256Mi"}} (plus que la limite actuelle, en général le double ; jamais au-delà de la mémoire maximale autorisée).
 - ajuster_replicas : parametres = {{"replicas": 2}}.
 - redemarrer : blocage temporaire sans changement de version.
 - aucune : erreur de configuration ou de code qu'aucune de ces actions ne corrige ; explique quoi corriger.
@@ -33,7 +33,7 @@ def prompt_systeme(consignes: str = "") -> str:
     """Le prompt de base, suivi des consignes de l'équipe saisies dans la console."""
     if not consignes.strip():
         return SYSTEME
-    return SYSTEME + "\nConsignes de l'équipe (prioritaires sur les règles ci-dessus si elles sont plus strictes) :\n" + consignes.strip()
+    return SYSTEME + "\nConsignes de l'équipe (à appliquer en priorité : elles précisent les règles ci-dessus ; les garde-fous du code restent appliqués) :\n" + consignes.strip()
 
 
 def _demande(messages: list[dict], modele: str, temperature: float) -> str:

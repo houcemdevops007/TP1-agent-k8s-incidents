@@ -298,7 +298,7 @@ def test_banc(monkeypatch):
     b = banc.Banc(variantes=[banc.Variante(nom="7B", modele="qwen2.5:7b"), banc.Variante(nom="1.5B", modele="petit")],
                   repetitions=2)
     job = banc.lire(banc.lancer(b, en_arriere_plan=False))
-    assert job["etat"] == "termine" and job["fait"] == job["total"] == 12
+    assert job["etat"] == "termine" and job["fait"] == job["total"] == 16   # 4 pannes × 2 variantes × 2 essais
     resume = {r["variante"]: r for r in job["resume"]}
     assert resume["7B"]["bonnes_actions"] == 100 and resume["7B"]["json_valides"] == 100 and resume["7B"]["stable"]
     assert resume["1.5B"]["bonnes_actions"] == 0 and resume["1.5B"]["json_valides"] == 0

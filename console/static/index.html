@@ -1073,6 +1073,7 @@ function afficherResultat(cible, titre, reglages, r) {
     <h3 style="font-size:12.5px;color:var(--doux);margin:0 0 4px">Cause</h3><p style="margin:0 0 10px">${esc(d.cause)}</p>
     <h3 style="font-size:12.5px;color:var(--doux);margin:0 0 4px">Explication</h3><p style="margin:0 0 10px">${esc(d.explication)}</p>
     <h3 style="font-size:12.5px;color:var(--doux);margin:0 0 4px">Action proposée</h3><p style="margin:0"><code>${esc(d.action)}</code> <code>${esc(JSON.stringify(d.parametres || {}))}</code> · confiance ${esc(d.confiance ?? "?")}</p>
+    ${r.memoire ? `<p class="meta" style="margin:6px 0 0">Mémoire : limite actuelle <code>${esc(r.memoire.limite || "?")}</code> → proposée <code>${esc(r.memoire.proposee)}</code>${r.memoire.facteur ? ` (×${r.memoire.facteur})` : ""}</p>` : ""}
     ${verdict}<details class="repli"><summary>Réponse JSON complète</summary><pre class="prompt">${esc(JSON.stringify(d, null, 2))}</pre></details>`;
 }
 $("#b-lancer").addEventListener("click", () => occupe($("#b-lancer"), async () => {
@@ -1137,13 +1138,14 @@ function afficherBanc(j) {
   const pct = Math.round((100 * j.fait) / j.total);
   const resume = j.resume.map((r) => `<tr><td><b>${esc(r.variante)}</b><span class="sous">${esc((j.variantes.find((v) => v.nom === r.variante) || {}).modele || "")}</span></td>
     <td class="${r.bonnes_actions >= 80 ? "ok" : "ko"}">${r.bonnes_actions} %</td><td class="${r.json_valides >= 80 ? "ok" : "ko"}">${r.json_valides} %</td>
-    <td class="mono">${r.duree_moyenne_s} s</td><td>${r.stable ? "oui" : "non"}</td><td>${r.echecs}</td></tr>`).join("");
+    <td class="mono">${r.duree_moyenne_s} s</td><td>${r.stable ? "oui" : "non"}</td>
+    <td class="mono">${Object.entries(r.memoires || {}).map(([sc, v]) => `${esc(((scenarios[sc] || {}).faits || {}).limites ? Object.values(scenarios[sc].faits.limites)[0].memory : sc)} → ${esc(v.join(", "))}`).join("<br>") || "—"}</td><td>${r.echecs}</td></tr>`).join("");
   const detail = j.resultats.map((x) => `<tr><td>${esc(x.variante)}</td><td>${esc((scenarios[x.scenario] || {}).titre || x.scenario)}</td>
-    <td class="${x.bonne_action ? "ok" : "ko"}">${esc(x.action || "échec")}</td><td class="mono opt">${esc(x.attendu)}</td><td class="opt">${x.json_valide ? "oui" : "non"}</td><td class="mono">${x.duree_s} s</td>
+    <td class="${x.bonne_action ? "ok" : "ko"}">${esc(x.action || "échec")}${x.memoire ? ` <code>${esc(x.memoire.proposee)}</code>` : ""}</td><td class="mono opt">${esc(x.attendu)}</td><td class="opt">${x.json_valide ? "oui" : "non"}</td><td class="mono">${x.duree_s} s</td>
     <td class="opt">${esc(x.erreur || x.cause || "")}</td></tr>`).join("");
   $("#banc-resultat").innerHTML = `<div class="progression"><span style="width:${pct}%"></span></div>
     <p class="maj">${j.etat === "termine" ? `Terminé en ${duree(j.fin - j.debut)}` : `${j.fait} / ${j.total} essai(s)…`}</p>
-    ${resume ? `<div class="cadre-table"><table><thead><tr><th>Variante</th><th>Bonne action</th><th>JSON valide</th><th>Temps moyen</th><th>Stable</th><th>Échecs</th></tr></thead><tbody>${resume}</tbody></table></div>` : ""}
+    ${resume ? `<div class="cadre-table"><table><thead><tr><th>Variante</th><th>Bonne action</th><th>JSON valide</th><th>Temps moyen</th><th>Stable</th><th>Mémoire proposée</th><th>Échecs</th></tr></thead><tbody>${resume}</tbody></table></div>` : ""}
     ${detail ? `<details class="repli"><summary>Détail des ${j.resultats.length} essai(s)</summary><div class="cadre-table"><table><thead><tr><th>Variante</th><th>Panne</th><th>Action</th><th class="opt">Attendu</th><th class="opt">JSON</th><th>Durée</th><th class="opt">Cause ou erreur</th></tr></thead><tbody>${detail}</tbody></table></div></details>` : ""}`;
 }
 
