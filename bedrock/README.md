@@ -11,5 +11,5 @@
 | `requetes-logs-insights.txt` | Requêtes CloudWatch Logs Insights sur les journaux d'appels |
 | `nettoyer.sh` | Supprime la clé, la journalisation et les journaux après le TP |
 
-Les images de `assets/bedrock/` sont des **schémas** des écrans de la console AWS (repères numérotés), pas des
-captures : remplacez-les par vos propres captures en gardant les mêmes noms de fichiers si vous le souhaitez.
+Les images de `assets/bedrock/` sont de vraies captures de la console AWS (en français, région Oregon, décembre 2026),
+avec repères numérotés ; l'identifiant du compte et la clé sont masqués. Seule `13-couts.png` est un schéma.

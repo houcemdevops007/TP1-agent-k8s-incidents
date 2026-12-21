@@ -71,6 +71,6 @@ Sept exercices guidés dans l'énoncé (alerte au niveau du Deployment, action `
 
 ### Annexe — Amazon Bedrock
 
-`bedrock.html` : configurer Bedrock dans la console AWS (région, modèle `gpt-oss`, clé d'API longue durée, politique IAM restreinte, budget, journalisation des appels), brancher l'agent par l'API compatible OpenAI (`https://bedrock-runtime.<région>.amazonaws.com/openai`), rejouer les pannes et les retrouver dans CloudWatch (métriques et journaux), CloudTrail et Cost Explorer, puis comparer avec Ollama et nettoyer. Scripts et fichiers dans `bedrock/`. Les images de `assets/bedrock/` sont des schémas des écrans AWS, à remplacer par de vraies captures si besoin (mêmes noms de fichiers).
+`bedrock.html` : configurer Bedrock dans la console AWS (région, modèle `gpt-oss`, clé d'API longue durée, politique IAM restreinte, budget, journalisation des appels), brancher l'agent par l'API compatible OpenAI (`https://bedrock-runtime.<région>.amazonaws.com/openai`), rejouer les pannes et les retrouver dans CloudWatch (métriques et journaux), CloudTrail et Cost Explorer, puis comparer avec Ollama et nettoyer. Scripts et fichiers dans `bedrock/`. Les images de `assets/bedrock/` sont des captures réelles de la console AWS (compte et clé masqués).
 
 Khlifi Houcem — Lead DevSecOps & Cloud
