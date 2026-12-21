@@ -18,3 +18,12 @@ fields @timestamp, modelId, output.outputBodyJson.choices.0.message.content as r
 fields @timestamp, @message
 | filter @message like /(?i)(password|passwd|api_key|bearer [a-z0-9]{8,}|AKIA[0-9A-Z]{16})/ and @message not like /«masqué»/
 | limit 20
+
+# 5. Les analyses de l'agent en tableau : heure, cause, action proposée, tokens (l'équivalent de la frise de la console)
+fields @timestamp, output.outputTokenCount as sortie,
+       output.outputBodyJson.choices.0.message.content as reponse
+| filter operation = "ChatCompletions"
+| parse reponse /"cause"\s*:\s*"(?<cause>[^"]*)"/
+| parse reponse /"action"\s*:\s*"(?<action>[^"]*)"/
+| display @timestamp, cause, action, sortie
+| sort @timestamp desc

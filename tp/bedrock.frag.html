@@ -175,6 +175,15 @@ kubectl -n agent-ia logs -f deploy/agent-ia                          # un appel 
 <div class="bloc"><pre><code>fields @timestamp, modelId, input.inputTokenCount as entree, output.outputTokenCount as sortie, identity.arn as qui
 | sort @timestamp desc
 | limit 20</code></pre></div>
+<p>Pour revoir <b>toutes les analyses</b> d'un coup, comme la frise de la console, lancez la requête 5 : une ligne par appel de l'agent, avec l'heure, la cause, l'action proposée et les tokens.</p>
+<div class="bloc"><pre><code>fields @timestamp, output.outputTokenCount as sortie,
+       output.outputBodyJson.choices.0.message.content as reponse
+| filter operation = "ChatCompletions"
+| parse reponse /"cause"\s*:\s*"(?&lt;cause&gt;[^"]*)"/
+| parse reponse /"action"\s*:\s*"(?&lt;action&gt;[^"]*)"/
+| display @timestamp, cause, action, sortie
+| sort @timestamp desc</code></pre></div>
+<p>AWS ne voit que l'analyse : l'approbation, la correction appliquée et l'email <code>[RÉSOLU]</code> restent dans le cluster et dans la console de la partie 9.</p>
 <div class="question"><b>Question.</b> Lancez la requête 4 (recherche de secrets) après la panne piégée. Que doit-elle renvoyer si l'exercice 8.7 est en place ? Et sans lui ?</div>
 <details class="reponse"><summary>Réponse</summary><p>Avec le masquage de 8.7, aucune ligne : le faux mot de passe arrive chez AWS sous la forme <code>«masqué»</code>. Sans lui, la requête retrouve le mot de passe en clair dans le prompt journalisé. C'est la preuve concrète que les données du cluster quittent le réseau, et qu'elles restent ensuite stockées dans CloudWatch. Le masquage doit se faire avant l'envoi : une fois chez le fournisseur, il est trop tard.</p></details>
 <label class="etape"><input type="checkbox"><span>9.3 CloudTrail : qui a appelé le modèle</span></label>
