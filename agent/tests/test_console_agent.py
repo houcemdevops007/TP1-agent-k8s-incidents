@@ -216,3 +216,16 @@ def test_mode_json_casse_relance_sans(monkeypatch):
     corps_envoyes.clear()
     llm.demande_openai([], "m", 0.1, "https://x/openai", "k")
     assert len(corps_envoyes) == 1 and "response_format" not in corps_envoyes[0]
+
+
+def test_consignes_rappelees_en_fin_de_message(monkeypatch):
+    """Les consignes sont dans le prompt système ET rappelées à la fin du message : un modèle 7B les suit mieux."""
+    vus = []
+    monkeypatch.setattr(llm, "_demande", lambda m, modele, t: vus.append(m) or json.dumps({"cause": "c", "action": "aucune"}))
+    llm.diagnostiquer({"nom": "PodOOMKilled"}, {"limites": {}}, {"modele": "qwen2.5:7b", "temperature": 0.1,
+                                                                 "consignes": "Double + 64Mi de marge."})
+    assert "Double + 64Mi" in vus[0][0]["content"]
+    assert vus[0][1]["content"].rstrip().endswith("Double + 64Mi de marge.")
+    vus.clear()
+    llm.diagnostiquer({"nom": "X"}, {}, {"modele": "m", "temperature": 0.1, "consignes": ""})
+    assert "CONSIGNES" not in vus[0][1]["content"]

@@ -96,9 +96,10 @@ diff --git a/agent/app/llm.py b/agent/app/llm.py
 index 00bf20f..65e3d61 100644
 --- a/agent/app/llm.py
 +++ b/agent/app/llm.py
-@@ -23,6 +23,9 @@ Règles :
+@@ -23,7 +23,10 @@ Règles :
  - augmenter_memoire : seulement si un conteneur s'est arrêté avec la raison OOMKilled ;
-   parametres = {{"conteneur": "...", "memoire": "256Mi"}} (au plus le double de la limite actuelle).
+   parametres = {{"conteneur": "...", "memoire": "256Mi"}} (plus que la limite actuelle : la règle des consignes de l'équipe si elles en donnent une, sinon le double ;
+   jamais au-delà de la mémoire maximale autorisée).
  - ajuster_replicas : parametres = {{"replicas": 2}}.
 +- augmenter_cpu : seulement si les faits montrent un conteneur trop lent à cause d'une limite CPU basse
 +  (sonde de santé en échec, « throttling ») ; parametres = {{"conteneur": "...", "cpu": "500m"}}

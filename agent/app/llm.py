@@ -22,7 +22,8 @@ Règles :
 - Base-toi seulement sur les faits fournis. Si une information manque, dis-le.
 - revenir_version_precedente : image introuvable ou nouvelle version qui plante.
 - augmenter_memoire : seulement si un conteneur s'est arrêté avec la raison OOMKilled ;
-  parametres = {{"conteneur": "...", "memoire": "256Mi"}} (plus que la limite actuelle, en général le double ; jamais au-delà de la mémoire maximale autorisée).
+  parametres = {{"conteneur": "...", "memoire": "256Mi"}} (plus que la limite actuelle : la règle des consignes de l'équipe si elles en donnent une, sinon le double ;
+  jamais au-delà de la mémoire maximale autorisée).
 - ajuster_replicas : parametres = {{"replicas": 2}}.
 - redemarrer : blocage temporaire sans changement de version.
 - aucune : erreur de configuration ou de code qu'aucune de ces actions ne corrige ; explique quoi corriger.
@@ -124,6 +125,9 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
     ]
     appeler = demande or _demande
     debut = time.time()
+    if r.get("consignes", "").strip():
+        # rappel en fin de message : un petit modèle (7B) suit mieux ce qu'il lit en dernier qu'une fin de prompt système
+        messages[1]["content"] += "\n\nCONSIGNES DE L'ÉQUIPE (à appliquer, elles priment sur les valeurs par défaut) :\n" + r["consignes"].strip()
     if trace is not None:
         trace.update({"modele": r["modele"], "temperature": float(r["temperature"]),
                       "prompt_systeme": messages[0]["content"], "message": messages[1]["content"], "reponses": []})
