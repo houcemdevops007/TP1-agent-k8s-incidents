@@ -31,11 +31,16 @@ fi
 python3 - <<'PY'
 import json
 r = json.load(open("/tmp/bedrock-reponse.json"))
-contenu = r["choices"][0]["message"]["content"]
-print("   réponse du modèle :", contenu.strip()[:300])
+import re
+brut = r["choices"][0]["message"]["content"] or ""
+contenu = re.sub(r"<(reasoning|think)>.*?</\1>", "", brut, flags=re.S).strip()  # comme l'agent
+if contenu != brut.strip():
+    print("   (le modèle a d'abord raisonné entre balises <reasoning> : l'agent retire ce bloc)")
+print("   réponse du modèle :", contenu[:300])
 print("   tokens : entrée", r.get("usage", {}).get("prompt_tokens"), "· sortie", r.get("usage", {}).get("completion_tokens"))
 try:
-    json.loads(contenu[contenu.index("{"):contenu.rindex("}") + 1]); print("   JSON exploitable : oui")
+    d = json.loads(contenu[contenu.index("{"):contenu.rindex("}") + 1])
+    print("   JSON exploitable :", "oui" if {"cause", "action"} <= set(d) else "NON (champs cause/action absents)")
 except ValueError:
     print("   JSON exploitable : NON — l'agent risque l'email « analyse impossible » avec ce modèle")
 PY

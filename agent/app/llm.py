@@ -1,5 +1,6 @@
 """Étape 4.3 — demander un diagnostic structuré au modèle (Ollama)."""
 import json
+import re
 import time
 
 import httpx
@@ -66,7 +67,24 @@ def demande_openai(messages: list[dict], modele: str, temperature: float, url: s
         corps.pop("response_format")
         r = httpx.post(f"{url.rstrip('/')}/v1/chat/completions", headers=entetes, json=corps, timeout=config.OLLAMA_TIMEOUT_S)
     r.raise_for_status()
-    return r.json()["choices"][0]["message"]["content"]
+    return sans_raisonnement(r.json()["choices"][0]["message"]["content"] or "")
+
+
+def sans_raisonnement(texte: str) -> str:
+    """Les modèles qui « raisonnent » (gpt-oss sur Bedrock, DeepSeek…) placent leur réflexion dans le contenu,
+    entre balises <reasoning> ou <think>. On la retire, puis on garde le dernier objet JSON s'il reste du texte autour."""
+    texte = re.sub(r"<(reasoning|think)>.*?</\1>", "", texte, flags=re.S).strip()
+    if texte.startswith("{") and texte.endswith("}"):
+        return texte
+    fin = texte.rfind("}")
+    if fin == -1:
+        return texte
+    profondeur = 0
+    for i in range(fin, -1, -1):  # remonte jusqu'à l'accolade ouvrante qui équilibre la dernière fermante
+        profondeur += {"}": 1, "{": -1}.get(texte[i], 0)
+        if profondeur == 0:
+            return texte[i:fin + 1]
+    return texte
 
 
 def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,

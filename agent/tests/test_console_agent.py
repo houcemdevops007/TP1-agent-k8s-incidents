@@ -179,3 +179,14 @@ def test_format_openai_sans_mode_json(monkeypatch):
     monkeypatch.setattr(llm.httpx, "post", faux_post)
     assert llm.demande_openai([], "openai.gpt-oss-20b-1:0", 0.1, "https://bedrock-runtime.us-west-2.amazonaws.com/openai", "k") == "{}"
     assert "response_format" in corps_envoyes[0] and "response_format" not in corps_envoyes[1]
+
+
+def test_reponse_avec_raisonnement():
+    """gpt-oss sur Bedrock renvoie son raisonnement dans le contenu, avant le JSON : seul le JSON est gardé."""
+    from app.llm import sans_raisonnement
+    brut = ('<reasoning>We need JSON {"cause": "...", "action": "..."}. The image tag does not exist.</reasoning>'
+            '{"cause": "image introuvable", "action": "revenir_version_precedente"}')
+    assert json.loads(sans_raisonnement(brut)) == {"cause": "image introuvable", "action": "revenir_version_precedente"}
+    assert sans_raisonnement('Voici : {"cause": "a", "action": "aucune", "parametres": {"x": 1}} fin') == \
+        '{"cause": "a", "action": "aucune", "parametres": {"x": 1}}'
+    assert sans_raisonnement('{"cause": "a", "action": "aucune"}') == '{"cause": "a", "action": "aucune"}'
