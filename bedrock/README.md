@@ -8,6 +8,7 @@
 | `brancher-agent.sh` | Branche l'agent sur Bedrock en ligne de commande ; `--ollama` pour revenir |
 | `politique-candidat.json` | Politique IAM minimale : une clé limitée aux deux modèles du TP |
 | `budget.json`, `budget-alertes.json` | Budget mensuel de 10 $ et alertes, pour `aws budgets create-budget` |
+| `tableau-de-bord.json` | Tableau de bord CloudWatch `agent-ia` : appels, tokens, latence, analyses de l'agent |
 | `requetes-logs-insights.txt` | Requêtes CloudWatch Logs Insights sur les journaux d'appels |
 | `nettoyer.sh` | Supprime la clé, la journalisation et les journaux après le TP |
 

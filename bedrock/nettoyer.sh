@@ -13,4 +13,6 @@ echo "3. Journalisation des appels : désactivée"
 aws bedrock delete-model-invocation-logging-configuration --region "$BEDROCK_REGION" || true
 echo "4. Groupe de logs (contient les prompts, donc des logs de pods)"
 aws logs delete-log-group --log-group-name /aws/bedrock/agent-ia --region "$BEDROCK_REGION" || true
-echo "5. À faire dans la console si besoin : supprimer l'utilisateur IAM $UTILISATEUR_CLE, le rôle de journalisation, le budget."
+echo "5. Tableau de bord CloudWatch agent-ia"
+aws cloudwatch delete-dashboards --dashboard-names agent-ia --region "$BEDROCK_REGION" || true
+echo "6. À faire dans la console si besoin : supprimer l'utilisateur IAM $UTILISATEUR_CLE, le rôle de journalisation, le budget."

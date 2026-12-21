@@ -1,0 +1,131 @@
+{
+  "start": "-PT24H",
+  "periodOverride": "inherit",
+  "widgets": [
+    {
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 2,
+      "properties": {
+        "markdown": "## Agent IA d'incidents Kubernetes — Amazon Bedrock\nUn appel au modèle par incident. Le tableau du bas lit les journaux `/aws/bedrock/agent-ia` : cause et action proposées par l'agent. L'approbation et la correction restent visibles dans la console de l'agent (partie 9)."
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 2,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Appels au modèle (un par incident)",
+        "region": "us-west-2",
+        "view": "timeSeries",
+        "stat": "Sum",
+        "period": 60,
+        "metrics": [
+          [
+            "AWS/Bedrock",
+            "Invocations",
+            "ModelId",
+            "openai.gpt-oss-20b-1:0",
+            {
+              "label": "Invocations"
+            }
+          ],
+          [
+            ".",
+            "InvocationClientErrors",
+            ".",
+            ".",
+            {
+              "label": "Erreurs client"
+            }
+          ],
+          [
+            ".",
+            "InvocationServerErrors",
+            ".",
+            ".",
+            {
+              "label": "Erreurs serveur"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 2,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Tokens (ce qui est facturé)",
+        "region": "us-west-2",
+        "view": "timeSeries",
+        "stat": "Sum",
+        "period": 60,
+        "metrics": [
+          [
+            "AWS/Bedrock",
+            "InputTokenCount",
+            "ModelId",
+            "openai.gpt-oss-20b-1:0",
+            {
+              "label": "Entrée"
+            }
+          ],
+          [
+            ".",
+            "OutputTokenCount",
+            ".",
+            ".",
+            {
+              "label": "Sortie"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 2,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Temps de réponse du modèle (ms)",
+        "region": "us-west-2",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 60,
+        "metrics": [
+          [
+            "AWS/Bedrock",
+            "InvocationLatency",
+            "ModelId",
+            "openai.gpt-oss-20b-1:0",
+            {
+              "label": "Latence moyenne"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "type": "log",
+      "x": 0,
+      "y": 8,
+      "width": 24,
+      "height": 8,
+      "properties": {
+        "title": "Analyses de l'agent : cause et action proposées",
+        "region": "us-west-2",
+        "view": "table",
+        "query": "SOURCE '/aws/bedrock/agent-ia' | fields @timestamp, output.outputTokenCount as sortie, output.outputBodyJson.choices.0.message.content as reponse\n| filter operation = \"ChatCompletions\"\n| parse reponse /\"cause\"\\s*:\\s*\"(?<cause>[^\"]*)\"/\n| parse reponse /\"action\"\\s*:\\s*\"(?<action>[^\"]*)\"/\n| display @timestamp, cause, action, sortie\n| sort @timestamp desc\n| limit 50"
+      }
+    }
+  ]
+}
