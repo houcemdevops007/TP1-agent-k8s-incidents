@@ -29,17 +29,28 @@ if [ "$code" != "200" ]; then
   exit 1
 fi
 python3 - <<'PY'
-import json
+import json, re
 r = json.load(open("/tmp/bedrock-reponse.json"))
-import re
 brut = r["choices"][0]["message"]["content"] or ""
-contenu = re.sub(r"<(reasoning|think)>.*?</\1>", "", brut, flags=re.S).strip()  # comme l'agent
-if contenu != brut.strip():
-    print("   (le modèle a d'abord raisonné entre balises <reasoning> : l'agent retire ce bloc)")
-print("   réponse du modèle :", contenu[:300])
-print("   tokens : entrée", r.get("usage", {}).get("prompt_tokens"), "· sortie", r.get("usage", {}).get("completion_tokens"))
+balises = re.findall(r"</?(?:reasoning|think)>", brut)
+contenu = re.sub(r"<(reasoning|think)>.*?</\1>", "", brut, flags=re.S).strip()
+
+def dernier_json(t):  # même logique que sans_raisonnement dans agent/app/llm.py
+    fin = t.rfind("}"); prof = 0
+    for i in range(fin, -1, -1):
+        prof += {"}": 1, "{": -1}.get(t[i], 0)
+        if prof == 0:
+            return t[i:fin + 1]
+    return t
+
+if balises:
+    print("   balises de raisonnement trouvées :", " ".join(balises), "(l'agent les retire)")
+print("   fin de la réponse :", contenu[-200:].replace("\n", " "))
+print("   tokens : entrée", r.get("usage", {}).get("prompt_tokens"), "· sortie", r.get("usage", {}).get("completion_tokens"),
+      "· arrêt :", r["choices"][0].get("finish_reason"))
 try:
-    d = json.loads(contenu[contenu.index("{"):contenu.rindex("}") + 1])
+    d = json.loads(dernier_json(contenu))
+    print("   JSON retenu par l'agent :", json.dumps(d, ensure_ascii=False)[:200])
     print("   JSON exploitable :", "oui" if {"cause", "action"} <= set(d) else "NON (champs cause/action absents)")
 except ValueError:
     print("   JSON exploitable : NON — l'agent risque l'email « analyse impossible » avec ce modèle")
