@@ -1,0 +1,6 @@
+[
+  {"Notification": {"NotificationType": "ACTUAL", "ComparisonOperator": "GREATER_THAN", "Threshold": 85, "ThresholdType": "PERCENTAGE"},
+   "Subscribers": [{"SubscriptionType": "EMAIL", "Address": "FORMATEUR@exemple.com"}]},
+  {"Notification": {"NotificationType": "FORECASTED", "ComparisonOperator": "GREATER_THAN", "Threshold": 100, "ThresholdType": "PERCENTAGE"},
+   "Subscribers": [{"SubscriptionType": "EMAIL", "Address": "FORMATEUR@exemple.com"}]}
+]

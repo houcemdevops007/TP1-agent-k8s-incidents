@@ -187,6 +187,8 @@ def _llm_modeles(api: str, url: str, cle: str = "") -> tuple[bool, list | str]:
         if api == "openai":
             r = httpx.get(f"{url.rstrip('/')}/v1/models", timeout=8,
                           headers={"Authorization": f"Bearer {cle}"} if cle else {})
+            if r.status_code in (404, 405):  # serveur joignable sans liste de modèles (ex. Amazon Bedrock)
+                return True, []
             r.raise_for_status()
             return True, sorted(m["id"] for m in r.json().get("data", []))
         r = httpx.get(f"{url.rstrip('/')}/api/tags", timeout=8)

@@ -77,7 +77,7 @@ details.fichier .contenu{padding:4px 16px 16px}
 </div></header>
 
 <nav class="sommaire" aria-label="Sommaire"><div class="page">
-<a href="#s0">0 · Vue d'ensemble</a><a href="#s1">1 · Mailpit</a><a href="#s2">2 · Prometheus</a><a href="#s3">3 · Alertes</a><a href="#s4">4 · L'agent</a><a href="#lecture">4.7 · Le code expliqué</a><a href="#s5">5 · Déploiement</a><a href="#s6">6 · Incidents</a><a href="#s7">7 · Dépannage</a><a href="#s8">8 · Pour aller plus loin</a><a href="#s9">9 · Console et opérateur</a>
+<a href="#s0">0 · Vue d'ensemble</a><a href="#s1">1 · Mailpit</a><a href="#s2">2 · Prometheus</a><a href="#s3">3 · Alertes</a><a href="#s4">4 · L'agent</a><a href="#lecture">4.7 · Le code expliqué</a><a href="#s5">5 · Déploiement</a><a href="#s6">6 · Incidents</a><a href="#s7">7 · Dépannage</a><a href="#s8">8 · Pour aller plus loin</a><a href="#s9">9 · Console et opérateur</a><a href="bedrock.html">Annexe · Amazon Bedrock (AWS)</a>
 <span class="avancement" id="avancement">0 étape faite</span>
 </div></nav>
 
@@ -679,6 +679,7 @@ kubectl -n agent-ia set env deploy/agent-ia --from=secret/agent-ia-llm
 kubectl -n agent-ia set env deploy/agent-ia LLM_API=openai \
   OLLAMA_URL=http://IP_VLLM:8000 OLLAMA_MODELE=Qwen/Qwen2.5-7B-Instruct
 # OpenRouter : OLLAMA_URL=https://openrouter.ai/api  OLLAMA_MODELE=&lt;nom exact du modèle&gt;</code></pre></div>
+<div class="note"><b>Et avec AWS ?</b> Amazon Bedrock parle aussi l'API compatible OpenAI. L'annexe <a href="bedrock.html"><b>Brancher l'agent sur Amazon Bedrock</b></a> décrit toute la configuration dans la console AWS (région, modèle, clé d'API, budget, journalisation), puis le suivi de chaque incident dans CloudWatch, CloudTrail et la facturation. Les scripts sont dans le dossier <code>bedrock/</code> du dépôt.</div>
 <p>Rejouez les trois pannes du TP et comparez avec Ollama : temps d'analyse (heure de l'alerte et heure de l'email), cause trouvée, action proposée. La page <b>Paramètres</b> de la console (partie 9) fait la même chose à chaud, et son <b>banc de test</b> compare deux moteurs sur toutes les pannes.</p>
 <div class="question"><b>Question.</b> Qu'est-ce qui n'a pas changé entre Ollama et vLLM ? Et que faudrait-il vérifier avant de passer à une API en ligne ?</div>
 <details class="reponse"><summary>Réponse</summary><p>Rien dans le code : ni le prompt, ni la validation du JSON, ni la liste blanche, ni la validation humaine. Seuls l'adresse, le nom du modèle et la clé ont changé. C'est l'intérêt de garder les garde-fous <b>dans le code</b> et non dans le modèle. Avant une API en ligne, il faut vérifier ce qui sort du cluster : les logs et événements envoyés au modèle peuvent contenir des noms internes, des adresses, parfois des secrets mal masqués. Il faut aussi regarder le coût par incident, les quotas (les modèles gratuits d'OpenRouter sont limités en requêtes) et la latence. Avec un moteur local, rien ne quitte le réseau.</p></details>
@@ -970,6 +971,7 @@ kubectl apply -f manifests/scenarios/02-traitement-lots.yaml</code></pre></div>
 <p>Format d'API « Compatible OpenAI », adresse inchangée (celle d'Ollama, qui parle aussi cette API), <b>Tester la connexion</b> (la liste des modèles s'affiche), puis <b>Enregistrer</b>. Deux minutes plus tard, la pastille Synchro est verte ; cassez une application : le diagnostic arrive comme avant.</p>
 <label class="etape"><input type="checkbox"><span>Facultatif : un autre moteur</span></label>
 <p>Préréglage <b>OpenRouter</b> (compte gratuit, modèles dont le nom finit par <code>:free</code>) ou <b>vLLM</b> si le formateur en fournit un : adresse, clé, <b>Tester</b>, <b>Enregistrer</b>, puis choisissez un modèle de ce moteur dans « Agent et prompt ». Comparez la qualité et le temps des diagnostics.</p>
+<p>Le préréglage <b>Amazon Bedrock</b> suit la même logique : voir l'annexe <a href="bedrock.html#b7">Bedrock, partie 7</a>.</p>
 <div class="attention">Avec un service en ligne, les logs et les événements de vos pods quittent le cluster à chaque incident. Sur le lab, ce n'est pas un problème ; en entreprise, c'est la première question à se poser.</div>
 <label class="etape"><input type="checkbox"><span>Messagerie : vérifier les réglages</span></label>
 <p>Préréglage <b>Mailpit (TP)</b>, <b>Envoyer un email de test</b> : un email <code>[TEST]</code> arrive dans Mailpit. Pour Gmail : préréglage Gmail, votre adresse comme utilisateur et expéditeur, un <b>mot de passe d'application</b> (jamais celui du compte), enregistrer, attendre deux minutes, tester. Le cluster doit pouvoir joindre <code>smtp.gmail.com:587</code>.</p>

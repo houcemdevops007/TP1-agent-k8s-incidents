@@ -1,0 +1,15 @@
+# TP Bedrock — l'agent du TP1 avec Amazon Bedrock
+
+Énoncé : `bedrock.html` (à la racine du dépôt), relié depuis le TP1 (parties 8.6 et 9.8).
+
+| Fichier | Rôle |
+|---|---|
+| `verifier.sh` | Teste la clé, le modèle, le mode JSON et la sortie du cluster vers AWS, avant de brancher l'agent |
+| `brancher-agent.sh` | Branche l'agent sur Bedrock en ligne de commande ; `--ollama` pour revenir |
+| `politique-candidat.json` | Politique IAM minimale : une clé limitée aux deux modèles du TP |
+| `budget.json`, `budget-alertes.json` | Budget mensuel de 10 $ et alertes, pour `aws budgets create-budget` |
+| `requetes-logs-insights.txt` | Requêtes CloudWatch Logs Insights sur les journaux d'appels |
+| `nettoyer.sh` | Supprime la clé, la journalisation et les journaux après le TP |
+
+Les images de `assets/bedrock/` sont des **schémas** des écrans de la console AWS (repères numérotés), pas des
+captures : remplacez-les par vos propres captures en gardant les mêmes noms de fichiers si vous le souhaitez.

@@ -1,6 +1,6 @@
 # TP1 — Agent IA d'incidents Kubernetes
 
-**Énoncé :** ouvrir `index.html` (régénération : `python3 tp/build.py`).
+**Énoncé :** ouvrir `index.html`. Annexe AWS : `bedrock.html` (régénération des deux pages : `python3 tp/build.py`).
 
 ```bash
 git clone https://github.com/houcemdevops007/TP1-agent-k8s-incidents.git
@@ -27,6 +27,7 @@ Prometheus (règles) → Alertmanager → agent IA (Python + Ollama) → emails 
 | `manifests/04-crds.yaml` | CRD `RegleAlerte` et `ConfigurationAgent` (partie 9) |
 | `manifests/05-console.yaml` | Console web + opérateur kopf (un pod, deux conteneurs, NodePort 30881) |
 | `manifests/06-configuration-agent.yaml` | Configuration de départ de l'agent |
+| `bedrock/` | Annexe Amazon Bedrock : vérification, branchement de l'agent, politique IAM, budget, requêtes Logs Insights, nettoyage |
 | `console/` | Opérateur (`operateur.py`), API et page de la console (`web.py`, `static/index.html`), tests |
 | `tp/` | Source de l'énoncé et `build.py` qui régénère `index.html` |
 
@@ -59,7 +60,7 @@ Elle sert aussi de poste de pilotage :
 | Agent et prompt | Modèle, température, consignes, garde-fous ; historique des versions avec écart et retour arrière |
 | Bac à sable et banc | Deux réponses et leur écart ; banc de test de plusieurs modèles ou moteurs sur toutes les pannes, avec un score |
 | Intégrations | Serveur MCP (TP2), RAG et Langfuse (TP3), MLflow, service d'anomalies et Argo (TP4), n8n (TP5) |
-| Paramètres | Moteur LLM (Ollama ou API compatible OpenAI : vLLM, OpenRouter, OpenAI) et SMTP, avec clé et mot de passe dans un Secret |
+| Paramètres | Moteur LLM (Ollama ou API compatible OpenAI : vLLM, OpenRouter, OpenAI, Amazon Bedrock) et SMTP, avec clé et mot de passe dans un Secret |
 
 Deux rôles : formateur et candidat (lecture seule), selon le Secret `agent-ia-console` (jeton partagé avec l'agent,
 mot de passe formateur). Mode projecteur et affichage adapté au téléphone.
@@ -67,5 +68,9 @@ mot de passe formateur). Mode projecteur et affichage adapté au téléphone.
 ### Partie 8 — Pour aller plus loin
 
 Sept exercices guidés dans l'énoncé (alerte au niveau du Deployment, action `augmenter_cpu`, un email par panne, Gmail, métriques et tableau Grafana, changer de moteur LLM, sécurité : injection de prompt et secrets dans les logs). Corrections dans `corrections/` : `git apply corrections/08-agent.patch` applique le code des exercices 8.1, 8.2, 8.3 et 8.5 et leurs tests (8.4 et 8.6 se font par configuration) ; `git apply corrections/08-7-securite.patch` celui de l'exercice 8.7 (scénario : `manifests/scenarios/04-rapport-piege.yaml`).
+
+### Annexe — Amazon Bedrock
+
+`bedrock.html` : configurer Bedrock dans la console AWS (région, modèle `gpt-oss`, clé d'API longue durée, politique IAM restreinte, budget, journalisation des appels), brancher l'agent par l'API compatible OpenAI (`https://bedrock-runtime.<région>.amazonaws.com/openai`), rejouer les pannes et les retrouver dans CloudWatch (métriques et journaux), CloudTrail et Cost Explorer, puis comparer avec Ollama et nettoyer. Scripts et fichiers dans `bedrock/`. Les images de `assets/bedrock/` sont des schémas des écrans AWS, à remplacer par de vraies captures si besoin (mêmes noms de fichiers).
 
 Khlifi Houcem — Lead DevSecOps & Cloud

@@ -1,0 +1,20 @@
+# TP Bedrock, étape 9.2 — requêtes CloudWatch Logs Insights sur le groupe /aws/bedrock/agent-ia
+
+# 1. Les derniers appels de l'agent : modèle, tokens, identité
+fields @timestamp, modelId, input.inputTokenCount as entree, output.outputTokenCount as sortie, identity.arn as qui
+| sort @timestamp desc
+| limit 20
+
+# 2. Tokens et nombre d'appels par heure (le coût suit les tokens)
+stats count(*) as appels, sum(input.inputTokenCount) as tokens_entree, sum(output.outputTokenCount) as tokens_sortie by bin(1h)
+
+# 3. Retrouver l'appel d'un incident précis (remplacez le nom du pod)
+fields @timestamp, modelId, output.outputBodyJson.choices.0.message.content as reponse
+| filter @message like /traitement-lots/
+| sort @timestamp desc
+| limit 5
+
+# 4. Vérifier qu'aucun secret ne part en clair (après l'exercice 8.7, ces lignes doivent être vides)
+fields @timestamp, @message
+| filter @message like /(?i)(password|passwd|api_key|bearer [a-z0-9]{8,}|AKIA[0-9A-Z]{16})/ and @message not like /«masqué»/
+| limit 20

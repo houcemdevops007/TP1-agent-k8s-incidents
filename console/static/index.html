@@ -1212,7 +1212,8 @@ $("#i-enregistrer").addEventListener("click", () => occupe($("#i-enregistrer"), 
 
 /* ---------- paramètres ---------- */
 const PRE_LLM = {"Ollama du lab": {api: "ollama", url: "http://172.16.3.60:11434"}, "vLLM": {api: "openai", url: "http://IP_VLLM:8000"},
-  "OpenRouter": {api: "openai", url: "https://openrouter.ai/api"}, "OpenAI": {api: "openai", url: "https://api.openai.com"}};
+  "OpenRouter": {api: "openai", url: "https://openrouter.ai/api"}, "OpenAI": {api: "openai", url: "https://api.openai.com"},
+  "Amazon Bedrock": {api: "openai", url: "https://bedrock-runtime.REGION.amazonaws.com/openai"}};
 const PRE_SMTP = {"Mailpit (TP)": {hote: "mailpit.mailpit.svc", port: 1025, tls: false, utilisateur: ""},
   "Gmail": {hote: "smtp.gmail.com", port: 587, tls: true}, "Office 365": {hote: "smtp.office365.com", port: 587, tls: true}};
 $("#pr-llm").innerHTML = Object.keys(PRE_LLM).map((k) => `<button class="bouton petit" type="button" data-pl="${esc(k)}">${esc(k)}</button>`).join("");
@@ -1238,7 +1239,8 @@ $("#pl-tester").addEventListener("click", () => occupe($("#pl-tester"), async ()
   message("#pl-message", "Connexion au moteur…", "info");
   try {
     const r = await api("/api/parametres/tester-llm", {method: "POST", body: JSON.stringify({api: $("#pl-api").value, url: $("#pl-url").value.trim(), cle: $("#pl-cle").value})});
-    if (r.ok) message("#pl-message", `Connecté : ${r.total} modèle(s) disponible(s)${r.modeles.length ? ` (${r.modeles.slice(0, 5).join(", ")}${r.total > 5 ? "…" : ""})` : ""}.`, "ok");
+    if (r.ok && !r.total) message("#pl-message", "Serveur joignable, mais il ne publie pas la liste des modèles (cas d'Amazon Bedrock) : saisissez l'identifiant exact du modèle dans « Agent et prompt ».", "ok");
+    else if (r.ok) message("#pl-message", `Connecté : ${r.total} modèle(s) disponible(s)${r.modeles.length ? ` (${r.modeles.slice(0, 5).join(", ")}${r.total > 5 ? "…" : ""})` : ""}.`, "ok");
     else message("#pl-message", `Échec : ${r.erreur}`, "ko");
   } catch (e) { message("#pl-message", e.message, "ko"); }
 }));

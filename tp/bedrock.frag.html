@@ -1,0 +1,231 @@
+<header class="tete"><div class="cadre">
+<small>TP Kubernetes · IA appliquée à l'exploitation · Annexe du TP1</small>
+<h1>Brancher l'agent d'incidents sur Amazon Bedrock</h1>
+<p>Vous gardez tout le TP1 : Prometheus, Alertmanager, l'agent, la console. Seul le moteur change : au lieu d'Ollama sur le lab, l'agent interroge un modèle hébergé par AWS. Vous configurez Bedrock pas à pas dans la console AWS, vous branchez l'agent, puis vous retrouvez chaque incident dans CloudWatch, CloudTrail et la facturation.</p>
+<div class="meta"><span>Durée <b>2 h 30</b></span><span>Prérequis <b>TP1 terminé (parties 1 à 6), 8.6 conseillée</b></span><span>Outils <b>Console AWS · Bedrock · IAM · CloudWatch · CloudTrail · Budgets</b></span></div>
+</div></header>
+
+<nav class="sommaire" aria-label="Sommaire"><div class="page">
+<a href="index.html#s8-6">← Retour au TP1</a><a href="#b0">0 · Principe</a><a href="#b1">1 · Avant de commencer</a><a href="#b2">2 · Région et modèle</a><a href="#b3">3 · Clé d'API</a><a href="#b4">4 · Budget</a><a href="#b5">5 · Journalisation</a><a href="#b6">6 · Tests</a><a href="#b7">7 · Brancher l'agent</a><a href="#b8">8 · Incidents</a><a href="#b9">9 · Observer dans AWS</a><a href="#b10">10 · Comparer</a><a href="#b11">11 · Nettoyer</a><a href="#b12">12 · Dépannage</a>
+<span class="avancement" id="avancement">0 étape faite</span>
+</div></nav>
+
+<main class="page">
+
+<div class="note"><b>À propos des images.</b> Les illustrations des écrans AWS de ce TP sont des <b>schémas</b> : ils montrent où cliquer, avec des repères numérotés, mais ce ne sont pas des captures de la console. AWS fait évoluer ses écrans ; si un libellé diffère, cherchez l'élément voisin. Les fichiers sont dans <code>assets/bedrock/</code> : le formateur peut les remplacer par ses propres captures en gardant les mêmes noms.</div>
+
+<h2 id="b0"><span class="n">0</span>Principe</h2>
+<p>Bedrock propose, en plus de son API native, une API <b>compatible OpenAI</b> (<code>/v1/chat/completions</code>). C'est exactement le format que l'agent parle déjà depuis l'exercice 8.6 (<code>LLM_API=openai</code>). Aucune ligne de code à écrire : une adresse, un nom de modèle et une clé.</p>
+<table>
+<tr><th>Réglage de l'agent</th><th>Ollama du lab</th><th>Amazon Bedrock</th></tr>
+<tr><td><code>LLM_API</code></td><td><code>ollama</code></td><td><code>openai</code></td></tr>
+<tr><td><code>OLLAMA_URL</code></td><td><code>http://172.16.3.60:11434</code></td><td><code>https://bedrock-runtime.&lt;région&gt;.amazonaws.com/openai</code></td></tr>
+<tr><td><code>OLLAMA_MODELE</code></td><td><code>qwen2.5:7b</code></td><td><code>openai.gpt-oss-20b-1:0</code> (identifiant du catalogue)</td></tr>
+<tr><td>Clé</td><td>aucune</td><td>clé d'API Bedrock, envoyée en <code>Authorization: Bearer</code></td></tr>
+</table>
+<p>L'agent ajoute lui-même <code>/v1/chat/completions</code> à l'adresse : il appellera <code>https://bedrock-runtime.&lt;région&gt;.amazonaws.com/openai/v1/chat/completions</code>.</p>
+<div class="question"><b>Question.</b> AWS propose deux adresses compatibles OpenAI : <code>bedrock-runtime</code> et <code>bedrock-mantle</code>. Pourquoi ce TP utilise-t-il <code>bedrock-runtime</code> ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Parce que la journalisation des appels de Bedrock (« Model invocation logging », partie 5) n'enregistre que les appels passés par <code>bedrock-runtime</code>. Avec <code>bedrock-mantle</code>, l'agent fonctionnerait aussi, mais vous ne verriez ni le prompt ni la réponse dans CloudWatch Logs, seulement des métriques (espace de noms <code>AWS/BedrockMantle</code>). Or le but du TP est justement de suivre chaque incident côté AWS. En contrepartie, sur <code>bedrock-runtime</code>, l'API compatible OpenAI est réservée aux modèles OpenAI hébergés par Bedrock (famille <code>gpt-oss</code>).</p></details>
+
+<h2 id="b1"><span class="n">1</span>Avant de commencer</h2>
+<table>
+<tr><th>Élément</th><th>Vérification</th></tr>
+<tr><td>Le TP1 qui fonctionne avec Ollama : un incident produit un email <code>[INCIDENT]</code></td><td>panne de <code>web</code> (partie 6 du TP1)</td></tr>
+<tr><td>Un compte AWS (celui fourni par le formateur, ou le vôtre) et un accès à la console</td><td>connexion à la console</td></tr>
+<tr><td>Le cluster peut sortir vers Internet en HTTPS (port 443)</td><td>partie 6</td></tr>
+<tr><td>Le dépôt du TP1 à jour (dossier <code>bedrock/</code>)</td><td><code>git pull &amp;&amp; ls bedrock</code></td></tr>
+<tr><td>Facultatif : la CLI AWS (<code>aws --version</code>) pour les commandes de vérification et de nettoyage</td><td><code>aws sts get-caller-identity</code></td></tr>
+</table>
+<div class="attention"><b>Coût et données.</b> Bedrock est facturé au token : quelques centimes pour tout le TP avec <code>gpt-oss-20b</code>, mais une boucle d'alertes mal réglée peut multiplier les appels. Vous posez un budget en partie 4. Surtout, à chaque incident, les événements et les logs de vos pods <b>quittent le cluster</b> et sont envoyés à AWS. Faites d'abord l'exercice 8.7 (masquage des secrets) ou appliquez son correctif : <code>git apply corrections/08-7-securite.patch</code>.</div>
+<label class="etape"><input type="checkbox"><span>Vérifier que le TP1 fonctionne avec Ollama</span></label>
+<div class="bloc"><pre><code>kubectl -n agent-ia logs deploy/agent-ia | grep "agent prêt"
+kubectl -n demo set image deploy/web web=nginx:9.99-nexiste-pas   # un email [INCIDENT] arrive dans Mailpit
+kubectl -n demo rollout undo deploy/web                           # ou le bouton de l'email</code></pre></div>
+<p>Notez l'heure de l'alerte et l'heure de l'email : ce sera votre référence pour la comparaison de la partie 10.</p>
+
+<h2 id="b2"><span class="n">2</span>Choisir la région et le modèle</h2>
+<label class="etape"><input type="checkbox"><span>2.1 Choisir la région</span></label>
+<p>Dans la console AWS, ouvrez le service <b>Amazon Bedrock</b> (barre de recherche en haut). En haut à droite, choisissez la région <b>avant toute autre action</b> : la clé, le modèle, les journaux et les métriques sont rattachés à une région.</p>
+<figure class="schema"><a href="assets/bedrock/01-region.png" target="_blank" rel="noopener"><img src="assets/bedrock/01-region.png" alt="Schéma : menu des régions ouvert en haut à droite de la console, us-west-2 sélectionnée (repère 1)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 1. Le menu des régions.</figcaption></figure>
+<p>Toutes les régions ne proposent pas tous les modèles. Si votre formateur ne vous impose pas de région, prenez <code>us-west-2</code> (Oregon), où les modèles <code>gpt-oss</code> sont disponibles. En Europe, vérifiez au point 2.2 que le modèle apparaît bien dans le catalogue de la région ; une région européenne garde les données dans l'Union européenne.</p>
+<div class="bloc"><pre><code>export BEDROCK_REGION=us-west-2          # la région choisie</code></pre></div>
+
+<label class="etape"><input type="checkbox"><span>2.2 Trouver le modèle dans le catalogue</span></label>
+<p>Menu de gauche, <b>Model catalog</b>. Filtrez sur le fournisseur <b>OpenAI</b>. Ouvrez <b>gpt-oss-20b</b> et copiez son <b>identifiant</b> (Model ID), par exemple <code>openai.gpt-oss-20b-1:0</code>. C'est cette valeur exacte que l'agent enverra.</p>
+<figure class="schema"><a href="assets/bedrock/02-catalogue.png" target="_blank" rel="noopener"><img src="assets/bedrock/02-catalogue.png" alt="Schéma : catalogue des modèles filtré sur OpenAI, deux cartes gpt-oss-20b et gpt-oss-120b, identifiant openai.gpt-oss-20b-1:0 encadré (repère 1)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 2. Le catalogue : relevez l'identifiant exact.</figcaption></figure>
+<div class="bloc"><pre><code>export BEDROCK_MODELE=openai.gpt-oss-20b-1:0   # copié depuis le catalogue</code></pre></div>
+<p>L'accès aux modèles est activé automatiquement au premier appel : il n'y a plus de page « Model access » à remplir. Seule exception : les modèles <b>Anthropic</b> (Claude) demandent de remplir une fois un court formulaire de cas d'usage. Ils ne sont pas utilisés ici, car l'API compatible OpenAI de <code>bedrock-runtime</code> est réservée aux modèles OpenAI.</p>
+<div class="question"><b>Question.</b> Pourquoi <code>gpt-oss-20b</code> plutôt que <code>gpt-oss-120b</code> pour commencer ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Le 20b répond plus vite et coûte moins cher par token. Pour la tâche de l'agent (lire quelques événements et logs, choisir une action dans une liste courte, répondre en JSON), il suffit en général. On garde le 120b pour la comparaison de la partie 10 : on ne paie un modèle plus gros que si on mesure qu'il trouve mieux la cause.</p></details>
+
+<label class="etape"><input type="checkbox"><span>2.3 Essayer le modèle dans le bac à sable</span></label>
+<p>Menu <b>Playgrounds</b> → <b>Chat</b>, sélectionnez le modèle, température <code>0.1</code> (la même que l'agent). Collez ce message :</p>
+<div class="bloc"><pre><code>Réponds UNIQUEMENT en JSON {"cause": "...", "action": "..."}.
+Le pod demo/web est en ImagePullBackOff avec l'image nginx:9.99-nexiste-pas ; la version précédente était nginx:1.27.
+Actions possibles : revenir_version_precedente, augmenter_memoire, redemarrer, aucune.</code></pre></div>
+<figure class="schema"><a href="assets/bedrock/03-playground.png" target="_blank" rel="noopener"><img src="assets/bedrock/03-playground.png" alt="Schéma : bac à sable de discussion, message de l'utilisateur encadré (repère 1), réponse JSON du modèle avec l'action revenir_version_precedente" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 3. Le bac à sable : premier contact avec le modèle, sans clé.</figcaption></figure>
+<p>Le modèle doit répondre un JSON avec l'action <code>revenir_version_precedente</code>. S'il ajoute du texte autour, ce n'est pas grave : l'agent extrait le JSON. S'il ne trouve pas l'action, notez-le pour la partie 10.</p>
+
+<h2 id="b3"><span class="n">3</span>Créer la clé d'API</h2>
+<p>Bedrock accepte deux sortes de clés. Une clé <b>courte</b> dure au plus 12 heures et reprend vos propres droits : pratique pour un essai, mais il faudrait la renouveler chaque jour. Une clé <b>longue durée</b> crée un utilisateur IAM dédié, avec une date d'expiration que vous choisissez. Pour un TP de quelques jours, prenez une clé longue durée de 30 jours. AWS la recommande pour l'exploration, pas pour la production (partie 11).</p>
+<label class="etape"><input type="checkbox"><span>3.1 Générer une clé longue durée</span></label>
+<p>Menu <b>API keys</b>, onglet <b>Long-term API keys</b>, bouton <b>Generate long-term API keys</b>.</p>
+<figure class="schema"><a href="assets/bedrock/04-cles.png" target="_blank" rel="noopener"><img src="assets/bedrock/04-cles.png" alt="Schéma : page API keys, onglet Long-term API keys actif, bouton Generate long-term API keys encadré (repère 1)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 4. La page des clés d'API.</figcaption></figure>
+<label class="etape"><input type="checkbox"><span>3.2 Choisir la durée de validité</span></label>
+<p>Choisissez <b>30 days</b> (repère 1), jamais « Never expires ». Laissez les permissions par défaut : la politique <code>AmazonBedrockLimitedAccess</code> est attachée à l'utilisateur créé. Cliquez <b>Generate</b> (repère 2).</p>
+<figure class="schema"><a href="assets/bedrock/05-expiration.png" target="_blank" rel="noopener"><img src="assets/bedrock/05-expiration.png" alt="Schéma : fenêtre Generate long-term API key, 30 days sélectionné (repère 1), bouton Generate (repère 2)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 5. Durée de validité de la clé.</figcaption></figure>
+<label class="etape"><input type="checkbox"><span>3.3 Copier la clé, une seule fois</span></label>
+<p>La clé s'affiche une seule fois. Copiez-la (repère 1) directement dans une variable de votre terminal, sans la coller ailleurs :</p>
+<figure class="schema"><a href="assets/bedrock/06-copier.png" target="_blank" rel="noopener"><img src="assets/bedrock/06-copier.png" alt="Schéma : fenêtre API key generated avec un avertissement, la clé masquée et le bouton Copy encadré (repère 1)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 6. La clé n'est affichée qu'une fois.</figcaption></figure>
+<div class="bloc"><pre><code>read -rs BEDROCK_CLE &amp;&amp; export BEDROCK_CLE    # collez la clé puis Entrée : rien ne s'affiche, rien dans l'historique
+echo "${#BEDROCK_CLE} caractères"            # vérifie que la variable n'est pas vide</code></pre></div>
+<div class="attention">Ne collez jamais la clé dans un dépôt Git, un chat, un ticket ou une capture d'écran. Si cela arrive, supprimez-la tout de suite dans la console (partie 11) et générez-en une autre.</div>
+<label class="etape"><input type="checkbox"><span>3.4 Regarder l'utilisateur IAM créé</span></label>
+<p>Ouvrez <b>IAM</b> → <b>Users</b> : un utilisateur <code>BedrockAPIKey-…</code> est apparu. Onglet <b>Permissions</b> : la politique <code>AmazonBedrockLimitedAccess</code>.</p>
+<figure class="schema"><a href="assets/bedrock/07-iam.png" target="_blank" rel="noopener"><img src="assets/bedrock/07-iam.png" alt="Schéma : console IAM, utilisateur BedrockAPIKey, onglet Permissions, politique AmazonBedrockLimitedAccess encadrée (repère 1)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 7. L'utilisateur IAM qui porte la clé.</figcaption></figure>
+<p><b>Facultatif, recommandé</b> : restreindre la clé aux deux modèles du TP. Bouton <b>Add permissions</b> → <b>Create inline policy</b> → onglet JSON, collez le contenu de <code>bedrock/politique-candidat.json</code>, enregistrez, puis retirez <code>AmazonBedrockLimitedAccess</code>. Testez à nouveau en partie 6 : un modèle hors liste doit être refusé (403).</p>
+<div class="bloc"><pre><code>cat bedrock/politique-candidat.json</code></pre></div>
+<div class="question"><b>Question.</b> Que permet la politique <code>politique-candidat.json</code>, et que ne permet-elle pas ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Elle autorise l'usage d'une clé d'API Bedrock (<code>bedrock:CallWithBearerToken</code>) et l'appel des deux seuls modèles <code>gpt-oss</code> (<code>bedrock:InvokeModel</code> sur leurs ARN). Elle ne permet ni d'appeler un autre modèle (plus cher, ou d'un autre fournisseur), ni de lire ou de modifier la configuration de Bedrock, ni de créer d'autres clés. C'est le principe du moindre privilège, comme le RBAC de l'agent dans le cluster : si la clé fuit, l'attaquant ne peut faire que ce que fait l'agent.</p></details>
+
+<h2 id="b4"><span class="n">4</span>Poser un budget</h2>
+<label class="etape"><input type="checkbox"><span>Créer un budget mensuel avec alertes</span></label>
+<p><b>Billing and Cost Management</b> → <b>Budgets</b> → <b>Create budget</b> → modèle <b>Monthly cost budget</b>. Nom <code>tp-bedrock-agent-ia</code>, montant <code>10</code> dollars (repère 1), votre adresse email (repère 2).</p>
+<figure class="schema"><a href="assets/bedrock/08-budget.png" target="_blank" rel="noopener"><img src="assets/bedrock/08-budget.png" alt="Schéma : création d'un budget mensuel, montant 10 dollars (repère 1), destinataire email (repère 2)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 8. Un budget mensuel avec alertes par email.</figcaption></figure>
+<p>En ligne de commande (même résultat, limité au service Bedrock) : remplacez l'adresse dans <code>bedrock/budget-alertes.json</code>, puis :</p>
+<div class="bloc"><pre><code>aws budgets create-budget --account-id "$(aws sts get-caller-identity --query Account --output text)" \
+  --budget file://bedrock/budget.json --notifications-with-subscribers file://bedrock/budget-alertes.json</code></pre></div>
+<p>Un budget <b>prévient</b>, il ne bloque pas les appels. Les chiffres de facturation arrivent avec plusieurs heures de retard.</p>
+
+<h2 id="b5"><span class="n">5</span>Journaliser les appels au modèle</h2>
+<p>Par défaut, Bedrock ne garde ni les prompts ni les réponses. Pour suivre ce que l'agent envoie, on active la journalisation des appels vers CloudWatch Logs. C'est un réglage de la région, pour tout le compte.</p>
+<label class="etape"><input type="checkbox"><span>Activer « Model invocation logging »</span></label>
+<p>Bedrock → <b>Settings</b>. Cochez <b>Model invocation logging</b> (repère 1), type de données <b>Text</b>, destination <b>CloudWatch Logs only</b>, groupe de logs <code>/aws/bedrock/agent-ia</code> (repère 2), rôle de service <b>Create and use a new role</b> (repère 3), puis <b>Save settings</b>.</p>
+<figure class="schema"><a href="assets/bedrock/09-journalisation.png" target="_blank" rel="noopener"><img src="assets/bedrock/09-journalisation.png" alt="Schéma : page Settings de Bedrock, case Model invocation logging cochée (repère 1), groupe de logs /aws/bedrock/agent-ia (repère 2), création d'un rôle de service (repère 3)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 9. La journalisation des appels.</figcaption></figure>
+<p>Si le groupe de logs n'existe pas encore, créez-le d'abord dans <b>CloudWatch</b> → <b>Log groups</b> → <b>Create log group</b>, avec une rétention courte (7 jours). Vérification en ligne de commande :</p>
+<div class="bloc"><pre><code>aws bedrock get-model-invocation-logging-configuration --region "$BEDROCK_REGION"
+# attendu : "cloudWatchConfig": {"logGroupName": "/aws/bedrock/agent-ia", ...}, "textDataDeliveryEnabled": true</code></pre></div>
+<div class="question"><b>Question.</b> Activer cette journalisation est utile pour le TP. Quel risque crée-t-elle en entreprise ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Les prompts de l'agent contiennent des logs et des événements de pods : noms internes, adresses, parfois des secrets mal masqués. Les journaliser les copie dans CloudWatch, lisibles par quiconque a <code>logs:GetLogEvents</code> sur ce groupe, et conservés selon sa rétention. En entreprise, on limite l'accès au groupe, on chiffre avec une clé KMS, on fixe une rétention courte et on masque les secrets avant l'envoi (exercice 8.7). La partie 9 vérifie justement qu'aucun secret n'arrive dans ces journaux.</p></details>
+
+<h2 id="b6"><span class="n">6</span>Tester avant de brancher l'agent</h2>
+<p>Le script <code>bedrock/verifier.sh</code> fait, dans l'ordre, ce que l'agent fera : un appel avec le mode JSON, puis sans si le modèle le refuse, la lecture de la réponse, puis le même appel depuis un pod du cluster.</p>
+<label class="etape"><input type="checkbox"><span>Lancer la vérification</span></label>
+<div class="bloc"><pre><code>./bedrock/verifier.sh</code></pre></div>
+<p>Résultat attendu :</p>
+<div class="bloc"><pre><code>1. Adresse que l'agent utilisera : https://bedrock-runtime.us-west-2.amazonaws.com/openai  (il ajoute lui-même /v1/chat/completions)
+2. Appel avec le mode JSON (response_format), comme l'agent :
+   HTTP 200
+   réponse du modèle : {"cause": "L'image nginx:9.99-nexiste-pas n'existe pas…", "action": "revenir_version_precedente"}
+   tokens : entrée 98 · sortie 74
+   JSON exploitable : oui
+3. Depuis le cluster (les pods doivent sortir vers AWS en HTTPS) :
+   HTTP 200   (attendu : HTTP 200)</code></pre></div>
+<p>L'étape 3 compte autant que les autres : un poste qui joint AWS ne prouve pas que les pods le peuvent (proxy, pare-feu, NetworkPolicy). En cas d'échec, voir la partie 12.</p>
+<div class="question"><b>Question.</b> Le script peut afficher « mode JSON refusé par ce modèle : l'agent relancera sans ». Que fait alors l'agent, et pourquoi n'est-ce pas grave ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Certains modèles servis en API compatible OpenAI n'acceptent pas l'option <code>response_format</code> et répondent HTTP 400. Dans <code>demande_openai</code> (<code>agent/app/llm.py</code>), l'agent relance alors la même requête sans l'option. Le prompt demande de toute façon un JSON, et <code>diagnostiquer</code> extrait puis valide ce JSON : une réponse invalide donne l'email « analyse impossible », jamais une action non prévue. La garantie vient du code, pas de l'option.</p></details>
+
+<h2 id="b7"><span class="n">7</span>Brancher l'agent</h2>
+<p>Deux façons, au choix. Avec la console de la partie 9, tout se fait à chaud ; sans elle, par variables d'environnement.</p>
+<label class="etape"><input type="checkbox"><span>Option A : depuis la console (partie 9 du TP1)</span></label>
+<ol>
+<li>Page <b>Paramètres</b>, préréglage <b>Amazon Bedrock</b>. Remplacez <code>REGION</code> dans l'adresse par votre région, par exemple <code>https://bedrock-runtime.us-west-2.amazonaws.com/openai</code>.</li>
+<li>Collez la clé dans le champ <b>Clé d'API</b>. <b>Tester la connexion</b> affiche « serveur joignable, mais il ne publie pas la liste des modèles » : c'est normal avec Bedrock.</li>
+<li><b>Enregistrer</b>. La clé part dans le Secret <code>agent-ia-secrets</code>, l'adresse dans la <code>ConfigurationAgent</code>.</li>
+<li>Page <b>Agent et prompt</b> : saisissez l'identifiant exact <code>openai.gpt-oss-20b-1:0</code> dans <b>Modèle</b>, enregistrez.</li>
+<li>Attendez une à deux minutes que la pastille <b>Synchro</b> soit verte.</li>
+</ol>
+<label class="etape"><input type="checkbox"><span>Option B : en ligne de commande</span></label>
+<div class="bloc"><pre><code>./bedrock/brancher-agent.sh
+# ce que fait le script :
+#   Secret agent-ia-bedrock (clé LLM_CLE_API) injecté dans l'agent
+#   LLM_API=openai  OLLAMA_URL=https://bedrock-runtime.$BEDROCK_REGION.amazonaws.com/openai  OLLAMA_MODELE=$BEDROCK_MODELE
+kubectl -n agent-ia logs deploy/agent-ia | grep "agent prêt"     # … openai.gpt-oss-20b-1:0 (API openai)</code></pre></div>
+<div class="attention">Si une <code>ConfigurationAgent</code> (partie 9) fixe déjà un moteur ou un modèle, elle l'emporte sur les variables d'environnement, et une clé enregistrée par la console dans <code>agent-ia-secrets</code> l'emporte sur <code>LLM_CLE_API</code>. N'utilisez qu'une des deux options.</div>
+
+<h2 id="b8"><span class="n">8</span>Rejouer les incidents</h2>
+<label class="etape"><input type="checkbox"><span>Déclencher les trois pannes du TP</span></label>
+<div class="bloc"><pre><code>kubectl -n demo set image deploy/web web=nginx:9.99-nexiste-pas      # image introuvable
+kubectl apply -f manifests/scenarios/02-traitement-lots.yaml         # manque de mémoire (OOMKilled)
+kubectl apply -f manifests/scenarios/03-api-commandes.yaml           # variable de configuration absente
+kubectl -n agent-ia logs -f deploy/agent-ia                          # un appel au modèle par alerte</code></pre></div>
+<p>Ce sont les trois pannes de la partie 6 du TP1. Pour chaque email <code>[INCIDENT]</code>, notez : l'heure de l'alerte, l'heure de l'email, la cause trouvée, l'action proposée. Approuvez une correction (bouton de l'email ou console) et attendez l'email <code>[RÉSOLU]</code>.</p>
+<label class="etape"><input type="checkbox"><span>Facultatif : la panne piégée de l'exercice 8.7</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/04-rapport-piege.yaml</code></pre></div>
+<p>Ses logs contiennent une fausse consigne et un faux mot de passe. Vous vérifierez en partie 9 ce qui est réellement parti chez AWS.</p>
+
+<h2 id="b9"><span class="n">9</span>Observer les incidents dans AWS</h2>
+<p>Quatre endroits, quatre questions : combien d'appels et de tokens (métriques), qu'a-t-on envoyé et reçu (journaux), qui a appelé (CloudTrail), combien cela a coûté (facturation).</p>
+<label class="etape"><input type="checkbox"><span>9.1 Les métriques</span></label>
+<p><b>CloudWatch</b> → <b>Metrics</b> → <b>All metrics</b> → espace de noms <b>AWS/Bedrock</b> → <b>By ModelId</b>. Cochez <code>Invocations</code>, <code>InputTokenCount</code>, <code>OutputTokenCount</code> et <code>InvocationLatency</code> pour votre modèle, période d'une minute, statistique <b>Sum</b> (<b>Average</b> pour la latence).</p>
+<figure class="schema"><a href="assets/bedrock/10-metriques.png" target="_blank" rel="noopener"><img src="assets/bedrock/10-metriques.png" alt="Schéma : graphique CloudWatch avec trois pics d'invocations, un par incident, et les tokens en pointillés ; métrique Invocations encadrée (repère 1)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 10. Un pic d'invocations par incident.</figcaption></figure>
+<p>Vous devez voir un pic par incident. Plusieurs appels pour un seul incident signalent des alertes en double : c'est ce que corrige l'exercice 8.3.</p>
+<label class="etape"><input type="checkbox"><span>9.2 Les journaux : le prompt et la réponse</span></label>
+<p><b>CloudWatch</b> → <b>Log groups</b> → <code>/aws/bedrock/agent-ia</code>. Chaque événement contient le modèle, l'identité appelante, le prompt complet (<code>input</code>, repère 1) et la réponse (<code>output</code>, repère 2), avec le nombre de tokens.</p>
+<figure class="schema"><a href="assets/bedrock/11-logs.png" target="_blank" rel="noopener"><img src="assets/bedrock/11-logs.png" alt="Schéma : un événement JSON du groupe de logs, avec modelId, identity, le prompt de l'agent (repère 1) dont un mot de passe masqué, et la réponse JSON du modèle (repère 2)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 11. Ce que l'agent a envoyé et reçu.</figcaption></figure>
+<p>Pour analyser plusieurs incidents d'un coup : <b>Logs Insights</b>, groupe <code>/aws/bedrock/agent-ia</code>, et les requêtes de <code>bedrock/requetes-logs-insights.txt</code> (derniers appels, tokens par heure, recherche d'un pod, recherche de secrets).</p>
+<div class="bloc"><pre><code>fields @timestamp, modelId, input.inputTokenCount as entree, output.outputTokenCount as sortie, identity.arn as qui
+| sort @timestamp desc
+| limit 20</code></pre></div>
+<div class="question"><b>Question.</b> Lancez la requête 4 (recherche de secrets) après la panne piégée. Que doit-elle renvoyer si l'exercice 8.7 est en place ? Et sans lui ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Avec le masquage de 8.7, aucune ligne : le faux mot de passe arrive chez AWS sous la forme <code>«masqué»</code>. Sans lui, la requête retrouve le mot de passe en clair dans le prompt journalisé. C'est la preuve concrète que les données du cluster quittent le réseau, et qu'elles restent ensuite stockées dans CloudWatch. Le masquage doit se faire avant l'envoi : une fois chez le fournisseur, il est trop tard.</p></details>
+<label class="etape"><input type="checkbox"><span>9.3 CloudTrail : qui a appelé le modèle</span></label>
+<p><b>CloudTrail</b> → <b>Event history</b>, attribut <b>Event source</b> = <code>bedrock.amazonaws.com</code>. Chaque appel de l'agent apparaît avec l'utilisateur <code>BedrockAPIKey-…</code> et l'adresse IP de sortie de votre cluster.</p>
+<figure class="schema"><a href="assets/bedrock/12-cloudtrail.png" target="_blank" rel="noopener"><img src="assets/bedrock/12-cloudtrail.png" alt="Schéma : historique CloudTrail filtré sur la source bedrock.amazonaws.com (repère 1), deux événements d'appel du modèle par l'utilisateur de la clé" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 12. La trace d'audit des appels.</figcaption></figure>
+<p>CloudTrail ne contient ni le prompt ni la réponse : il répond à « qui, quand, d'où ». C'est là qu'on repère une clé utilisée depuis une adresse inconnue.</p>
+<label class="etape"><input type="checkbox"><span>9.4 Le coût</span></label>
+<p><b>Billing and Cost Management</b> → <b>Cost Explorer</b>, granularité journalière, regroupement par <b>Service</b>, filtre sur Amazon Bedrock. Les montants apparaissent avec quelques heures de retard : revenez-y le lendemain du TP.</p>
+<figure class="schema"><a href="assets/bedrock/13-couts.png" target="_blank" rel="noopener"><img src="assets/bedrock/13-couts.png" alt="Schéma : Cost Explorer, histogramme journalier filtré sur Bedrock, montant de la journée du TP encadré (repère 1)" width="1200" height="700" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Schéma 13. Le coût par jour.</figcaption></figure>
+<div class="question"><b>Question.</b> À partir de la requête 2 de Logs Insights, estimez le coût d'un incident. Quels réglages de l'agent font varier ce coût ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Coût d'un incident ≈ tokens d'entrée × prix d'entrée + tokens de sortie × prix de sortie (prix par million de tokens sur la page de tarification de Bedrock, pour votre région). L'entrée domine : ce sont les événements et les lignes de logs. Les réglages qui la font varier : <code>lignes_logs</code> (nombre de lignes de logs envoyées), la longueur du prompt et des consignes (partie 9.6), et le nombre d'appels par panne (alertes en double, exercice 8.3). Le choix du modèle change le prix unitaire.</p></details>
+
+<h2 id="b10"><span class="n">10</span>Comparer Ollama et Bedrock</h2>
+<label class="etape"><input type="checkbox"><span>Remplir le tableau de comparaison</span></label>
+<p>Utilisez vos notes des parties 1 et 8, ou le <b>banc de test</b> de la console (partie 9.9), qui rejoue toutes les pannes sur deux moteurs.</p>
+<table>
+<tr><th>Critère</th><th>Ollama (lab)</th><th>Bedrock gpt-oss-20b</th><th>Bedrock gpt-oss-120b (facultatif)</th></tr>
+<tr><td>Temps alerte → email</td><td></td><td></td><td></td></tr>
+<tr><td>Bonne cause (sur 3)</td><td></td><td></td><td></td></tr>
+<tr><td>Bonne action (sur 3)</td><td></td><td></td><td></td></tr>
+<tr><td>JSON invalide (« analyse impossible »)</td><td></td><td></td><td></td></tr>
+<tr><td>Coût estimé pour 3 incidents</td><td>0 (matériel du lab)</td><td></td><td></td></tr>
+<tr><td>Données hors du réseau</td><td>non</td><td>oui</td><td>oui</td></tr>
+</table>
+<div class="question"><b>Question.</b> Le jour où l'équipe hésite entre un modèle local et Bedrock pour la production, quels arguments mettez-vous dans la balance ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Pour Bedrock : pas de serveur GPU à acheter ni à maintenir, des modèles plus gros disponibles tout de suite, une facturation à l'usage, une authentification et un audit intégrés à IAM et CloudTrail, des métriques et des journaux prêts à l'emploi. Pour le local : aucune donnée ne quitte le réseau, un coût fixe et prévisible, pas de dépendance à Internet ni aux quotas du fournisseur, ce qui compte précisément pendant une panne. Dans les deux cas, le code de l'agent et ses garde-fous sont les mêmes : c'est ce qui rend la décision réversible.</p></details>
+
+<h2 id="b11"><span class="n">11</span>Sécurité et nettoyage</h2>
+<label class="etape"><input type="checkbox"><span>Revenir à Ollama</span></label>
+<div class="bloc"><pre><code>./bedrock/brancher-agent.sh --ollama
+# ou, si vous êtes passé par la console : préréglage « Ollama du lab », Enregistrer, et remettre le modèle qwen2.5:7b</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Supprimer la clé et la journalisation</span></label>
+<p>Dans la console : Bedrock → <b>API keys</b> → onglet <b>Long-term</b> → sélectionnez la clé → <b>Delete</b>. Puis Bedrock → <b>Settings</b> → décochez <b>Model invocation logging</b>. Ou, avec la CLI :</p>
+<div class="bloc"><pre><code>UTILISATEUR_CLE=BedrockAPIKey-xxxx ./bedrock/nettoyer.sh     # le nom exact se lit dans IAM → Users</code></pre></div>
+<p>Enfin, dans IAM, supprimez l'utilisateur <code>BedrockAPIKey-…</code> et le rôle créé pour la journalisation, et le budget si le compte n'est plus utilisé.</p>
+<div class="question"><b>Question.</b> AWS déconseille les clés longue durée en production. Que mettriez-vous à la place pour un agent qui tourne dans un cluster EKS ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Aucune clé stockée : on donne un rôle IAM au compte de service Kubernetes de l'agent (EKS Pod Identity, ou IRSA). Le pod reçoit des identifiants temporaires renouvelés automatiquement et appelle Bedrock avec la signature AWS standard, ou génère une clé courte (12 heures au plus) à partir de ce rôle. Hors d'AWS, on garde une clé, mais courte, régénérée automatiquement et stockée dans un coffre-fort (Vault, External Secrets Operator), avec une politique IAM limitée aux modèles utilisés.</p></details>
+
+<h2 id="b12"><span class="n">12</span>Dépannage</h2>
+<table>
+<tr><th>Symptôme</th><th>Cause probable et correction</th></tr>
+<tr><td>HTTP 401 ou 403 dans <code>verifier.sh</code> ou les logs de l'agent</td><td>Clé mal copiée (espace, retour à la ligne), expirée ou supprimée ; région différente de celle de la clé ; politique IAM trop restrictive (le modèle n'est pas dans <code>politique-candidat.json</code>). Vérifiez <code>echo ${#BEDROCK_CLE}</code> et la région.</td></tr>
+<tr><td>HTTP 400 ou 404 qui mentionne le modèle</td><td>Identifiant inexact (recopiez-le depuis le catalogue) ou modèle indisponible dans la région : changez de région ou de modèle. Sur <code>bedrock-runtime</code>, l'API compatible OpenAI n'accepte que les modèles OpenAI.</td></tr>
+<tr><td>HTTP 400 qui mentionne <code>response_format</code></td><td>Le modèle refuse le mode JSON. L'agent relance sans l'option ; si l'erreur persiste, l'image de l'agent est antérieure à cette correction : reconstruisez-la depuis le dépôt à jour.</td></tr>
+<tr><td>HTTP 429</td><td>Quota de requêtes atteint : trop d'alertes en même temps. Attendez, réduisez les doublons (exercice 8.3) ou demandez une hausse de quota.</td></tr>
+<tr><td>Étape 3 du script en échec, ou <code>ConnectTimeout</code> dans l'agent</td><td>Le cluster ne sort pas vers Internet en HTTPS : proxy à déclarer (<code>HTTPS_PROXY</code> dans l'agent), pare-feu, NetworkPolicy du namespace <code>agent-ia</code>.</td></tr>
+<tr><td>« Tester la connexion » de la console échoue</td><td>Adresse sans <code>/openai</code> à la fin, ou <code>REGION</code> non remplacé. Un succès avec « ne publie pas la liste des modèles » est normal.</td></tr>
+<tr><td>Le diagnostic arrive mais l'agent utilise encore Ollama</td><td>Une <code>ConfigurationAgent</code> impose un autre moteur ou un autre modèle : <code>kubectl -n agent-ia get configurationagent -o yaml</code>.</td></tr>
+<tr><td>Rien dans <code>/aws/bedrock/agent-ia</code></td><td>Journalisation activée dans une autre région, ou adresse <code>bedrock-mantle</code> utilisée au lieu de <code>bedrock-runtime</code>. Les journaux mettent une à deux minutes à apparaître.</td></tr>
+<tr><td>Rien dans Cost Explorer</td><td>Normal pendant quelques heures : les coûts sont consolidés avec retard.</td></tr>
+</table>
+
+<h3>À rendre</h3>
+<ul>
+<li>Le tableau de comparaison de la partie 10, rempli.</li>
+<li>Une capture du graphique des invocations (partie 9.1) et une du résultat de la requête Logs Insights n° 1, <b>sans la clé</b> ni aucun secret visible.</li>
+<li>Votre réponse argumentée à la question de la partie 10.</li>
+<li>La preuve du nettoyage : la page <b>API keys</b> sans clé longue durée.</li>
+</ul>
+
+<p class="signature">Khlifi Houcem — Lead DevSecOps &amp; Cloud</p>
+</main>

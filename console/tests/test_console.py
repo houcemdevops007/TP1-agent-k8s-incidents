@@ -161,3 +161,16 @@ def test_operateur(monkeypatch):
     assert patch.status["version"] == 1
     operateur.supprimer_regle(name="pod-pending", namespace="agent-ia", logger=log)
     assert appliques[-1] == ("delete", "agent-ia-agent-ia-pod-pending")
+
+
+def test_moteur_sans_liste_de_modeles(monkeypatch):
+    """Amazon Bedrock répond 404 sur /v1/models : le moteur est joignable, la liste est simplement vide."""
+    class Reponse:
+        status_code = 404
+        def raise_for_status(self):
+            raise AssertionError("ne doit pas être appelé sur un 404")
+    vus = []
+    monkeypatch.setattr(web.httpx, "get", lambda url, **k: vus.append((url, k.get("headers"))) or Reponse())
+    ok, modeles = web._llm_modeles("openai", "https://bedrock-runtime.us-west-2.amazonaws.com/openai/", "cle-test")
+    assert (ok, modeles) == (True, [])
+    assert vus == [("https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1/models", {"Authorization": "Bearer cle-test"})]

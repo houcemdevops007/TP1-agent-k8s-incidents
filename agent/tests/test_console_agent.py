@@ -143,6 +143,7 @@ def test_format_openai(monkeypatch):
     vu = {}
 
     class Reponse:
+        status_code, text = 200, "{}"
         def raise_for_status(self):
             pass
         def json(self):
@@ -155,3 +156,26 @@ def test_format_openai(monkeypatch):
     llm.demande_openai([{"role": "user", "content": "x"}], "qwen", 0.1, "http://vllm:8000/", "cle")
     assert vu["url"] == "http://vllm:8000/v1/chat/completions" and vu["headers"] == {"Authorization": "Bearer cle"}
     assert vu["corps"]["response_format"] == {"type": "json_object"}
+
+
+def test_format_openai_sans_mode_json(monkeypatch):
+    """Moteur qui refuse response_format (400) : on relance sans l'option."""
+    corps_envoyes = []
+
+    class Reponse:
+        def __init__(self, statut, texte):
+            self.status_code, self.text = statut, texte
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(self.text)
+        def json(self):
+            return {"choices": [{"message": {"content": "{}"}}]}
+
+    def faux_post(url, headers, json, timeout):
+        corps_envoyes.append(dict(json))
+        if "response_format" in json:
+            return Reponse(400, '{"error": "response_format is not supported for this model"}')
+        return Reponse(200, "{}")
+    monkeypatch.setattr(llm.httpx, "post", faux_post)
+    assert llm.demande_openai([], "openai.gpt-oss-20b-1:0", 0.1, "https://bedrock-runtime.us-west-2.amazonaws.com/openai", "k") == "{}"
+    assert "response_format" in corps_envoyes[0] and "response_format" not in corps_envoyes[1]

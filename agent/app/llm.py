@@ -56,13 +56,15 @@ def demande_ollama(messages: list[dict], modele: str, temperature: float, url: s
 
 def demande_openai(messages: list[dict], modele: str, temperature: float, url: str, cle: str = "") -> str:
     """Même demande au format OpenAI : quatre différences seulement (adresse, format JSON, température, réponse)."""
-    r = httpx.post(
-        f"{url.rstrip('/')}/v1/chat/completions",
-        headers={"Authorization": f"Bearer {cle}"} if cle else {},
-        json={"model": modele, "messages": messages, "temperature": temperature,
-              "response_format": {"type": "json_object"}},
-        timeout=config.OLLAMA_TIMEOUT_S,
-    )
+    corps = {"model": modele, "messages": messages, "temperature": temperature,
+             "response_format": {"type": "json_object"}}
+    entetes = {"Authorization": f"Bearer {cle}"} if cle else {}
+    r = httpx.post(f"{url.rstrip('/')}/v1/chat/completions", headers=entetes, json=corps, timeout=config.OLLAMA_TIMEOUT_S)
+    if r.status_code == 400 and "response_format" in r.text:
+        # certains moteurs ou modèles (Bedrock selon le modèle…) refusent le mode JSON : le prompt l'exige déjà,
+        # et la réponse est vérifiée ensuite ; on relance sans l'option
+        corps.pop("response_format")
+        r = httpx.post(f"{url.rstrip('/')}/v1/chat/completions", headers=entetes, json=corps, timeout=config.OLLAMA_TIMEOUT_S)
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
 

@@ -1,0 +1,7 @@
+{
+  "BudgetName": "tp-bedrock-agent-ia",
+  "BudgetLimit": {"Amount": "10", "Unit": "USD"},
+  "TimeUnit": "MONTHLY",
+  "BudgetType": "COST",
+  "CostFilters": {"Service": ["Amazon Bedrock"]}
+}

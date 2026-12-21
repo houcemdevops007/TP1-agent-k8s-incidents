@@ -64,3 +64,12 @@ def lecture_guidee() -> str:
 source = (RACINE / "tp/source.html").read_text()
 (RACINE / "index.html").write_text(source.replace("{{fichiers}}", lecture_guidee()))
 print("index.html généré")
+
+# Annexe Bedrock : même style (en-tête et script de source.html), contenu de tp/bedrock.frag.html.
+debut, fin = source.index('<header class="tete">'), source.index("<script>")
+tete = source[:debut].replace("<title>TP — Agent IA d'incidents Kubernetes</title>",
+                              "<title>TP — L'agent d'incidents avec Amazon Bedrock</title>")
+script = source[fin:].replace("var cle='tp1-agent-k8s-incidents'", "var cle='tp1-agent-k8s-incidents-bedrock'")
+assert tete != source[:debut] and script != source[fin:], "repères de source.html introuvables"
+(RACINE / "bedrock.html").write_text(tete + (RACINE / "tp/bedrock.frag.html").read_text() + "\n\n" + script)
+print("bedrock.html généré")
