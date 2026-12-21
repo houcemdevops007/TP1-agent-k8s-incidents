@@ -4,7 +4,7 @@
 #         ./bedrock/brancher-agent.sh --ollama                                               (revenir)
 set -euo pipefail
 if [ "${1:-}" = "--ollama" ]; then
-  kubectl -n agent-ia set env deploy/agent-ia LLM_API- OLLAMA_URL- OLLAMA_MODELE- LLM_CLE_API-
+  kubectl -n agent-ia set env deploy/agent-ia LLM_API- OLLAMA_URL- OLLAMA_MODELE- LLM_CLE_API- LLM_FORMAT_JSON-
   if kubectl -n agent-ia get configurationagent agent >/dev/null 2>&1; then
     kubectl -n agent-ia patch configurationagent agent --type merge -p '{"spec":{"modele":"qwen2.5:7b"}}'
     kubectl -n agent-ia patch configurationagent agent --type json -p '[{"op":"remove","path":"/spec/llm"}]' 2>/dev/null || true
@@ -18,7 +18,8 @@ fi
 kubectl -n agent-ia delete secret agent-ia-bedrock --ignore-not-found
 kubectl -n agent-ia create secret generic agent-ia-bedrock --from-literal=LLM_CLE_API="$BEDROCK_CLE"
 kubectl -n agent-ia set env deploy/agent-ia --from=secret/agent-ia-bedrock
-kubectl -n agent-ia set env deploy/agent-ia LLM_API=openai \
+# LLM_FORMAT_JSON=non : gpt-oss sur Bedrock rend un JSON cassé quand on lui impose le mode JSON (response_format)
+kubectl -n agent-ia set env deploy/agent-ia LLM_API=openai LLM_FORMAT_JSON=non \
   OLLAMA_URL="https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com/openai" OLLAMA_MODELE="$BEDROCK_MODELE"
 # Partie 9 faite ? La ConfigurationAgent l'emporte sur les variables : on la met à jour aussi (l'opérateur l'applique à chaud).
 if kubectl -n agent-ia get configurationagent agent >/dev/null 2>&1; then

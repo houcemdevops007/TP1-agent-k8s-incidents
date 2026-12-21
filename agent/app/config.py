@@ -14,6 +14,8 @@ OLLAMA_TIMEOUT_S = _int("OLLAMA_TIMEOUT_S", 120)
 # /v1/chat/completions : vLLM, llama.cpp, LM Studio, OpenRouter, OpenAI… et Ollama lui-même).
 # OLLAMA_URL est alors simplement l'adresse du moteur.
 LLM_API = os.environ.get("LLM_API", "ollama").lower()
+# API compatible OpenAI : demander le mode JSON (response_format) ? « non » pour les modèles qui le gèrent mal (gpt-oss sur Bedrock)
+LLM_FORMAT_JSON = os.environ.get("LLM_FORMAT_JSON", "oui").lower() != "non"
 
 SMTP_HOTE = os.environ.get("SMTP_HOTE", "mailpit.mailpit.svc")
 SMTP_PORT = _int("SMTP_PORT", 1025)

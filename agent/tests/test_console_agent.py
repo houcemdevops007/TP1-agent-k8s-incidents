@@ -147,7 +147,7 @@ def test_format_openai(monkeypatch):
         def raise_for_status(self):
             pass
         def json(self):
-            return {"choices": [{"message": {"content": "{}"}}]}
+            return {"choices": [{"message": {"content": '{"cause": "c", "action": "aucune"}'}}]}
 
     def faux_post(url, headers, json, timeout):
         vu.update(url=url, headers=headers, corps=json)
@@ -169,7 +169,7 @@ def test_format_openai_sans_mode_json(monkeypatch):
             if self.status_code >= 400:
                 raise RuntimeError(self.text)
         def json(self):
-            return {"choices": [{"message": {"content": "{}"}}]}
+            return {"choices": [{"message": {"content": '{"cause": "c", "action": "aucune"}'}}]}
 
     def faux_post(url, headers, json, timeout):
         corps_envoyes.append(dict(json))
@@ -177,7 +177,7 @@ def test_format_openai_sans_mode_json(monkeypatch):
             return Reponse(400, '{"error": "response_format is not supported for this model"}')
         return Reponse(200, "{}")
     monkeypatch.setattr(llm.httpx, "post", faux_post)
-    assert llm.demande_openai([], "openai.gpt-oss-20b-1:0", 0.1, "https://bedrock-runtime.us-west-2.amazonaws.com/openai", "k") == "{}"
+    assert llm.demande_openai([], "openai.gpt-oss-20b-1:0", 0.1, "https://bedrock-runtime.us-west-2.amazonaws.com/openai", "k") == '{"cause": "c", "action": "aucune"}'
     assert "response_format" in corps_envoyes[0] and "response_format" not in corps_envoyes[1]
 
 
@@ -190,3 +190,29 @@ def test_reponse_avec_raisonnement():
     assert sans_raisonnement('Voici : {"cause": "a", "action": "aucune", "parametres": {"x": 1}} fin') == \
         '{"cause": "a", "action": "aucune", "parametres": {"x": 1}}'
     assert sans_raisonnement('{"cause": "a", "action": "aucune"}') == '{"cause": "a", "action": "aucune"}'
+
+
+def test_mode_json_casse_relance_sans(monkeypatch):
+    """Cas réel gpt-oss sur Bedrock : avec response_format, le contenu final est {"{"} ; on relance sans l'option."""
+    corps_envoyes = []
+    bon = '<reasoning>ok</reasoning>{"cause": "image introuvable", "action": "revenir_version_precedente"}'
+
+    class Reponse:
+        status_code, text = 200, "{}"
+        def __init__(self, contenu):
+            self.contenu = contenu
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"choices": [{"message": {"content": self.contenu}}]}
+
+    def faux_post(url, headers, json, timeout):
+        corps_envoyes.append(dict(json))
+        return Reponse('<reasoning>We need JSON.</reasoning>{"{"}' if "response_format" in json else bon)
+    monkeypatch.setattr(llm.httpx, "post", faux_post)
+    texte = llm.demande_openai([], "openai.gpt-oss-20b-1:0", 0.1, "https://bedrock-runtime.us-west-2.amazonaws.com/openai", "k")
+    assert json.loads(texte)["action"] == "revenir_version_precedente" and len(corps_envoyes) == 2
+    monkeypatch.setattr(llm.config, "LLM_FORMAT_JSON", False)   # LLM_FORMAT_JSON=non : un seul appel, sans l'option
+    corps_envoyes.clear()
+    llm.demande_openai([], "m", 0.1, "https://x/openai", "k")
+    assert len(corps_envoyes) == 1 and "response_format" not in corps_envoyes[0]

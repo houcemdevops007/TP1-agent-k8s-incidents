@@ -57,17 +57,37 @@ def demande_ollama(messages: list[dict], modele: str, temperature: float, url: s
 
 def demande_openai(messages: list[dict], modele: str, temperature: float, url: str, cle: str = "") -> str:
     """Même demande au format OpenAI : quatre différences seulement (adresse, format JSON, température, réponse)."""
-    corps = {"model": modele, "messages": messages, "temperature": temperature,
-             "response_format": {"type": "json_object"}}
     entetes = {"Authorization": f"Bearer {cle}"} if cle else {}
-    r = httpx.post(f"{url.rstrip('/')}/v1/chat/completions", headers=entetes, json=corps, timeout=config.OLLAMA_TIMEOUT_S)
-    if r.status_code == 400 and "response_format" in r.text:
-        # certains moteurs ou modèles (Bedrock selon le modèle…) refusent le mode JSON : le prompt l'exige déjà,
-        # et la réponse est vérifiée ensuite ; on relance sans l'option
-        corps.pop("response_format")
-        r = httpx.post(f"{url.rstrip('/')}/v1/chat/completions", headers=entetes, json=corps, timeout=config.OLLAMA_TIMEOUT_S)
+
+    def appel(mode_json: bool):
+        corps = {"model": modele, "messages": messages, "temperature": temperature}
+        if mode_json:
+            corps["response_format"] = {"type": "json_object"}
+        return httpx.post(f"{url.rstrip('/')}/v1/chat/completions", headers=entetes, json=corps,
+                          timeout=config.OLLAMA_TIMEOUT_S)
+
+    mode_json = config.LLM_FORMAT_JSON
+    r = appel(mode_json)
+    if mode_json and r.status_code == 400 and "response_format" in r.text:
+        # certains moteurs ou modèles refusent le mode JSON : le prompt l'exige déjà, la réponse est vérifiée ensuite
+        mode_json, r = False, appel(False)
     r.raise_for_status()
-    return sans_raisonnement(r.json()["choices"][0]["message"]["content"] or "")
+    texte = sans_raisonnement(r.json()["choices"][0]["message"]["content"] or "")
+    if mode_json and not _json_valide(texte):
+        # gpt-oss sur Bedrock : avec le mode JSON, le modèle raisonne puis rend parfois un objet cassé ({"{"}) ;
+        # sans l'option, il écrit le JSON demandé par le prompt. Mettre LLM_FORMAT_JSON=non évite ce second appel.
+        r = appel(False)
+        r.raise_for_status()
+        texte = sans_raisonnement(r.json()["choices"][0]["message"]["content"] or "")
+    return texte
+
+
+def _json_valide(texte: str) -> bool:
+    try:
+        d = json.loads(texte)
+    except ValueError:
+        return False
+    return isinstance(d, dict) and "cause" in d and "action" in d
 
 
 def sans_raisonnement(texte: str) -> str:

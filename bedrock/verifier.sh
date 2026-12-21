@@ -15,14 +15,9 @@ appel() {  # $1 = corps JSON ; affiche le code HTTP puis le corps
 }
 
 echo "1. Adresse que l'agent utilisera : $URL  (il ajoute lui-même /v1/chat/completions)"
-echo "2. Appel avec le mode JSON (response_format), comme l'agent :"
-code=$(appel "{\"model\":\"$BEDROCK_MODELE\",\"temperature\":0.1,\"response_format\":{\"type\":\"json_object\"},\"messages\":$MESSAGES}")
+echo "2. Appel sans mode JSON (comme l'agent avec LLM_FORMAT_JSON=non, que pose brancher-agent.sh) :"
+code=$(appel "{\"model\":\"$BEDROCK_MODELE\",\"temperature\":0.1,\"messages\":$MESSAGES}")
 echo "   HTTP $code"
-if [ "$code" = "400" ] && grep -q response_format /tmp/bedrock-reponse.json; then
-  echo "   mode JSON refusé par ce modèle : l'agent relancera sans (comportement prévu). Essai sans :"
-  code=$(appel "{\"model\":\"$BEDROCK_MODELE\",\"temperature\":0.1,\"messages\":$MESSAGES}")
-  echo "   HTTP $code"
-fi
 if [ "$code" != "200" ]; then
   echo "   ÉCHEC — réponse :"; cat /tmp/bedrock-reponse.json; echo
   echo "   401/403 : clé, région ou droits IAM ; 400/404 « model » : identifiant du modèle ou région ; voir le dépannage du TP."
