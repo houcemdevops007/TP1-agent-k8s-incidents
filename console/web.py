@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import kubernetes
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Path
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -887,6 +887,47 @@ def appeler_mcp(a: AppelMCP) -> dict:
         raise HTTPException(403, str(e))
     except Exception as e:
         raise HTTPException(502, f"serveur MCP : {e}")
+
+
+# ---------------------------------------------------------------- page Enquête MCP (service enquêteur du TP2, partie 8.5)
+
+class Enquete(BaseModel):
+    question: str = Field(min_length=5, max_length=1000)
+    mode: str = Field(default="code", pattern="^(react|code|comparer)$")
+    modele: str = Field(default="", pattern=r"^[\w./:-]{0,100}$")
+
+
+def _enqueteur(methode: str, chemin: str, corps: dict | None = None):
+    conf, _ = _integrations()
+    try:
+        return integrations.enqueteur(conf, methode, chemin, corps)
+    except ValueError as e:
+        if len(e.args) == 2:
+            raise HTTPException(e.args[0], e.args[1])
+        raise HTTPException(502, "agent enquêteur : réponse illisible")
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"agent enquêteur injoignable ({type(e).__name__}) : déployez-le (TP2, partie 8.5) "
+                                 "ou corrigez son adresse dans la page Intégrations")
+
+
+@app.get("/api/enquetes")
+def lister_enquetes() -> dict:
+    return {"enquetes": _enqueteur("GET", "/api/enquetes"), **_enqueteur("GET", "/api/modeles")}
+
+
+@app.post("/api/enquetes")
+def lancer_enquete(e: Enquete) -> dict:
+    return _enqueteur("POST", "/api/enquetes", e.model_dump())
+
+
+@app.get("/api/enquetes/{id_}")
+def lire_enquete(id_: str = Path(pattern="^[0-9a-f]{12}$")) -> dict:
+    return _enqueteur("GET", f"/api/enquetes/{id_}")
+
+
+@app.post("/api/enquetes/{id_}/arreter")
+def arreter_enquete(id_: str = Path(pattern="^[0-9a-f]{12}$")) -> dict:
+    return _enqueteur("POST", f"/api/enquetes/{id_}/arreter")
 
 
 class Recherche(BaseModel):

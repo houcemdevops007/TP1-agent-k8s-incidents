@@ -430,3 +430,31 @@ def test_comparer_sans_et_avec_runbooks(plus, monkeypatch):
     monkeypatch.setattr(web.agent_runbooks, "chercher", lambda *a: 1 / 0)
     r = client.post("/api/bac-a-sable", json={**essai, "rag": True}).json()
     assert r["ok"] is False and "base des runbooks" in r["erreur"]
+
+
+def test_enquete_mcp(plus, monkeypatch):
+    """La console relaie vers le service enquêteur du TP2 ; elle n'exécute rien elle-même."""
+    client, _, _ = plus
+    vus = []
+
+    def service(methode, url, json=None, timeout=None):
+        vus.append((methode, url, json))
+        if url.endswith("/arreter"):
+            return httpx.Response(404, json={"detail": "enquête inconnue"}, request=httpx.Request(methode, url))
+        corps = {"modeles": ["qwen2.5-coder:7b"], "defaut": "qwen2.5:7b"} if url.endswith("/modeles") else {"id": "a1b2c3d4e5f6"} if methode == "POST" else []
+        return httpx.Response(200, json=corps, request=httpx.Request(methode, url))
+    monkeypatch.setattr(httpx, "request", service)
+    assert client.get("/api/enquetes").json() == {"enquetes": [], "modeles": ["qwen2.5-coder:7b"], "defaut": "qwen2.5:7b"}
+    assert client.post("/api/enquetes", json={"question": "Quels pods sont en panne ?", "mode": "comparer"}).json()["id"] == "a1b2c3d4e5f6"
+    assert vus[-1] == ("POST", "http://enqueteur.agent-ia.svc:8080/api/enquetes",
+                       {"question": "Quels pods sont en panne ?", "mode": "comparer", "modele": ""})
+    assert client.post("/api/enquetes/a1b2c3d4e5f6/arreter").status_code == 404
+    n = len(vus)
+    assert client.get("/api/enquetes/..%2Fsante").status_code in (404, 422) and client.get("/api/enquetes/pasunid").status_code == 422
+    assert client.post("/api/enquetes", json={"question": "Quels pods ?", "mode": "shell"}).status_code == 422 and len(vus) == n
+
+    def panne(*a, **k):
+        raise httpx.ConnectError("refusé")
+    monkeypatch.setattr(httpx, "request", panne)
+    r = client.get("/api/enquetes")
+    assert r.status_code == 502 and "partie 8.5" in r.json()["detail"]

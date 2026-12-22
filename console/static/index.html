@@ -254,6 +254,7 @@ pre.diff .meta{color:var(--pale)}
 .variante{display:grid;grid-template-columns:110px 150px 1fr 130px 1fr 90px 130px 80px 32px;gap:8px;align-items:end}
 .variante label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .variante label span{display:block;font-size:11.5px;font-weight:600;color:var(--doux);margin-bottom:3px}
+.bouton[hidden]{display:none}
 .progression{height:8px;background:#eef1f3;border-radius:4px;overflow:hidden;margin:10px 0}
 .progression span{display:block;height:100%;background:var(--bleu);transition:width .3s}
 td.ok{color:var(--vert);font-weight:600}td.ko{color:var(--rouge);font-weight:600}
@@ -304,6 +305,7 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
     <a href="#regles" data-vue="regles"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Règles et silences</a>
     <a href="#agent" data-vue="agent"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 17h6"/></svg>Agent et prompt</a>
     <a href="#bac" data-vue="bac"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/></svg>Bac à sable et banc</a>
+    <a href="#enquete" data-vue="enquete"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M8 9.5l-1.5 1.5L8 12.5M13 9.5l1.5 1.5-1.5 1.5"/></svg>Enquête MCP</a>
     <a href="#integrations" data-vue="integrations"><svg viewBox="0 0 24 24"><path d="M9 7H6a3 3 0 0 0 0 6h3M15 7h3a3 3 0 0 1 0 6h-3M8 10h8"/><path d="M12 17v4M8 21h8"/></svg>Intégrations</a>
     <a href="#parametres" data-vue="parametres"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Paramètres</a>
   </nav>
@@ -513,6 +515,24 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
   </div>
 </section>
 
+<!-- ============================================================ enquête MCP -->
+<section class="vue" id="v-enquete">
+  <div class="panneau">
+    <h2>Poser une question au cluster <span>l'agent choisit lui-même les outils MCP, en lecture seule</span></h2>
+    <label class="champ"><span>Question</span><textarea id="e-question" rows="2" maxlength="1000"></textarea></label>
+    <div class="boutons" id="e-exemples" style="margin:0 0 12px"></div>
+    <div class="deux">
+      <label class="champ"><span>Agent</span><select id="e-mode"><option value="comparer">Les deux, l'un après l'autre</option><option value="react">ReAct : un outil à la fois</option><option value="code">Code mode : le modèle écrit un script</option></select><small id="e-aide"></small></label>
+      <label class="champ"><span>Modèle</span><select id="e-modele"></select><small>Modèles présents sur l'Ollama du service</small></label>
+    </div>
+    <div class="boutons"><button class="bouton primaire" type="button" id="e-lancer">Lancer l'enquête</button>
+      <button class="bouton" type="button" id="e-arreter" hidden>Arrêter</button><span class="maj" id="e-etat" role="status"></span></div>
+    <div class="message" id="e-message" role="alert"></div>
+  </div>
+  <div id="e-cadre"></div>
+  <div class="panneau" id="e-historique" style="margin-top:16px" hidden></div>
+</section>
+
 <!-- ============================================================ intégrations -->
 <section class="vue" id="v-integrations">
   <p style="margin:0 0 16px;color:var(--doux)">La console se branche sur les outils des TP suivants. Chaque outil est facultatif. Les adresses vont dans la ConfigMap <code>agent-ia-integrations</code>, les clés dans le Secret du même nom.</p>
@@ -590,7 +610,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const TITRES = {apercu:"Vue d'ensemble", incidents:"Incidents", pannes:"Démo : pannes", regles:"Règles et silences", agent:"Agent et prompt",
-  bac:"Bac à sable et banc de test", integrations:"Intégrations", parametres:"Paramètres"};
+  bac:"Bac à sable et banc de test", enquete:"Enquête MCP", integrations:"Intégrations", parametres:"Paramètres"};
 const ETATS = {en_analyse:"En analyse", ouvert:"En attente de décision", action_appliquee:"Action appliquée", refuse:"Action refusée", resolu:"Résolu"};
 const COULEURS = {en_analyse:"var(--bleu)", ouvert:"#c27c0e", action_appliquee:"var(--violet)", refuse:"#7a8791", resolu:"var(--vert)"};
 const ACTIONS = ["redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune"];
@@ -839,7 +859,7 @@ async function ouvrirIncident(id, silencieux) {
       <button class="bouton petit" type="button" id="f-avis">Enregistrer l'avis</button> <span class="maj">alimente le jeu d'évaluation (TP3, Langfuse)</span>
       <div class="message" id="f-avis-message" role="status"></div></div>
     <h3>Outils des autres TP</h3>
-    <div class="boutons"><button class="bouton petit" type="button" id="f-rag">Runbooks pertinents (RAG)</button><button class="bouton petit" type="button" id="f-comparer">Comparer sans et avec runbooks</button><button class="bouton petit" type="button" id="f-anomalies">Score d'anomalie du namespace (TP4)</button></div>
+    <div class="boutons"><button class="bouton petit" type="button" id="f-rag">Runbooks pertinents (RAG)</button><button class="bouton petit" type="button" id="f-comparer">Comparer sans et avec runbooks</button><button class="bouton petit" type="button" id="f-enquete">Enquêter avec MCP (TP2)</button><button class="bouton petit" type="button" id="f-anomalies">Score d'anomalie du namespace (TP4)</button></div>
     <div id="f-outils"></div>
     <details class="repli"><summary>Faits collectés envoyés au modèle</summary><pre class="prompt">${esc(JSON.stringify(t.faits || {}, null, 2))}</pre></details>
     <details class="repli"><summary>Prompt système (${esc(t.modele || "?")}, température ${esc(t.temperature ?? "?")})</summary><pre class="prompt">${esc(t.prompt_systeme || "–")}</pre></details>
@@ -869,6 +889,10 @@ async function ouvrirIncident(id, silencieux) {
       $("#f-outils").innerHTML = r.resultats.map((x) => `<div class="encart"><span class="source">${esc(x.source)} — ${esc(x.section)}</span> · score ${x.score}<br>${esc(x.extrait.slice(0, 400))}…</div>`).join("") || `<div class="encart">Aucun runbook trouvé.</div>`;
     } catch (e) { $("#f-outils").innerHTML = `<div class="verdict non">${esc(e.message)} — voir la page Intégrations.</div>`; }
   }));
+  $("#f-enquete").addEventListener("click", () => {
+    $("#e-question").value = `Le pod ${i.namespace}/${i.pod} est en panne (alerte ${i.alerte}). Trouve la cause et l'action à mener.`;
+    location.hash = "enquete";
+  });
   $("#f-comparer").addEventListener("click", () => occupe($("#f-comparer"), async () => {
     $("#f-outils").innerHTML = `<div class="charge">Deux diagnostics sur les faits de cet incident… (rien n'est appliqué)</div>`;
     if (!configEnregistree) await chargerAgent();
@@ -1184,9 +1208,94 @@ function afficherBanc(j) {
     ${detail ? `<details class="repli"><summary>Détail des ${j.resultats.length} essai(s)</summary><div class="cadre-table"><table><thead><tr><th>Variante</th><th>Panne</th><th>Action</th><th class="opt">Attendu</th><th class="opt">JSON</th><th>Durée</th><th class="opt">Cause ou erreur</th></tr></thead><tbody>${detail}</tbody></table></div></details>` : ""}`;
 }
 
+/* ---------- enquête MCP (service enquêteur du TP2) ---------- */
+const E_EXEMPLES = ["Quels sont les 3 pods en erreur qui redémarrent le plus, tous namespaces confondus ?",
+  "Des utilisateurs signalent des erreurs dans le namespace demo. Trouve ce qui ne va pas.",
+  "Regarde les alertes actives et enquête sur la plus grave."];
+const E_MODES = {react: "ReAct", code: "Code mode", comparer: "Les deux"};
+const E_AIDE = {react: "Chaque résultat d'outil repasse en entier par le modèle.",
+  code: "Le script filtre les résultats ; le modèle ne lit que ce qu'il affiche.",
+  comparer: "Même question, même modèle, puis un tableau des coûts. Deux fois plus long."};
+const E_ETATS = {en_attente: "en attente", en_cours: "en cours", terminee: "terminée", echec: "échec", arretee: "arrêtée"};
+let enqueteId = null, minuteurE = null;
+$("#e-question").value = E_EXEMPLES[0];
+$("#e-exemples").innerHTML = E_EXEMPLES.map((q, i) => `<button class="bouton petit" type="button" data-eq="${i}">${["Pods qui redémarrent", "Erreurs dans demo", "Alerte la plus grave"][i]}</button>`).join("");
+$$("[data-eq]").forEach((b) => b.addEventListener("click", () => { $("#e-question").value = E_EXEMPLES[b.dataset.eq]; }));
+const aideE = () => { $("#e-aide").textContent = E_AIDE[$("#e-mode").value]; };
+$("#e-mode").addEventListener("change", aideE); aideE();
+async function chargerEnquete() {
+  let r;
+  try { r = await api("/api/enquetes"); } catch (e) { message("#e-message", e.message, "ko"); $("#e-lancer").disabled = true; return; }
+  $("#e-lancer").disabled = false;
+  if (r.erreur) message("#e-message", r.erreur, "ko"); else $("#e-message").textContent = "";
+  const choisi = $("#e-modele").value || r.defaut;
+  $("#e-modele").innerHTML = [...new Set([r.defaut, ...r.modeles])].map((m) => `<option ${m === choisi ? "selected" : ""}>${esc(m)}</option>`).join("");
+  $("#e-historique").hidden = !r.enquetes.length;
+  $("#e-historique").innerHTML = `<h2>Dernières enquêtes <span>gardées jusqu'au redémarrage du service</span></h2><div class="cadre-table"><table><thead><tr><th>Question</th><th>Agent</th><th class="opt">Modèle</th><th>État</th><th>Durée</th></tr></thead><tbody>${r.enquetes.map((x) =>
+    `<tr><td><button class="bouton petit" type="button" data-eid="${esc(x.id)}" style="text-align:left;white-space:normal">${esc(x.question)}</button></td><td>${esc(E_MODES[x.mode])}</td><td class="opt mono">${esc(x.modele)}</td><td>${esc(E_ETATS[x.etat])}</td><td class="mono">${x.fin && x.debut ? duree(x.fin - x.debut) : "–"}</td></tr>`).join("")}</tbody></table></div>`;
+  $$("[data-eid]").forEach((b) => b.addEventListener("click", () => { suivreEnquete(b.dataset.eid); scrollTo({top: 0}); }));
+  if (!enqueteId && r.enquetes[0] && ["en_cours", "en_attente"].includes(r.enquetes[0].etat)) suivreEnquete(r.enquetes[0].id);
+}
+$("#e-lancer").addEventListener("click", () => occupe($("#e-lancer"), async () => {
+  try {
+    const r = await api("/api/enquetes", {method: "POST", body: JSON.stringify({question: $("#e-question").value.trim(), mode: $("#e-mode").value, modele: $("#e-modele").value})});
+    $("#e-message").textContent = ""; await suivreEnquete(r.id);
+  } catch (e) { message("#e-message", e.message, "ko"); }
+}));
+$("#e-arreter").addEventListener("click", () => occupe($("#e-arreter"), async () => {
+  try { await api(`/api/enquetes/${enqueteId}/arreter`, {method: "POST"}); await suivreEnquete(enqueteId); } catch (e) { message("#e-message", e.message, "ko"); }
+}));
+async function suivreEnquete(id) {
+  clearTimeout(minuteurE); enqueteId = id;
+  let x;
+  try { x = await api(`/api/enquetes/${id}`); } catch (e) { message("#e-message", e.message, "ko"); $("#e-arreter").hidden = true; enqueteId = null; return; }
+  if (enqueteId !== id) return;
+  dessinerEnquete(x);
+  if (!x.fin) minuteurE = setTimeout(() => suivreEnquete(id), 2000); else if (vueCourante === "enquete") chargerEnquete();
+}
+const argsE = (a) => Object.entries(a || {}).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ");
+function etapeE(e) {
+  if (e.type === "outils") return `<div class="encart"><b>${e.noms.length} outils proposés au modèle</b><br><span class="mono">${esc(e.noms.join(", "))}</span></div>`;
+  if (e.type === "api") return `<details class="repli"><summary>API Python générée : ${e.noms.length} fonctions</summary><pre class="prompt">${esc(e.signatures)}</pre></details>`;
+  if (e.type === "appel") return `<div class="encart"><b>Appel</b> <span class="mono">${esc(e.outil)}(${esc(argsE(e.arguments))})</span></div>`;
+  if (e.type === "resultat") return `<details class="repli"><summary>Résultat de ${esc(e.outil || "l'outil")} : ${e.caracteres} caractères lus par le modèle</summary><pre class="prompt">${esc(e.texte)}</pre></details>`;
+  if (e.type === "script") return `<p class="meta" style="margin:12px 0 4px"><b>Script ${e.numero} écrit par le modèle</b></p><pre class="prompt">${esc(e.code)}</pre>`;
+  if (e.type === "sortie") return `<div class="encart"><b>${e.appels.length} appel(s) d'outils</b> faits par le script${e.appels.length ? `<br><span class="mono">${e.appels.map((a) => `${esc(a.outil)}(${esc(argsE(a.arguments))}) → ${a.caracteres} car.`).join("<br>")}</span>` : ""}<br>${e.caracteres_lus} caractères lus par le script, <b>${e.caracteres_au_modele}</b> renvoyés au modèle</div>
+    ${e.texte ? `<details class="repli" open><summary>Ce que le modèle a reçu</summary><pre class="prompt">${esc(e.texte)}</pre></details>` : ""}${e.erreur ? `<div class="verdict non">Erreur du script : ${esc(e.erreur)}</div>` : ""}`;
+  if (e.type === "limite") return `<div class="verdict non">Limite de ${e.etapes} étapes atteinte : conclusion forcée</div>`;
+  return "";
+}
+function conclusionE(c) {
+  return `<div class="encart" style="border-left:3px solid var(--vert)"><b>Conclusion</b><p style="margin:6px 0"><b>${esc(typeof c.cause === "string" ? c.cause : JSON.stringify(c.cause ?? "–"))}</b></p>
+    ${Array.isArray(c.preuves) && c.preuves.length ? `<ul style="margin:0 0 6px 18px">${c.preuves.map((p) => `<li>${esc(typeof p === "string" ? p : JSON.stringify(p))}</li>`).join("")}</ul>` : ""}
+    Action conseillée : <code>${esc(c.action || "aucune")}</code>${c.commande_manuelle ? `<br><code>${esc(c.commande_manuelle)}</code>` : ""}${c.brut ? `<pre class="prompt">${esc(c.brut)}</pre>` : ""}</div>`;
+}
+function dessinerEnquete(x) {
+  const actif = !x.fin, agents = x.mode === "comparer" ? ["react", "code"] : [x.mode];
+  $("#e-arreter").hidden = !actif;
+  $("#e-etat").textContent = x.etat === "en_attente" ? "En attente : une autre enquête utilise le modèle" : `${E_ETATS[x.etat][0].toUpperCase()}${E_ETATS[x.etat].slice(1)}${x.debut ? ` · ${duree((x.fin || Date.now() / 1000) - x.debut)}` : ""}`;
+  const colonne = (a) => {
+    const ev = x.evenements.filter((e) => e.agent === a), fini = x.resultats[a], commence = ev.length > 0;
+    const passe = a === "react" && x.evenements.some((e) => e.agent === "code");
+    return `<div class="panneau"><h2>${esc(E_MODES[a])} <span>${esc(x.modele)}</span></h2>${ev.map(etapeE).join("")}
+      ${fini ? conclusionE(fini) : actif ? `<div class="charge">${!commence ? "Pas encore commencé…" : passe ? "Terminé, la conclusion s'affiche à la fin de la comparaison." : "Le modèle réfléchit…"}</div>` : ""}</div>`;
+  };
+  const r = x.resultats.react, c = x.resultats.code;
+  const ouverts = $$("#e-cadre details").map((d) => d.open), haut = scrollY;
+  const luReact = x.evenements.filter((e) => e.type === "resultat").reduce((s, e) => s + e.caracteres, 0);
+  const lignes = r && c ? [["Action conseillée", r.action, c.action], ["Appels d'outils", r._appels_outils, c._appels_outils], ["Tours du modèle", r._tours, c._tours],
+    ["Scripts exécutés", "–", c._executions], ["Caractères d'outils lus par le modèle", luReact, c._caracteres_au_modele],
+    ["Tokens en entrée", r._tokens.entree, c._tokens.entree], ["Tokens en sortie", r._tokens.sortie, c._tokens.sortie], ["Durée", duree(r._duree_s), duree(c._duree_s)]] : [];
+  $("#e-cadre").innerHTML = `<p style="margin:16px 0 8px"><b>${esc(x.question)}</b></p>${x.erreur ? `<div class="verdict non">${esc(x.erreur)}</div>` : ""}
+    ${lignes.length ? `<div class="panneau" style="margin-bottom:16px"><h2>Comparaison</h2><div class="cadre-table"><table><thead><tr><th></th><th>ReAct</th><th>Code mode</th></tr></thead><tbody>${lignes.map((l) => `<tr>${l.map((v, i) => `<td${i ? ` class="mono"` : ""}>${esc(String(v ?? "–"))}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>` : ""}
+    <div class="grille" style="margin-top:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">${agents.map(colonne).join("")}</div>`;
+  if (actif) { $$("#e-cadre details").forEach((d, i) => { if (i in ouverts) d.open = ouverts[i]; }); scrollTo({top: haut, behavior: "instant"}); }
+}
+
 /* ---------- intégrations ---------- */
 const CHAMPS = {
   mcp: [["url", "Adresse du serveur MCP (…/mcp)"]],
+  enqueteur: [["url", "Adresse du service enquêteur"]],
   rag: [["hote", "Hôte PostgreSQL"], ["port", "Port"], ["base", "Base"], ["utilisateur", "Utilisateur"], ["modele_embedding", "Modèle d'embedding"], ["ollama_url", "Ollama pour les embeddings (vide = celui de l'agent)"]],
   langfuse: [["url", "Adresse de Langfuse"], ["dataset", "Nom du dataset"]],
   mlflow: [["url", "Adresse de MLflow"], ["modele", "Modèle enregistré (vide = tous)"]],
@@ -1205,6 +1314,7 @@ async function chargerIntegrations() {
     if (x.id === "mcp" && x.outils) extra = `<div class="cadre-table"><table><thead><tr><th>Outil</th><th>Type</th></tr></thead><tbody>${x.outils.map((o) => `<tr><td><b class="mono">${esc(o.nom)}</b><span class="sous">${esc(o.description)}${o.parametres.length ? ` · (${esc(o.parametres.join(", "))})` : ""}</span></td><td>${o.lecture_seule ? etiquette("info", "lecture") : etiquette("warning", "écriture")}</td></tr>`).join("")}</tbody></table></div>
       <div class="deux" style="margin-top:10px"><label class="champ"><span>Appeler un outil en lecture</span><select id="mcp-outil">${x.outils.filter((o) => o.lecture_seule).map((o) => `<option>${esc(o.nom)}</option>`).join("")}</select></label>
       <label class="champ"><span>Arguments (JSON)</span><input type="text" id="mcp-args" value='{"namespace": "demo"}'></label></div><button class="bouton petit" type="button" id="mcp-appeler">Appeler</button><pre class="prompt" id="mcp-res" style="margin-top:8px;display:none"></pre>`;
+    if (x.id === "enqueteur") extra = `<a class="bouton petit" href="#enquete">Ouvrir la page Enquête MCP</a>`;
     if (x.id === "rag") extra = `<label class="champ"><span>Chercher dans les runbooks</span><input type="text" id="rag-q" value="conteneur OOMKilled code 137"></label><button class="bouton petit" type="button" id="rag-go">Chercher</button><div id="rag-res"></div>`;
     if (x.id === "langfuse") extra = `<button class="bouton petit ecriture" type="button" id="lf-export">Exporter les diagnostics notés vers le dataset</button><div class="message" id="lf-msg"></div>`;
     if (x.id === "mlflow" && x.modeles) extra = x.modeles.map((m) => `<div class="encart"><b class="mono">${esc(m.nom)}</b> · champion : ${m.champion ? `version ${esc(m.champion)}` : "aucun"} · dernières versions ${esc(m.versions.join(", "))}</div>`).join("") || `<div class="encart">Aucun modèle enregistré.</div>`;
@@ -1300,7 +1410,7 @@ $("#p-enregistrer").addEventListener("click", () => occupe($("#p-enregistrer"), 
 
 /* ---------- navigation ---------- */
 const CHARGEURS = {apercu: chargerApercu, incidents: chargerIncidents, pannes: chargerPannes, regles: chargerRegles, agent: chargerAgent,
-  bac: chargerBac, integrations: chargerIntegrations, parametres: chargerParametres};
+  bac: chargerBac, enquete: chargerEnquete, integrations: chargerIntegrations, parametres: chargerParametres};
 let vueCourante = null;
 async function afficher(vue) {
   if (!TITRES[vue]) vue = "apercu";

@@ -1012,6 +1012,7 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <table>
 <tr><th>Outil</th><th>Adresse par défaut</th><th>Ce que la console en fait</th></tr>
 <tr><td>Serveur MCP (TP2)</td><td><code>http://mcp-k8s.agent-ia.svc:8080/mcp</code></td><td>Liste des outils (lecture ou écriture, d'après <code>readOnlyHint</code>) ; appel d'un outil en lecture, par exemple <code>lister_pods_en_erreur</code></td></tr>
+<tr><td>Agent enquêteur (TP2, partie 8.5)</td><td><code>http://enqueteur.agent-ia.svc:8080</code></td><td>Page <b>Enquête MCP</b> : question libre au cluster, agent ReAct ou code mode suivi en direct, comparaison des coûts ; dans la fiche d'un incident, bouton « Enquêter avec MCP »</td></tr>
 <tr><td>RAG des runbooks (TP3)</td><td><code>pgvector.agent-ia.svc:5432</code>, base et utilisateur <code>rag</code></td><td>Nombre de morceaux indexés ; recherche hybride (mots + vecteurs) ; dans la fiche d'un incident, bouton « Runbooks pertinents » ; <b>recherche automatique avant chaque diagnostic (9.12)</b></td></tr>
 <tr><td>Langfuse (TP3)</td><td><code>http://IP_VM_OUTILS:3000</code> + clés du projet</td><td>Export des diagnostics notés (9.7) dans un dataset : entrée = alerte et faits, sortie attendue = cause et action</td></tr>
 <tr><td>MLflow (TP4)</td><td><code>http://IP_VM_OUTILS:5000</code></td><td>Modèles enregistrés et version « champion »</td></tr>

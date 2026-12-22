@@ -1,6 +1,7 @@
 """Connexion de la console aux outils des TP suivants.
 
 TP2  serveur MCP k8s-incidents  : liste des outils, appel d'un outil en lecture
+TP2  agent enquêteur            : enquêtes ReAct ou code mode, suivies en direct (page Enquête MCP)
 TP3  RAG (pgvector)             : recherche dans les runbooks
 TP3  Langfuse                   : export des diagnostics notés comme jeu d'évaluation (dataset)
 TP4  MLflow                     : modèles enregistrés et version « champion »
@@ -21,6 +22,7 @@ from app import runbooks
 
 DEFAUTS = {
     "mcp": {"url": "http://mcp-k8s.agent-ia.svc:8080/mcp"},
+    "enqueteur": {"url": "http://enqueteur.agent-ia.svc:8080"},
     "rag": {"hote": "pgvector.agent-ia.svc", "port": "5432", "base": "rag", "utilisateur": "rag",
             "modele_embedding": "nomic-embed-text", "ollama_url": ""},
     "langfuse": {"url": "", "dataset": "agent-ia-incidents"},
@@ -30,7 +32,7 @@ DEFAUTS = {
     "n8n": {"url": "", "webhook": ""},
 }
 SECRETS = {"rag": ["mot_de_passe"], "langfuse": ["cle_publique", "cle_secrete"]}
-TITRES = {"mcp": "Serveur MCP (TP2)", "rag": "RAG des runbooks (TP3)", "langfuse": "Langfuse (TP3)",
+TITRES = {"mcp": "Serveur MCP (TP2)", "enqueteur": "Agent enquêteur (TP2)", "rag": "RAG des runbooks (TP3)", "langfuse": "Langfuse (TP3)",
           "mlflow": "MLflow (TP4)", "anomalies": "Service d'anomalies (TP4)", "argo": "Argo Workflows (TP4)",
           "n8n": "n8n (TP5)"}
 TIMEOUT = 6
@@ -102,6 +104,17 @@ def mcp_appeler(conf: dict, outil: str, arguments: dict) -> dict:
     return {"erreur": bool(res.get("isError")), "texte": texte}
 
 
+# ---------------------------------------------------------------- agent enquêteur (TP2, partie 8.5)
+
+def enqueteur(conf: dict, methode: str, chemin: str, corps: dict | None = None):
+    """Relaie un appel au service enquêteur. La console n'exécute rien : l'agent et ses scripts tournent là-bas."""
+    r = httpx.request(methode, conf["enqueteur"]["url"].rstrip("/") + chemin, json=corps, timeout=10)
+    if r.status_code in (404, 422, 429):
+        raise ValueError(r.status_code, r.json().get("detail"))
+    r.raise_for_status()
+    return r.json()
+
+
 # ---------------------------------------------------------------- RAG (pgvector, TP3)
 
 def _rag_connexion(conf: dict, secrets: dict):
@@ -164,6 +177,8 @@ def _etat_un(nom: str, conf: dict, secrets: dict) -> dict:
         if nom == "mcp":
             outils = mcp_outils(conf)
             return {**base, "ok": True, "detail": f"{len(outils)} outil(s)", "outils": outils}
+        if nom == "enqueteur":
+            return {**base, "ok": True, "detail": f"en ligne, modèle par défaut {_get_json(c['url'].rstrip('/') + '/sante')['modele']}"}
         if nom == "rag":
             with _rag_connexion(conf, secrets) as cnx:
                 n, sources = cnx.execute("SELECT count(*), count(DISTINCT source) FROM morceaux").fetchone()
