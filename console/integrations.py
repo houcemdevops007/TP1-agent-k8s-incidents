@@ -17,6 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
+from app import runbooks
+
 DEFAUTS = {
     "mcp": {"url": "http://mcp-k8s.agent-ia.svc:8080/mcp"},
     "rag": {"hote": "pgvector.agent-ia.svc", "port": "5432", "base": "rag", "utilisateur": "rag",
@@ -102,47 +104,17 @@ def mcp_appeler(conf: dict, outil: str, arguments: dict) -> dict:
 
 # ---------------------------------------------------------------- RAG (pgvector, TP3)
 
-SQL_MOTS = """
-WITH q AS (SELECT replace(plainto_tsquery('french', %(q)s)::text, '&', '|')::tsquery AS requete)
-SELECT source, titre, section, contenu, ts_rank_cd(tsv, q.requete) AS score
-FROM morceaux, q WHERE q.requete::text <> '' AND tsv @@ q.requete ORDER BY score DESC LIMIT %(n)s"""
-SQL_VECTEUR = """
-SELECT source, titre, section, contenu, 1 - (embedding <=> %(v)s::vector) AS score
-FROM morceaux ORDER BY embedding <=> %(v)s::vector LIMIT %(n)s"""
-
-
 def _rag_connexion(conf: dict, secrets: dict):
-    import psycopg  # importé ici : la console démarre même sans la bibliothèque
-    r = conf["rag"]
-    return psycopg.connect(host=r["hote"], port=int(r["port"]), dbname=r["base"], user=r["utilisateur"],
-                           password=secrets.get("rag", {}).get("mot_de_passe", ""), connect_timeout=TIMEOUT)
+    return runbooks.connexion(conf["rag"], secrets.get("rag", {}).get("mot_de_passe", ""))
 
 
 def rag_chercher(conf: dict, secrets: dict, question: str, mode: str = "hybride", nombre: int = 3,
                  ollama_url: str = "") -> list[dict]:
-    resultats = {}
+    """Recherche libre de la carte RAG ; même code que la recherche faite par l'agent (agent/app/runbooks.py)."""
     with _rag_connexion(conf, secrets) as cnx:
-        if mode in ("mots", "hybride"):
-            resultats["mots"] = cnx.execute(SQL_MOTS, {"q": question, "n": 20}).fetchall()
-        if mode in ("vecteur", "hybride"):
-            url = conf["rag"]["ollama_url"] or ollama_url
-            r = httpx.post(f"{url.rstrip('/')}/api/embed", timeout=60,
-                           json={"model": conf["rag"]["modele_embedding"], "input": ["search_query: " + question]})
-            r.raise_for_status()
-            vecteur = "[" + ",".join(str(x) for x in r.json()["embeddings"][0]) + "]"
-            resultats["vecteur"] = cnx.execute(SQL_VECTEUR, {"v": vecteur, "n": 20}).fetchall()
-    if mode != "hybride":
-        classement = [(l, float(l[4])) for l in resultats[mode]]
-    else:  # fusion RRF, comme dans rag/recherche.py du TP3
-        scores, lignes = {}, {}
-        for liste in resultats.values():
-            for rang, l in enumerate(liste, start=1):
-                cle = (l[0], l[2], l[3][:60])
-                scores[cle] = scores.get(cle, 0) + 1 / (60 + rang)
-                lignes[cle] = l
-        classement = [(lignes[c], s) for c, s in sorted(scores.items(), key=lambda x: -x[1])]
-    return [{"source": l[0], "titre": l[1], "section": l[2], "extrait": l[3][:700], "score": round(s, 4)}
-            for l, s in classement[:nombre]]
+        trouves = runbooks.rechercher(cnx, question, mode, nombre, conf["rag"]["ollama_url"] or ollama_url,
+                                      conf["rag"]["modele_embedding"])
+    return [{**x, "extrait": x["extrait"][:700]} for x in trouves]
 
 
 # ---------------------------------------------------------------- Langfuse

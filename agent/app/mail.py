@@ -52,6 +52,12 @@ def incident_ouvert(inc: Incident, faits: dict) -> None:
         f"{' — dernier arrêt : ' + _e(c['dernier_arret']['raison']) if c.get('dernier_arret') else ''}</li>"
         for c in faits.get("conteneurs", [])
     )
+    extraits = inc.trace.get("runbooks") or []   # TP3 : seulement si le RAG est activé
+    consultes = ""
+    if extraits:
+        cite = d.get("runbook")
+        consultes = (f"<h3>Runbooks de l'équipe</h3><p><b>Suivi par l'agent :</b> {_e(cite or 'aucun')}</p><ul>"
+                     + "".join(f"<li>{_e(x['source'])} — {_e(x['section'])}</li>" for x in extraits) + "</ul>")
     _envoyer(
         f"[INCIDENT] {inc.alerte} — {inc.namespace}/{inc.pod}",
         f"<h2 style='color:#b42318'>Incident détecté : {_e(inc.alerte)}</h2>"
@@ -59,7 +65,7 @@ def incident_ouvert(inc: Incident, faits: dict) -> None:
         f"<h3>Diagnostic de l'agent</h3><p><b>Cause probable :</b> {_e(d.get('cause', '?'))}</p>"
         f"<p>{_e(d.get('explication', ''))}</p>"
         f"<p><b>Confiance :</b> {_e(d.get('confiance', '?'))}</p>"
-        f"{bouton}"
+        f"{bouton}{consultes}"
         f"<h3>Commande manuelle</h3><pre style='background:#f0f4f8;padding:8px'>{_e(d.get('commande_manuelle', ''))}</pre>"
         f"<h3>Faits observés</h3><ul>{conteneurs}</ul>"
         f"<pre style='background:#f0f4f8;padding:8px;white-space:pre-wrap'>{_e(chr(10).join(faits.get('evenements', [])))}</pre>"

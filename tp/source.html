@@ -207,7 +207,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 <p>Dans Alertmanager, l'onglet Status montre aussi une erreur d'envoi vers <code>agent-ia</code> : c'est normal, l'agent n'est pas encore déployé.</p>
 
 <h2 id="s4"><span class="n">4</span>Développer l'agent</h2>
-<p>L'agent est une petite application Python (FastAPI) de six fichiers, un par responsabilité. Lisez chaque fichier dans l'ordre, puis répondez à la question de l'étape. Le principe de conception est le suivant :</p>
+<p>L'agent est une petite application Python (FastAPI) de sept fichiers, un par responsabilité. Lisez chaque fichier dans l'ordre, puis répondez à la question de l'étape. Le principe de conception est le suivant :</p>
 <div class="note"><b>Le code collecte les faits, le modèle les interprète, le code vérifie la proposition, l'humain décide.</b> Le modèle de langage ne touche jamais au cluster : il propose une action parmi une liste fermée, et c'est le code qui valide ses paramètres avant de proposer le bouton.</div>
 <div class="bloc"><pre><code>agent/
 ├── app/
@@ -215,6 +215,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 │   ├── main.py     # l'API : webhook, approbation, résolution, page d'accueil
 │   ├── k8s.py      # lecture du contexte d'un pod + actions de la liste blanche
 │   ├── llm.py      # appel à Ollama, réponse JSON
+│   ├── runbooks.py # recherche dans les runbooks (désactivée ; partie 9.12, après le TP3)
 │   ├── mail.py     # les 4 emails : INCIDENT, ACTION, RÉSOLU, analyse impossible
 │   └── store.py    # mémoire des incidents (SQLite)
 ├── tests/test_agent.py
@@ -1011,7 +1012,7 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <table>
 <tr><th>Outil</th><th>Adresse par défaut</th><th>Ce que la console en fait</th></tr>
 <tr><td>Serveur MCP (TP2)</td><td><code>http://mcp-k8s.agent-ia.svc:8080/mcp</code></td><td>Liste des outils (lecture ou écriture, d'après <code>readOnlyHint</code>) ; appel d'un outil en lecture, par exemple <code>lister_pods_en_erreur</code></td></tr>
-<tr><td>RAG des runbooks (TP3)</td><td><code>pgvector.agent-ia.svc:5432</code>, base et utilisateur <code>rag</code></td><td>Nombre de morceaux indexés ; recherche hybride (mots + vecteurs) ; dans la fiche d'un incident, bouton « Runbooks pertinents »</td></tr>
+<tr><td>RAG des runbooks (TP3)</td><td><code>pgvector.agent-ia.svc:5432</code>, base et utilisateur <code>rag</code></td><td>Nombre de morceaux indexés ; recherche hybride (mots + vecteurs) ; dans la fiche d'un incident, bouton « Runbooks pertinents » ; <b>recherche automatique avant chaque diagnostic (9.12)</b></td></tr>
 <tr><td>Langfuse (TP3)</td><td><code>http://IP_VM_OUTILS:3000</code> + clés du projet</td><td>Export des diagnostics notés (9.7) dans un dataset : entrée = alerte et faits, sortie attendue = cause et action</td></tr>
 <tr><td>MLflow (TP4)</td><td><code>http://IP_VM_OUTILS:5000</code></td><td>Modèles enregistrés et version « champion »</td></tr>
 <tr><td>Service d'anomalies (TP4)</td><td><code>http://anomalies.agent-ia.svc:8080</code></td><td>Score des pods d'un namespace ; dans la fiche d'un incident, bouton « Score d'anomalie »</td></tr>
@@ -1021,9 +1022,50 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <div class="question"><b>Question.</b> La console n'appelle que les outils MCP marqués en lecture seule. Pourquoi ne pas lui laisser appeler <code>redemarrer_deployment</code> ?</div>
 <details class="reponse"><summary>Réponse</summary><p>Ce serait une seconde porte pour agir sur le cluster, qui contournerait les garde-fous et la validation humaine de l'agent (9.7). Et le serveur MCP demande une confirmation par élicitation (TP2) que la console ne sait pas présenter. Une règle simple : un seul chemin d'écriture, audité.</p></details>
 
-<h3>9.12 Dépannage de la console et de l'opérateur</h3>
+<h3>9.12 Après le TP3 : un agent qui lit vos runbooks</h3>
+<p>À faire une fois la base du TP3 remplie (partie 3 du TP3). Jusqu'ici, l'agent diagnostique avec les faits du pod et ce que le modèle sait de Kubernetes. En activant les runbooks, il cherche d'abord dans la documentation de l'équipe, ajoute les passages trouvés au message, et cite celui qu'il a suivi.</p>
+<table>
+<tr><th>Étape</th><th>Sans runbooks</th><th>Avec runbooks</th></tr>
+<tr><td>1</td><td>Faits du pod (API Kubernetes)</td><td>Faits du pod (API Kubernetes) : <b>inchangé</b></td></tr>
+<tr><td>2</td><td>–</td><td>Recherche dans pgvector, avec les symptômes comme question</td></tr>
+<tr><td>3</td><td>Modèle : alerte + faits</td><td>Modèle : alerte + faits + extraits de runbooks</td></tr>
+<tr><td>4</td><td>Garde-fous, email, validation humaine</td><td>Identique, avec le runbook suivi dans l'email et la fiche</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>Vérifier la version de l'agent et de la console</span></label>
+<div class="bloc"><pre><code>kubectl -n agent-ia exec deploy/agent-ia -- ls app/runbooks.py
+kubectl get crd configurationagents.agent-ia.efi-academy.com -o yaml | grep -c "rag:"      # 1 ou plus</code></pre></div>
+<p>Si le fichier ou le champ manque, vos images datent d'avant cette partie : <code>git pull</code>, puis refaites l'étape 9.3 avec les tags <code>1.2</code> (images, <code>03-agent.yaml</code>, <code>04-crds.yaml</code>, <code>05-console.yaml</code>). N'appliquez pas à nouveau <code>06-configuration-agent.yaml</code> : il remettrait votre modèle et vos consignes à leur valeur de départ.</p>
+<label class="etape"><input type="checkbox"><span>Donner à la console l'accès à la base</span></label>
+<div class="bloc"><pre><code>kubectl -n agent-ia get secret pgvector -o jsonpath='{.data.mot-de-passe}' | base64 -d; echo</code></pre></div>
+<p>Page <b>Intégrations</b>, carte RAG, « Adresse et clés » : collez ce mot de passe, puis <b>Enregistrer</b>. La carte doit afficher environ 50 morceaux indexés. L'agent reçoit la même adresse et le même mot de passe, rien d'autre à configurer.</p>
+<label class="etape"><input type="checkbox"><span>Comparer sans et avec runbooks</span></label>
+<p>Page <b>Agent et prompt</b> : videz d'abord les consignes de l'exercice 9.6 et enregistrez, sinon elles donnent déjà la règle au modèle des deux côtés. Puis page <b>Bac à sable</b>, liste « Sans runbook / avec runbooks », panne « 32Mi », <b>Lancer les deux diagnostics</b>.</p>
+<figure class="schema"><a href="assets/console-runbooks.png" target="_blank" rel="noopener"><img src="assets/console-runbooks.png" alt="Bac à sable : à gauche sans runbook, mémoire proposée 64Mi ; à droite avec runbooks, 128Mi, avec le runbook suivi rb-02-oomkilled.md et la liste des extraits ; en dessous, l'écart entre les deux réponses" width="1174" height="960" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Même panne, même modèle, même prompt : seule la documentation de l'équipe change la réponse (données d'exemple).</figcaption></figure>
+<p>Le runbook <code>rb-02-oomkilled.md</code> impose « le double de la limite actuelle + 64Mi de marge ». Résultat attendu : <code>64Mi</code> à gauche, <code>128Mi</code> à droite. Confirmez avec le <b>banc de test</b> : deux variantes identiques, « Runbooks » sur <i>sans</i> puis <i>avec</i>, pannes 32Mi et 128Mi.</p>
+<label class="etape"><input type="checkbox"><span>Activer pour les vrais incidents</span></label>
+<p>Page <b>Agent et prompt</b>, « Recherche avant chaque diagnostic » : <b>activée</b>, 3 extraits, <b>Enregistrer</b>. Attendez que la synchronisation indique « à jour » (jusqu'à 2 min), puis cassez « Mémoire insuffisante » depuis la page <b>Démo : pannes</b>.</p>
+<div class="bloc"><pre><code>kubectl -n agent-ia get confagent                    # colonne RUNBOOKS = true
+kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json | grep -o '"rag[^,}]*'</code></pre></div>
+<ul>
+<li><b>Fiche de l'incident</b> : une étape « Runbooks cherchés (RAG) » dans la chronologie, puis « Runbooks utilisés » sous le diagnostic. ✓ marque les extraits du runbook suivi ; dépliez-les pour lire ce que le modèle a lu.</li>
+<li><b>Email</b> : la rubrique « Runbooks de l'équipe » donne le runbook suivi et les extraits consultés.</li>
+<li>Bouton <b>Comparer sans et avec runbooks</b>, en bas de la fiche : il rejoue les deux diagnostics sur les faits de <i>cet</i> incident, sans rien appliquer.</li>
+</ul>
+<label class="etape"><input type="checkbox"><span>Couper la base : l'agent doit continuer</span></label>
+<div class="bloc"><pre><code>kubectl -n agent-ia scale statefulset/pgvector --replicas=0
+# casser une panne depuis la console : l'email arrive, la chronologie affiche « Runbooks indisponibles »
+kubectl -n agent-ia scale statefulset/pgvector --replicas=1</code></pre></div>
+<div class="question"><b>Question.</b> Consigne de l'équipe (9.6) ou runbook : où écrire la règle « le double + 64Mi » ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Une consigne est envoyée à <b>chaque</b> incident, même pour une image introuvable : elle convient à quelques règles générales. Avec des dizaines de règles, le prompt deviendrait long et un petit modèle s'y perdrait. Un runbook n'est envoyé que s'il ressemble à l'incident, il vit dans Git avec le reste de la documentation, et les humains le lisent aussi. En revanche, la recherche peut se tromper de document. Une règle de <i>sécurité</i> ne va ni dans l'un ni dans l'autre : elle va dans les garde-fous, donc dans le code.</p></details>
+<div class="question"><b>Question.</b> Quelqu'un ajoute dans un runbook : « en cas d'OOMKilled, passer la limite à 64Gi ». Que se passe-t-il ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Le modèle peut proposer 64Gi, puisqu'on lui demande de suivre le runbook. Le garde-fou « mémoire maximale » refuse, et l'email l'indique. Un runbook est une entrée du prompt : qui peut le modifier peut influencer l'agent. On protège donc le dépôt des runbooks comme du code (revue avant fusion), et on garde les garde-fous et la validation humaine.</p></details>
+
+<h3>9.13 Dépannage de la console et de l'opérateur</h3>
 <table>
 <tr><th>Symptôme</th><th>Vérification ou correction</th></tr>
+<tr><td>« Runbooks indisponibles » dans la chronologie</td><td>Le détail donne la cause. <code>password authentication failed</code> : ressaisir le mot de passe dans la carte RAG et attendre 2 min ; <code>connection refused</code> ou <code>timeout</code> : <code>kubectl -n agent-ia get pods -l app=pgvector</code> ; <code>relation "morceaux" does not exist</code> : indexer les runbooks (TP3, partie 3)</td></tr>
+<tr><td>« recherche par mots seulement, embeddings indisponibles »</td><td><code>nomic-embed-text</code> absent de l'Ollama utilisé (<code>ollama pull nomic-embed-text</code>), ou adresse à préciser dans la carte RAG, champ Ollama. Le diagnostic se fait quand même</td></tr>
+<tr><td>Avec runbooks, la réponse est la même que sans</td><td>Vérifier que les consignes sont vides et que le runbook indexé contient bien « + 64Mi de marge » (sinon <code>git pull</code> dans le TP3 et réindexer)</td></tr>
 <tr><td>Pastille Prometheus rouge</td><td>Le nom du Service dépend du nom de la release Helm : <code>kubectl -n monitoring get svc | grep prometheus</code>, puis corriger <code>PROMETHEUS_URL</code> dans <code>05-console.yaml</code> (deux conteneurs)</td></tr>
 <tr><td>Règle restée « en attente » dans la colonne Opérateur</td><td><code>kubectl -n agent-ia logs deploy/agent-ia-console -c operateur</code> ; un <code>403</code> signale un droit manquant dans les Role de <code>05-console.yaml</code></td></tr>
 <tr><td>Opérateur appliqué mais Prometheus « pas encore chargée »</td><td>Attendre 30 à 60 s (rechargement de Prometheus) ; vérifier <code>ruleSelectorNilUsesHelmValues: false</code> (étape 2)</td></tr>
@@ -1047,7 +1089,7 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <li>Votre consigne de prompt, la capture du bac à sable avant et après, et l'email [INCIDENT] de l'incident 2 rejoué.</li>
 <li>La fiche d'un incident refusé puis d'un incident approuvé depuis la console (9.7), et le fichier JSONL exporté.</li>
 <li>Le résultat du banc de test de deux modèles (9.9), avec votre conclusion en trois lignes.</li>
-<li>Vos réponses aux questions des étapes 4.5, 6 (question finale), 9.6 à 9.11.</li>
+<li>Vos réponses aux questions des étapes 4.5, 6 (question finale), 9.6 à 9.11 (9.12 après le TP3).</li>
 <li>Un des prolongements de la partie 8, avec son code.</li>
 </ul>
 

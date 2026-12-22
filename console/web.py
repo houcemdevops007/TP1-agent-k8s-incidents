@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import config as agent_config, k8s as agent_k8s, llm as agent_llm
+from app import config as agent_config, k8s as agent_k8s, llm as agent_llm, runbooks as agent_runbooks
 from console import banc, integrations, pannes, regles, securite
 from console.scenarios import SCENARIOS
 from console.securite import exiger_formateur
@@ -554,6 +554,11 @@ def supprimer_silence(id_: str, _role: str = Depends(exiger_formateur)) -> dict:
 
 # ---------------------------------------------------------------- configuration de l'agent, prompt, historique
 
+class ParamRAG(BaseModel):
+    actif: bool = False
+    nombre: int = Field(default=3, ge=1, le=6)
+
+
 class Configuration(BaseModel):
     modele: str
     temperature: float = Field(ge=0, le=1)
@@ -562,6 +567,7 @@ class Configuration(BaseModel):
     memoireMaxMi: int = Field(default=1024, ge=64, le=4096)
     replicasMax: int = Field(default=5, ge=1, le=20)
     namespacesAutorises: list[str] = []
+    rag: ParamRAG | None = None      # TP3 ; absent = inchangé
 
 
 def _lire_configuration() -> dict | None:
@@ -607,7 +613,7 @@ def lire_configuration() -> dict:
 
 @app.put("/api/configuration")
 def enregistrer_configuration(c: Configuration, role: str = Depends(exiger_formateur)) -> dict:
-    _enregistrer_spec(c.model_dump(), par=f"console ({role})")
+    _enregistrer_spec(c.model_dump(exclude_none=True), par=f"console ({role})")
     return {"enregistre": True}
 
 
@@ -728,9 +734,21 @@ def modeles() -> dict:
 
 # ---------------------------------------------------------------- bac à sable et banc de test
 
+def _runbooks_pour(alerte: dict, faits: dict, nombre: int | None = None) -> list[dict]:
+    """La recherche que ferait l'agent pour ces faits, avec la connexion de la carte RAG."""
+    conf, secrets = _integrations()
+    r = {**agent_config.reglages(), **_reglages_en_vigueur()}
+    extraits, _ = agent_runbooks.chercher(agent_runbooks.requete(alerte, faits), nombre or int(r["rag_nombre"]), r,
+                                          conf["rag"], secrets.get("rag", {}).get("mot_de_passe", ""))
+    return extraits
+
+
 class Essai(BaseModel):
     scenario: str = "oom"
+    alerte: dict | None = None      # avec faits : rejouer un incident réel au lieu d'un scénario
     faits: dict | None = None
+    rag: bool = False
+    rag_nombre: int | None = Field(default=None, ge=1, le=6)
     modele: str
     temperature: float = Field(ge=0, le=1)
     consignes: str = ""
@@ -749,11 +767,18 @@ def bac_a_sable(e: Essai) -> dict:
     if not sc and not e.faits:
         raise HTTPException(422, "scénario inconnu")
     faits = e.faits or sc["faits"]
-    alerte = sc["alerte"] if sc else {"nom": "EssaiLibre"}
+    alerte = e.alerte or (sc["alerte"] if sc else {"nom": "EssaiLibre"})
     debut = time.time()
+    extraits = []
+    if e.rag:
+        try:
+            extraits = _runbooks_pour(alerte, faits, e.rag_nombre)
+        except Exception as err:   # ici on compare : mieux vaut un échec visible qu'un diagnostic « avec runbooks » sans runbook
+            return {"ok": False, "erreur": f"base des runbooks : {type(err).__name__} : {str(err)[:300]} (page Intégrations, carte RAG)",
+                    "duree_s": round(time.time() - debut, 1)}
     try:
         d = agent_llm.diagnostiquer(alerte, faits, {"modele": e.modele, "temperature": e.temperature,
-                                                    "consignes": e.consignes})
+                                                    "consignes": e.consignes}, runbooks=extraits)
     except Exception as err:
         return {"ok": False, "erreur": str(err), "duree_s": round(time.time() - debut, 1)}
     try:
@@ -764,14 +789,14 @@ def bac_a_sable(e: Essai) -> dict:
     except Exception as err:  # p. ex. retour arrière : demande l'historique réel du Deployment
         verdict = {"accepte": None, "raison": f"non vérifiable hors incident réel ({type(err).__name__})"}
     return {"ok": True, "diagnostic": d, "garde_fous": verdict, "memoire": banc.controle_memoire(d, faits),
-            "duree_s": round(time.time() - debut, 1),
+            "runbooks": extraits, "duree_s": round(time.time() - debut, 1),
             "prompt": agent_llm.prompt_systeme(e.consignes)}
 
 
 @app.post("/api/banc", status_code=202)
 def lancer_banc(b: banc.Banc, _role: str = Depends(exiger_formateur)) -> dict:
     try:
-        return {"id": banc.lancer(b)}
+        return {"id": banc.lancer(b, chercheur=_runbooks_pour)}
     except ValueError as e:
         raise HTTPException(422, str(e))
 

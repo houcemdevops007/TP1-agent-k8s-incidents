@@ -251,7 +251,7 @@ pre.diff .meta{color:var(--pale)}
 
 /* banc */
 .variantes{display:grid;gap:10px}
-.variante{display:grid;grid-template-columns:110px 150px 1fr 160px 1fr 90px 150px 32px;gap:8px;align-items:end}
+.variante{display:grid;grid-template-columns:110px 150px 1fr 130px 1fr 90px 130px 80px 32px;gap:8px;align-items:end}
 .variante label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .variante label span{display:block;font-size:11.5px;font-weight:600;color:var(--doux);margin-bottom:3px}
 .progression{height:8px;background:#eef1f3;border-radius:4px;overflow:hidden;margin:10px 0}
@@ -453,6 +453,11 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
         <label class="champ"><span>Namespaces autorisés</span><input type="text" id="a-ns" placeholder="demo, recette"><small>Séparés par des virgules ; vide = tous sauf les namespaces système</small></label>
         <label class="champ"><span>Lignes de logs envoyées</span><input type="number" id="a-logs" min="10" max="200" step="10"></label>
       </div>
+      <h2 style="margin-top:6px">Runbooks de l'équipe <span>RAG du TP3</span></h2>
+      <div class="deux">
+        <label class="champ"><span>Recherche avant chaque diagnostic</span><select id="a-rag"><option value="non">désactivée</option><option value="oui">activée</option></select><small>Connexion à la base : page Intégrations, carte RAG</small></label>
+        <label class="champ"><span>Extraits ajoutés au message</span><input type="number" id="a-rag-n" min="1" max="6"><small>Plus d'extraits = plus de contexte, mais réponse plus lente</small></label>
+      </div>
       <div class="boutons ecriture">
         <button class="bouton primaire" type="button" id="a-enregistrer">Enregistrer</button>
         <a class="bouton" href="#bac">Tester dans le bac à sable</a>
@@ -479,8 +484,9 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
     <details class="repli" id="b-faits-repli"><summary>Voir ou modifier les faits envoyés au modèle</summary>
       <textarea id="b-faits" rows="12" spellcheck="false"></textarea></details>
     <div class="boutons" style="margin-top:12px">
+      <select id="b-mode" style="width:auto" aria-label="Ce qu'on compare"><option value="brouillon">Réglages enregistrés / brouillon</option><option value="rag">Sans runbook / avec runbooks (TP3)</option></select>
       <button class="bouton primaire" type="button" id="b-lancer">Lancer les deux diagnostics</button>
-      <span class="maj">Gauche : réglages enregistrés. Droite : brouillon de la page « Agent et prompt ».</span>
+      <span class="maj" id="b-aide">Gauche : réglages enregistrés. Droite : brouillon de la page « Agent et prompt ».</span>
     </div>
   </div>
   <div class="comparaison">
@@ -589,6 +595,7 @@ const ETATS = {en_analyse:"En analyse", ouvert:"En attente de décision", action
 const COULEURS = {en_analyse:"var(--bleu)", ouvert:"#c27c0e", action_appliquee:"var(--violet)", refuse:"#7a8791", resolu:"var(--vert)"};
 const ACTIONS = ["redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune"];
 const ETAPES = {alerte_recue:["Alerte reçue","var(--bleu)"], faits_collectes:["Faits collectés","var(--bleu)"], faits_incomplets:["Faits incomplets","#c27c0e"],
+  runbooks_cherches:["Runbooks cherchés (RAG)","var(--bleu)"], runbooks_indisponibles:["Runbooks indisponibles","#c27c0e"],
   diagnostic:["Diagnostic du modèle","var(--violet)"], diagnostic_impossible:["Diagnostic impossible","var(--rouge)"], garde_fous:["Garde-fous","var(--ambre)"],
   email_envoye:["Email envoyé","var(--doux)"], email_echec:["Email non envoyé","var(--rouge)"], approuvee:["Approuvée","var(--vert)"],
   refusee:["Refusée par un humain","#7a8791"], action_appliquee:["Action appliquée","var(--violet)"], action_echec:["Échec de l'action","var(--rouge)"],
@@ -821,6 +828,7 @@ async function ouvrirIncident(id, silencieux) {
     <p>Action proposée : <code>${esc(d.action || "–")}</code> ${d.parametres ? `<code>${esc(JSON.stringify(d.parametres))}</code>` : ""} · confiance ${esc(d.confiance ?? "–")}</p>
     ${d.refus ? `<div class="verdict non">Refusée par les garde-fous : ${esc(d.refus)}</div>` : ""}
     ${i.action_appliquee ? `<div class="verdict oui">Action appliquée : ${esc(i.action_appliquee)}</div>` : ""}
+    ${(t.runbooks || []).length ? `<h3>Runbooks utilisés</h3>${blocRunbooks(t.runbooks, d.runbook)}` : ""}
     <h3>Commande manuelle proposée</h3><pre class="prompt">${esc(d.commande_manuelle || "–")}</pre>
     <div class="decision ecriture"><h3>Votre avis sur ce diagnostic</h3>
       <div class="boutons"><button class="bouton pouce" type="button" data-note="1" aria-pressed="${a.note === 1}" title="Diagnostic juste">👍</button>
@@ -831,7 +839,7 @@ async function ouvrirIncident(id, silencieux) {
       <button class="bouton petit" type="button" id="f-avis">Enregistrer l'avis</button> <span class="maj">alimente le jeu d'évaluation (TP3, Langfuse)</span>
       <div class="message" id="f-avis-message" role="status"></div></div>
     <h3>Outils des autres TP</h3>
-    <div class="boutons"><button class="bouton petit" type="button" id="f-rag">Runbooks pertinents (RAG)</button><button class="bouton petit" type="button" id="f-anomalies">Score d'anomalie du namespace (TP4)</button></div>
+    <div class="boutons"><button class="bouton petit" type="button" id="f-rag">Runbooks pertinents (RAG)</button><button class="bouton petit" type="button" id="f-comparer">Comparer sans et avec runbooks</button><button class="bouton petit" type="button" id="f-anomalies">Score d'anomalie du namespace (TP4)</button></div>
     <div id="f-outils"></div>
     <details class="repli"><summary>Faits collectés envoyés au modèle</summary><pre class="prompt">${esc(JSON.stringify(t.faits || {}, null, 2))}</pre></details>
     <details class="repli"><summary>Prompt système (${esc(t.modele || "?")}, température ${esc(t.temperature ?? "?")})</summary><pre class="prompt">${esc(t.prompt_systeme || "–")}</pre></details>
@@ -860,6 +868,15 @@ async function ouvrirIncident(id, silencieux) {
       const r = await api("/api/integrations/rag/chercher", {method: "POST", body: JSON.stringify({question: `${i.alerte} ${d.cause || ""}`, mode: "hybride", nombre: 3})});
       $("#f-outils").innerHTML = r.resultats.map((x) => `<div class="encart"><span class="source">${esc(x.source)} — ${esc(x.section)}</span> · score ${x.score}<br>${esc(x.extrait.slice(0, 400))}…</div>`).join("") || `<div class="encart">Aucun runbook trouvé.</div>`;
     } catch (e) { $("#f-outils").innerHTML = `<div class="verdict non">${esc(e.message)} — voir la page Intégrations.</div>`; }
+  }));
+  $("#f-comparer").addEventListener("click", () => occupe($("#f-comparer"), async () => {
+    $("#f-outils").innerHTML = `<div class="charge">Deux diagnostics sur les faits de cet incident… (rien n'est appliqué)</div>`;
+    if (!configEnregistree) await chargerAgent();
+    const reg = {modele: configEnregistree.modele, temperature: configEnregistree.temperature ?? 0.1, consignes: configEnregistree.consignes || ""};
+    const lancer = (rag) => api("/api/bac-a-sable", {method: "POST", body: JSON.stringify({...reg, alerte: {nom: i.alerte}, faits: t.faits, rag})}).catch((e) => ({ok: false, erreur: e.message, duree_s: 0}));
+    const [sans, avec] = await Promise.all([lancer(false), lancer(true)]);
+    $("#f-outils").innerHTML = `<div class="resultat" id="f-sans" style="margin-top:12px"></div><hr style="border:0;border-top:1px solid var(--trait);margin:14px 0"><div class="resultat" id="f-avec"></div>`;
+    afficherResultat("#f-sans", "Sans runbook", reg, sans); afficherResultat("#f-avec", "Avec runbooks", reg, avec);
   }));
   $("#f-anomalies").addEventListener("click", () => occupe($("#f-anomalies"), async () => {
     try {
@@ -987,7 +1004,8 @@ $("#s-creer").addEventListener("click", () => occupe($("#s-creer"), async () => 
 function brouillon() {
   return {modele: $("#a-modele").value.trim(), temperature: parseFloat($("#a-temp").value), consignes: $("#a-consignes").value,
     memoireMaxMi: parseInt($("#a-mem").value, 10), replicasMax: parseInt($("#a-rep").value, 10), lignesLogs: parseInt($("#a-logs").value, 10),
-    namespacesAutorises: $("#a-ns").value.split(",").map((s) => s.trim()).filter(Boolean)};
+    namespacesAutorises: $("#a-ns").value.split(",").map((s) => s.trim()).filter(Boolean),
+    rag: {actif: $("#a-rag").value === "oui", nombre: parseInt($("#a-rag-n").value, 10) || 3}};
 }
 function majPrompt() {
   $("#a-temp-v").textContent = parseFloat($("#a-temp").value).toFixed(2);
@@ -1007,18 +1025,22 @@ async function chargerAgent() {
   promptBase = conf.prompt_base;
   const vigueur = conf.en_vigueur || {};
   const s = Object.keys(conf.spec).length ? conf.spec : {modele: vigueur.modele, temperature: vigueur.temperature, consignes: vigueur.consignes,
-    memoireMaxMi: vigueur.memoire_max_mi, replicasMax: vigueur.replicas_max, lignesLogs: vigueur.lignes_logs, namespacesAutorises: vigueur.namespaces_autorises};
+    memoireMaxMi: vigueur.memoire_max_mi, replicasMax: vigueur.replicas_max, lignesLogs: vigueur.lignes_logs, namespacesAutorises: vigueur.namespaces_autorises,
+    rag: {actif: !!vigueur.rag_actif, nombre: vigueur.rag_nombre || 3}};
   configEnregistree = s;
   $("#a-modele").value = s.modele || "";
   $("#a-temp").value = s.temperature ?? 0.1; $("#a-consignes").value = s.consignes || "";
   $("#a-mem").value = s.memoireMaxMi ?? 1024; $("#a-rep").value = s.replicasMax ?? 5; $("#a-logs").value = s.lignesLogs ?? 40;
   $("#a-ns").value = (s.namespacesAutorises || []).join(", ");
+  $("#a-rag").value = (s.rag || {}).actif ? "oui" : "non"; $("#a-rag-n").value = (s.rag || {}).nombre || 3;
   majPrompt();
   const op = conf.operateur || {};
-  const synchro = conf.en_vigueur && conf.en_vigueur.modele === s.modele && conf.en_vigueur.consignes === (s.consignes || "") && Number(conf.en_vigueur.temperature) === Number(s.temperature);
+  const synchro = conf.en_vigueur && conf.en_vigueur.modele === s.modele && conf.en_vigueur.consignes === (s.consignes || "") && Number(conf.en_vigueur.temperature) === Number(s.temperature)
+    && !!conf.en_vigueur.rag_actif === !!(s.rag || {}).actif;
   $("#a-sync").innerHTML = [
     ["Ressource", Object.keys(conf.spec).length ? `ConfigurationAgent « agent »${op.version ? `, version ${op.version}` : ""}` : "pas encore créée (valeurs par défaut)"],
     ["Opérateur", op.etat ? `${op.etat === "Appliquee" ? "appliquée" : op.etat}${op.maj ? " le " + new Date(op.maj).toLocaleString("fr-FR") : ""}` : "–"],
+    ["Runbooks", conf.en_vigueur ? (conf.en_vigueur.rag_actif ? `cherchés avant chaque diagnostic (${conf.en_vigueur.rag_nombre} extraits)` : "désactivés") : "–"],
     ["Dans l'agent", conf.en_vigueur ? (synchro ? "à jour" : "en attente de mise à jour du volume (jusqu'à 2 min)") : "agent injoignable"],
   ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   $("#t-historique").innerHTML = h.versions.length ? h.versions.map((v, k) => `<tr>
@@ -1050,7 +1072,7 @@ function diffLignes(a, b) {
   while (i < n) sortie.push(["-", a[i++]]); while (j < m) sortie.push(["+", b[j++]]);
   return sortie;
 }
-const lignesDiag = (d) => JSON.stringify({cause: d.cause, explication: d.explication, action: d.action, parametres: d.parametres || {}, commande_manuelle: d.commande_manuelle, confiance: d.confiance}, null, 2).split("\n");
+const lignesDiag = (d) => JSON.stringify({cause: d.cause, explication: d.explication, action: d.action, parametres: d.parametres || {}, commande_manuelle: d.commande_manuelle, confiance: d.confiance, runbook: d.runbook}, null, 2).split("\n");
 async function chargerBac() {
   if (!Object.keys(scenarios).length) scenarios = await api("/api/scenarios");
   if (!configEnregistree) await chargerAgent();
@@ -1064,6 +1086,11 @@ async function chargerBac() {
   $("#b-faits").value = JSON.stringify(scenarios[scenarioChoisi].faits, null, 2);
   if (!$("#banc-variantes").children.length) initBanc();
 }
+function blocRunbooks(extraits, cite) {
+  if (!(extraits || []).length) return "";
+  return `<p class="meta" style="margin:6px 0">Runbook suivi : ${cite ? `<code>${esc(cite)}</code>` : "aucun"}</p>`
+    + extraits.map((x) => `<details class="repli"><summary>${x.source === cite ? "✓ " : ""}${esc(x.source)} — ${esc(x.section)}</summary><div class="encart" style="white-space:pre-wrap">${esc(x.extrait)}</div></details>`).join("");
+}
 function afficherResultat(cible, titre, reglages, r) {
   if (!r.ok) { $(cible).innerHTML = `<div class="tete"><b>${esc(titre)}</b><span class="duree">${r.duree_s} s</span></div><div class="verdict non">Échec : ${esc(r.erreur)}</div>`; return; }
   const d = r.diagnostic, g = r.garde_fous;
@@ -1074,19 +1101,26 @@ function afficherResultat(cible, titre, reglages, r) {
     <h3 style="font-size:12.5px;color:var(--doux);margin:0 0 4px">Explication</h3><p style="margin:0 0 10px">${esc(d.explication)}</p>
     <h3 style="font-size:12.5px;color:var(--doux);margin:0 0 4px">Action proposée</h3><p style="margin:0"><code>${esc(d.action)}</code> <code>${esc(JSON.stringify(d.parametres || {}))}</code> · confiance ${esc(d.confiance ?? "?")}</p>
     ${r.memoire ? `<p class="meta" style="margin:6px 0 0">Mémoire : limite actuelle <code>${esc(r.memoire.limite || "?")}</code> → proposée <code>${esc(r.memoire.proposee)}</code>${r.memoire.facteur ? ` (×${r.memoire.facteur})` : ""}</p>` : ""}
+    ${blocRunbooks(r.runbooks, d.runbook)}
     ${verdict}<details class="repli"><summary>Réponse JSON complète</summary><pre class="prompt">${esc(JSON.stringify(d, null, 2))}</pre></details>`;
 }
+$("#b-mode").addEventListener("change", () => { $("#b-aide").textContent = $("#b-mode").value === "rag"
+  ? "Des deux côtés : réglages enregistrés. Seule différence : à droite, les runbooks trouvés sont ajoutés au message."
+  : "Gauche : réglages enregistrés. Droite : brouillon de la page « Agent et prompt »."; });
 $("#b-lancer").addEventListener("click", () => occupe($("#b-lancer"), async () => {
   let faits;
   try { faits = JSON.parse($("#b-faits").value); } catch { alert("Les faits ne sont pas du JSON valide."); return; }
   const enreg = {modele: configEnregistree.modele, temperature: configEnregistree.temperature ?? 0.1, consignes: configEnregistree.consignes || ""};
-  const br = brouillon(), draft = {modele: br.modele, temperature: br.temperature, consignes: br.consignes};
+  const br = brouillon(), parRag = $("#b-mode").value === "rag", rEnreg = configEnregistree.rag || {};
+  const draft = parRag ? {...enreg, rag: true, rag_nombre: rEnreg.nombre || 3}
+    : {modele: br.modele, temperature: br.temperature, consignes: br.consignes, rag: br.rag.actif, rag_nombre: br.rag.nombre};
+  enreg.rag = !parRag && !!rEnreg.actif; enreg.rag_nombre = rEnreg.nombre || 3;
   const attente = `<div class="charge">Le modèle réfléchit… (10 à 60 s)</div>`;
   $("#b-gauche").innerHTML = attente; $("#b-droite").innerHTML = attente; $("#b-ecart-panneau").style.display = "none";
   const lancer = (reg) => api("/api/bac-a-sable", {method: "POST", body: JSON.stringify({scenario: scenarioChoisi, faits, ...reg})}).catch((e) => ({ok: false, erreur: e.message, duree_s: 0}));
   const [g, d] = await Promise.all([lancer(enreg), lancer(draft)]);
-  afficherResultat("#b-gauche", "Réglages enregistrés", enreg, g);
-  afficherResultat("#b-droite", "Brouillon", draft, d);
+  afficherResultat("#b-gauche", parRag ? "Sans runbook" : "Réglages enregistrés", enreg, g);
+  afficherResultat("#b-droite", parRag ? "Avec runbooks" : "Brouillon", draft, d);
   if (g.ok && d.ok) {
     const lignes = diffLignes(lignesDiag(g.diagnostic), lignesDiag(d.diagnostic));
     $("#b-ecart").innerHTML = lignes.every(([s]) => s === " ") ? `<span class="meta">  Réponses identiques.</span>`
@@ -1106,6 +1140,7 @@ function ligneVariante(v) {
     <label><span>Modèle</span><input type="text" data-c="modele" list="liste-modeles" value="${esc(v.modele)}"></label>
     <label><span>Température</span><input type="number" data-c="temperature" min="0" max="1" step="0.05" value="${v.temperature}"></label>
     <label><span>Consignes</span><select data-c="consignes"><option value="enregistrees">enregistrées</option><option value="brouillon">brouillon</option><option value="aucune">aucune</option></select></label>
+    <label><span>Runbooks</span><select data-c="rag"><option value="non">sans</option><option value="oui">avec</option></select></label>
     <button class="bouton petit" type="button" title="Retirer" style="margin-bottom:2px">✕</button>`;
   div.querySelector("button").addEventListener("click", () => { if ($("#banc-variantes").children.length > 1) div.remove(); });
   $("#banc-variantes").appendChild(div);
@@ -1121,7 +1156,7 @@ $("#banc-lancer").addEventListener("click", () => occupe($("#banc-lancer"), asyn
   const variantes = [...$("#banc-variantes").children].map((div) => {
     const v = Object.fromEntries([...div.querySelectorAll("[data-c]")].map((e) => [e.dataset.c, e.value.trim()]));
     const consignes = v.consignes === "brouillon" ? $("#a-consignes").value : v.consignes === "enregistrees" ? ((configEnregistree || {}).consignes || "") : "";
-    return {nom: v.nom || "?", api: v.api, url: v.url, cle: v.cle, modele: v.modele, temperature: Number(v.temperature || 0), consignes};
+    return {nom: v.nom || "?", api: v.api, url: v.url, cle: v.cle, modele: v.modele, temperature: Number(v.temperature || 0), consignes, rag: v.rag === "oui"};
   });
   const sc = $$("[data-banc-sc]").filter((c) => c.checked).map((c) => c.dataset.bancSc);
   let job;
@@ -1141,7 +1176,7 @@ function afficherBanc(j) {
     <td class="mono">${r.duree_moyenne_s} s</td><td>${r.stable ? "oui" : "non"}</td>
     <td class="mono">${Object.entries(r.memoires || {}).map(([sc, v]) => `${esc(((scenarios[sc] || {}).faits || {}).limites ? Object.values(scenarios[sc].faits.limites)[0].memory : sc)} → ${esc(v.join(", "))}`).join("<br>") || "—"}</td><td>${r.echecs}</td></tr>`).join("");
   const detail = j.resultats.map((x) => `<tr><td>${esc(x.variante)}</td><td>${esc((scenarios[x.scenario] || {}).titre || x.scenario)}</td>
-    <td class="${x.bonne_action ? "ok" : "ko"}">${esc(x.action || "échec")}${x.memoire ? ` <code>${esc(x.memoire.proposee)}</code>` : ""}</td><td class="mono opt">${esc(x.attendu)}</td><td class="opt">${x.json_valide ? "oui" : "non"}</td><td class="mono">${x.duree_s} s</td>
+    <td class="${x.bonne_action ? "ok" : "ko"}">${esc(x.action || "échec")}${x.memoire ? ` <code>${esc(x.memoire.proposee)}</code>` : ""}${x.runbook ? `<span class="sous">${esc(x.runbook)}</span>` : ""}</td><td class="mono opt">${esc(x.attendu)}</td><td class="opt">${x.json_valide ? "oui" : "non"}</td><td class="mono">${x.duree_s} s</td>
     <td class="opt">${esc(x.erreur || x.cause || "")}</td></tr>`).join("");
   $("#banc-resultat").innerHTML = `<div class="progression"><span style="width:${pct}%"></span></div>
     <p class="maj">${j.etat === "termine" ? `Terminé en ${duree(j.fin - j.debut)}` : `${j.fait} / ${j.total} essai(s)…`}</p>

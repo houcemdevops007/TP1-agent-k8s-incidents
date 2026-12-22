@@ -59,7 +59,7 @@ Elle sert aussi de poste de pilotage :
 | Règles et silences | Règles d'alerte (test et aperçu sur la dernière heure), silences Alertmanager |
 | Agent et prompt | Modèle, température, consignes, garde-fous ; historique des versions avec écart et retour arrière |
 | Bac à sable et banc | Deux réponses et leur écart ; banc de test de plusieurs modèles ou moteurs sur toutes les pannes, avec un score |
-| Intégrations | Serveur MCP (TP2), RAG et Langfuse (TP3), MLflow, service d'anomalies et Argo (TP4), n8n (TP5) |
+| Intégrations | Serveur MCP (TP2), RAG (TP3 ; activable avant chaque diagnostic, partie 9.12), Langfuse (TP3), MLflow, service d'anomalies et Argo (TP4), n8n (TP5) |
 | Paramètres | Moteur LLM (Ollama ou API compatible OpenAI : vLLM, OpenRouter, OpenAI, Amazon Bedrock) et SMTP, avec clé et mot de passe dans un Secret |
 
 Deux rôles : formateur et candidat (lecture seule), selon le Secret `agent-ia-console` (jeton partagé avec l'agent,

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from test_console import FauxCRD, console  # noqa: F401  (console est une fixture)
 
 from app import llm  # noqa: E402
-from console import banc, integrations, pannes, regles, securite, web  # noqa: E402
+from console import banc, integrations, operateur, pannes, regles, securite, web  # noqa: E402
 
 
 class FauxCore:
@@ -397,3 +397,36 @@ def test_rag(monkeypatch):
     monkeypatch.setattr(httpx, "post", lambda url, timeout=None, json=None: Reponse(corps={"embeddings": [[0.1, 0.2]]}))
     r = integrations.rag_chercher(integrations.fusionner({}), {}, "conteneur OOMKilled", "hybride", 2, "http://ollama")
     assert [x["source"] for x in r] == ["oom.md", "image.md"]
+
+
+def test_comparer_sans_et_avec_runbooks(plus, monkeypatch):
+    """L'interrupteur arrive dans la ConfigurationAgent ; bac à sable et banc ajoutent les runbooks sur demande."""
+    client, crd, core = plus
+    monkeypatch.setattr(securite, "MOT_DE_PASSE", "")
+    conf = {"modele": "m", "temperature": 0.1, "rag": {"actif": True, "nombre": 2}}
+    assert client.put("/api/configuration", json=conf).status_code == 200
+    assert crd.objets[("configurationagents", "agent")]["spec"]["rag"] == {"actif": True, "nombre": 2}
+    assert operateur.reglages_depuis_spec(conf) == {"modele": "m", "temperature": 0.1, "rag_actif": True, "rag_nombre": 2}
+
+    extrait = {"source": "rb-02-oomkilled.md", "titre": "OOM", "section": "Correction", "extrait": "double + 64Mi", "score": 1}
+    monkeypatch.setattr(web.agent_runbooks, "chercher", lambda q, n, r, c, mdp: ([extrait], ""))
+
+    def modele(messages, *_):
+        avec = "RUNBOOKS" in messages[1]["content"]
+        return json.dumps({"cause": "x", "action": "augmenter_memoire", "runbook": "rb-02-oomkilled.md" if avec else None,
+                           "parametres": {"conteneur": "stress", "memoire": "128Mi" if avec else "64Mi"}})
+    monkeypatch.setattr(llm, "_demande", modele)
+    monkeypatch.setattr(llm, "demande_ollama", modele)
+    essai = {"scenario": "oom", "modele": "m", "temperature": 0.1}
+    sans = client.post("/api/bac-a-sable", json=essai).json()
+    avec = client.post("/api/bac-a-sable", json={**essai, "rag": True}).json()
+    assert sans["memoire"]["proposee"] == "64Mi" and sans["runbooks"] == []
+    assert avec["memoire"]["proposee"] == "128Mi" and avec["diagnostic"]["runbook"] == "rb-02-oomkilled.md"
+
+    b = banc.Banc(variantes=[banc.Variante(nom="sans", modele="m"), banc.Variante(nom="avec", modele="m", rag=True)], scenarios=["oom"])
+    job = banc.lire(banc.lancer(b, en_arriere_plan=False, chercheur=web._runbooks_pour))
+    assert {r["variante"]: r["memoires"]["oom"] for r in job["resume"]} == {"sans": ["64Mi"], "avec": ["128Mi"]}
+
+    monkeypatch.setattr(web.agent_runbooks, "chercher", lambda *a: 1 / 0)
+    r = client.post("/api/bac-a-sable", json={**essai, "rag": True}).json()
+    assert r["ok"] is False and "base des runbooks" in r["erreur"]

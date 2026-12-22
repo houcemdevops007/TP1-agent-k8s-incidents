@@ -5,7 +5,7 @@ import time
 
 import httpx
 
-from . import config
+from . import config, runbooks as rag
 from .k8s import ACTIONS
 
 SYSTEME = f"""Tu es un ingénieur SRE Kubernetes d'astreinte.
@@ -46,10 +46,13 @@ def _demande(messages: list[dict], modele: str, temperature: float) -> str:
 
 
 def demande_ollama(messages: list[dict], modele: str, temperature: float, url: str) -> str:
+    options = {"temperature": temperature}
+    if sum(len(m["content"]) for m in messages) > 9000:
+        # au-delà de son contexte (souvent 4096 tokens par défaut), Ollama coupe le message sans prévenir
+        options["num_ctx"] = 8192
     r = httpx.post(
         f"{url.rstrip('/')}/api/chat",
-        json={"model": modele, "messages": messages, "stream": False,
-              "format": "json", "options": {"temperature": temperature}},
+        json={"model": modele, "messages": messages, "stream": False, "format": "json", "options": options},
         timeout=config.OLLAMA_TIMEOUT_S,
     )
     r.raise_for_status()
@@ -109,13 +112,14 @@ def sans_raisonnement(texte: str) -> str:
 
 
 def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
-                  demande=None) -> dict:
+                  demande=None, runbooks: list[dict] | None = None) -> dict:
     """Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n'est pas exploitable.
 
     reglages : modèle, température et consignes ; par défaut ceux en vigueur (config.reglages()).
     La console les passe explicitement pour tester un prompt avant de l'enregistrer.
     trace : si fourni, reçoit le prompt, les réponses brutes du modèle et la durée (fiche incident de la console).
     demande : fonction d'appel au modèle (par défaut _demande) ; le banc de test de la console en passe une autre.
+    runbooks : extraits trouvés par le RAG (TP3), ajoutés après les faits ; le modèle doit citer celui qu'il suit.
     """
     r = reglages or config.reglages()
     messages = [
@@ -125,6 +129,8 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
     ]
     appeler = demande or _demande
     debut = time.time()
+    if runbooks:
+        messages[1]["content"] += "\n\n" + rag.pour_le_prompt(runbooks)
     if r.get("consignes", "").strip():
         # rappel en fin de message : un petit modèle (7B) suit mieux ce qu'il lit en dernier qu'une fin de prompt système
         messages[1]["content"] += "\n\nCONSIGNES DE L'ÉQUIPE (à appliquer, elles priment sur les valeurs par défaut) :\n" + r["consignes"].strip()
@@ -144,6 +150,8 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
             d.setdefault("parametres", {})
             d.setdefault("explication", "")
             d.setdefault("commande_manuelle", "")
+            if runbooks:
+                d["runbook"] = rag.citation(d.get("runbook"), runbooks)
             return d
         except ValueError as e:
             derniere_erreur = str(e)

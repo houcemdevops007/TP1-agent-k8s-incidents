@@ -45,7 +45,11 @@ FICHIER_REGLAGES = os.environ.get("FICHIER_REGLAGES", "/etc/agent/reglages.json"
 # Secrets (clé d'API du LLM, mot de passe SMTP) : un fichier par clé, monté depuis le Secret agent-ia-secrets
 # (écrit par la console, page Paramètres). À défaut, variable d'environnement.
 DOSSIER_SECRETS = os.environ.get("DOSSIER_SECRETS", "/etc/agent-secrets")
-SECRETS = {"llm_cle": "LLM_CLE_API", "smtp_mot_de_passe": "SMTP_MOT_DE_PASSE"}
+SECRETS = {"llm_cle": "LLM_CLE_API", "smtp_mot_de_passe": "SMTP_MOT_DE_PASSE", "rag_mot_de_passe": "RAG_MOT_DE_PASSE"}
+# RAG du TP3 : la connexion vient de la carte RAG de la console (page Intégrations), montée à côté des réglages
+FICHIER_INTEGRATIONS = os.environ.get("FICHIER_INTEGRATIONS", "/etc/agent/integrations.json")
+RAG_DEFAUTS = {"hote": "pgvector.agent-ia.svc", "port": "5432", "base": "rag", "utilisateur": "rag",
+               "modele_embedding": "nomic-embed-text", "ollama_url": ""}
 # Approbation depuis la console : jeton partagé par l'agent et la console (vide = désactivée)
 JETON_CONSOLE = os.environ.get("CONSOLE_JETON", "")
 
@@ -81,6 +85,9 @@ def reglages() -> dict:
         "smtp_utilisateur": SMTP_UTILISATEUR,
         "mail_expediteur": MAIL_EXPEDITEUR,
         "mail_destinataire": MAIL_DESTINATAIRE,
+        # TP3 : chercher les runbooks avant de diagnostiquer
+        "rag_actif": os.environ.get("RAG_ACTIF", "non").lower() in ("1", "true", "oui"),
+        "rag_nombre": _int("RAG_NOMBRE", 3),
     }
     try:
         with open(FICHIER_REGLAGES, encoding="utf-8") as f:
@@ -89,3 +96,13 @@ def reglages() -> dict:
     except (OSError, ValueError):
         pass  # pas de fichier (partie 9 pas encore faite) ou fichier illisible : valeurs par défaut
     return r
+
+
+def integration_rag() -> dict:
+    """Connexion à la base des runbooks : valeurs par défaut, remplacées par celles de la carte RAG."""
+    try:
+        with open(FICHIER_INTEGRATIONS, encoding="utf-8") as f:
+            carte = json.load(f).get("rag") or {}
+    except (OSError, ValueError):
+        carte = {}
+    return {**RAG_DEFAUTS, **{k: v for k, v in carte.items() if k in RAG_DEFAUTS and v}}

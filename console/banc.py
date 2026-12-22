@@ -21,6 +21,7 @@ class Variante(BaseModel):
     modele: str = Field(min_length=1, max_length=200)
     temperature: float = Field(default=0.1, ge=0, le=1)
     consignes: str = Field(default="", max_length=4000)
+    rag: bool = False                                             # ajouter les runbooks trouvés (TP3)
 
 
 class Banc(BaseModel):
@@ -59,15 +60,17 @@ def _fonction_demande(v: Variante):
     return lambda m, modele, t: agent_llm.demande_ollama(m, modele, t, url), f"{api} · {url}"
 
 
-def _essai(v: Variante, cle_scenario: str) -> dict:
+def _essai(v: Variante, cle_scenario: str, chercheur=None) -> dict:
     sc = SCENARIOS[cle_scenario]
     demande, moteur = _fonction_demande(v)
     trace = {}
     debut = time.time()
     res = {"variante": v.nom, "scenario": cle_scenario, "attendu": sc["attendu"], "moteur": moteur}
     try:
+        extraits = chercheur(sc["alerte"], sc["faits"]) if v.rag else []
         d = agent_llm.diagnostiquer(sc["alerte"], sc["faits"], {"modele": v.modele, "temperature": v.temperature,
-                                                                 "consignes": v.consignes}, trace=trace, demande=demande)
+                                                                 "consignes": v.consignes}, trace=trace, demande=demande,
+                                    runbooks=extraits)
     except Exception as e:
         return {**res, "ok": False, "erreur": str(e)[:300], "json_valide": False, "bonne_action": False,
                 "duree_s": round(time.time() - debut, 1)}
@@ -78,7 +81,7 @@ def _essai(v: Variante, cle_scenario: str) -> dict:
         garde_fous = False
     except Exception:
         garde_fous = None   # retour arrière : demande l'historique réel du Deployment
-    return {**res, "ok": True, "action": d.get("action"), "cause": d.get("cause", ""),
+    return {**res, "ok": True, "action": d.get("action"), "cause": d.get("cause", ""), "runbook": d.get("runbook"),
             "memoire": controle_memoire(d, sc["faits"]),
             "json_valide": len(trace.get("reponses", [])) == 1, "bonne_action": d.get("action") == sc["attendu"],
             "garde_fous": garde_fous, "duree_s": round(time.time() - debut, 1)}
@@ -107,12 +110,12 @@ def resumer(resultats: list[dict], variantes: list[str]) -> list[dict]:
     return sortie
 
 
-def _executer(id_: str, banc: Banc, scenarios: list[str]) -> None:
+def _executer(id_: str, banc: Banc, scenarios: list[str], chercheur=None) -> None:
     job = _JOBS[id_]
     for _ in range(banc.repetitions):
         for cle in scenarios:
             for v in banc.variantes:
-                res = _essai(v, cle)
+                res = _essai(v, cle, chercheur)
                 with _VERROU:
                     job["resultats"].append(res)
                     job["fait"] += 1
@@ -120,7 +123,8 @@ def _executer(id_: str, banc: Banc, scenarios: list[str]) -> None:
     job["fin"] = time.time()
 
 
-def lancer(banc: Banc, en_arriere_plan: bool = True) -> str:
+def lancer(banc: Banc, en_arriere_plan: bool = True, chercheur=None) -> str:
+    """chercheur(alerte, faits) → extraits de runbooks, pour les variantes « avec runbooks »."""
     scenarios = [s for s in (banc.scenarios or list(SCENARIOS)) if s in SCENARIOS]
     if not scenarios:
         raise ValueError("aucun scénario connu")
@@ -135,9 +139,9 @@ def lancer(banc: Banc, en_arriere_plan: bool = True) -> str:
                       "total": len(scenarios) * len(banc.variantes) * banc.repetitions, "resultats": [],
                       "variantes": [v.model_dump(exclude={"cle"}) for v in banc.variantes], "scenarios": scenarios}
     if en_arriere_plan:
-        threading.Thread(target=_executer, args=(id_, banc, scenarios), daemon=True).start()
+        threading.Thread(target=_executer, args=(id_, banc, scenarios, chercheur), daemon=True).start()
     else:
-        _executer(id_, banc, scenarios)
+        _executer(id_, banc, scenarios, chercheur)
     return id_
 
 

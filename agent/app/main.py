@@ -11,7 +11,7 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import config, k8s, llm, mail, store
+from . import config, k8s, llm, mail, runbooks, store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("agent")
@@ -75,6 +75,22 @@ def _envoyer(inc: store.Incident, fonction, *args) -> None:
         inc.noter("email_echec", f"{fonction.__name__} : {e}")
 
 
+def _chercher_runbooks(inc: store.Incident, faits: dict) -> list[dict]:
+    """TP3 : les extraits de runbooks pour cet incident. Une base en panne ne doit jamais empêcher le diagnostic."""
+    r = config.reglages()
+    if not r["rag_actif"]:
+        return []
+    try:
+        extraits, remarque = runbooks.chercher(runbooks.requete({"nom": inc.alerte}, faits), int(r["rag_nombre"]), r)
+    except Exception as e:
+        log.warning("runbooks indisponibles : %s", e)
+        inc.noter("runbooks_indisponibles", f"diagnostic sans runbook : {type(e).__name__} : {str(e)[:200]}")
+        return []
+    sources = ", ".join(dict.fromkeys(x["source"] for x in extraits)) or "aucun extrait"
+    inc.noter("runbooks_cherches", sources + (f" — {remarque}" if remarque else ""))
+    return extraits
+
+
 def analyser(empreinte: str, alerte: dict) -> None:
     inc = store.lire(empreinte)
     try:
@@ -85,10 +101,11 @@ def analyser(empreinte: str, alerte: dict) -> None:
         log.warning("contexte illisible : %s", e)
         faits = {"namespace": inc.namespace, "pod": inc.pod, "erreur": str(e), "conteneurs": [], "limites": {}}
         inc.noter("faits_incomplets", str(e))
-    trace = {"faits": faits}
+    trace = {"faits": faits, "runbooks": _chercher_runbooks(inc, faits)}
     inc.trace = trace
     try:
-        d = llm.diagnostiquer({"nom": inc.alerte, **alerte.get("annotations", {})}, faits, trace=trace)
+        d = llm.diagnostiquer({"nom": inc.alerte, **alerte.get("annotations", {})}, faits, trace=trace,
+                              runbooks=trace["runbooks"])
         inc.noter("diagnostic", f"{d.get('cause', '?')} → {d.get('action', '?')} "
                                 f"({trace.get('duree_s', '?')} s, {len(trace.get('reponses', []))} appel(s) au modèle)")
     except Exception as e:
