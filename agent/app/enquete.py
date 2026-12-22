@@ -61,12 +61,21 @@ def recuperer_appels(message, noms: set[str]):
     return AIMessage("", tool_calls=appels) if appels else message
 
 
+def methode(r: dict) -> str:
+    """La démarche, plus les consignes de l'équipe (page « Agent et prompt ») : elles guident aussi le choix des outils."""
+    consignes = str(r.get("consignes") or "").strip()
+    return METHODE + (f"\n\nCONSIGNES DE L'ÉQUIPE (à suivre pendant l'enquête) :\n{consignes}" if consignes else "")
+
+
 # Les vérifications qu'un ingénieur ne saute pas : (ce que le pod montre, outils qui répondent, trace d'un appel, ce qui manque)
 VERIFICATIONS = [
     ("ImagePullBackOff|ErrImagePull", {"historique_deployment", "resources_list"}, "historique|ReplicaSet",
      "l'historique du Deployment, pour connaître la dernière version qui fonctionnait"),
     ("OOMKilled", {"memoire_pod"}, "memoire_pod", "la mémoire du conteneur : limite, commande lancée, pic mesuré"),
     ("OOMKilled|CrashLoopBackOff", {"logs_pod", "pods_log"}, "logs_pod|pods_log", "les logs du conteneur qui s'est arrêté"),
+    ("unbound immediate PersistentVolumeClaims|persistentvolumeclaim .* not found|FailedMount",
+     {"decrire_objet", "lire_ressource", "resources_get"}, "PersistentVolumeClaim",
+     "le PersistentVolumeClaim du pod : son état, ses événements et sa StorageClass, pour dire POURQUOI le volume n'est pas prêt"),
 ]
 
 
@@ -152,7 +161,7 @@ async def _boucle(alerte: dict, r: dict, noter) -> None:
         outils = await _outils_mcp(session)
         noter({"type": "outils", "noms": sorted(t.name for t in outils)})
         graphe, vus, tours = construire_graphe(modele(r), outils), 2, int(r["mcp_tours"])
-        depart = {"messages": [SystemMessage(METHODE), HumanMessage("ALERTE:\n" + json.dumps(alerte, ensure_ascii=False))]}
+        depart = {"messages": [SystemMessage(methode(r)), HumanMessage("ALERTE:\n" + json.dumps(alerte, ensure_ascii=False))]}
         try:
             # un tour = un passage dans « modele » et un dans « outils »
             async for etat in graphe.astream(depart, config={"recursion_limit": 2 * tours}, stream_mode="values"):

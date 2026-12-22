@@ -227,3 +227,14 @@ def test_resultats_json_sans_echappement():
     evts = [{"type": "appel", "id": "1", "outil": "o", "arguments": {}}, {"type": "resultat", "id": "1", "outil": "o", "texte": '{"a": "b"}'},
             {"type": "resultat", "id": "2", "outil": "logs", "texte": '{"coupé'}]
     assert [o["resultat"] for o in enquete.observations(evts)] == [{"a": "b"}, '{"coupé']
+
+
+def test_consignes_pendant_l_enquete_et_volume_non_lie():
+    assert enquete.methode({"consignes": ""}) == enquete.METHODE
+    assert enquete.methode({"consignes": "Lis toujours le PVC."}).endswith("Lis toujours le PVC.")
+    from langchain_core.messages import ToolMessage
+    lu = ToolMessage("0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims", tool_call_id="1")
+    noms = {"decrire_pod", "decrire_objet", "lire_ressource"}
+    assert "PersistentVolumeClaim" in enquete.verifications_oubliees([appel("decrire_pod"), lu], noms)[0]
+    pvc = AIMessage("", tool_calls=[{"name": "decrire_objet", "args": {"type": "PersistentVolumeClaim"}, "id": "2"}])
+    assert enquete.verifications_oubliees([appel("decrire_pod"), lu, pvc], noms) == []

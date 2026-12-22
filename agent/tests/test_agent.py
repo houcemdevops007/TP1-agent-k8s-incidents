@@ -204,4 +204,5 @@ def test_calcul_memoire_verifie(monkeypatch):
     assert essai(rep("128Mi"), rep("80Mi")) == "80Mi" and "= 80Mi" in recus[-1][-1]
     assert '"memoire_max_autorisee": "1024Mi"' in recus[0][1]
     assert essai(rep("96Mi")) == "96Mi" and essai(rep("128Mi"), "pas du json") == "128Mi"     # arrondi accepté ; jamais de diagnostic perdu
+    assert essai(rep("128Mi"), rep("80Mi"), consignes="Lis toujours le PVC.") == "80Mi"        # une consigne sans rapport ne change rien
     assert essai(rep("128Mi"), consignes="Le double plus 64Mi.") == "128Mi"                    # la règle de l'équipe l'emporte

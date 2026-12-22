@@ -168,7 +168,7 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
     if trace is not None:
         trace.update({"modele": r["modele"], "temperature": float(r["temperature"]),
                       "prompt_systeme": messages[0]["content"], "message": messages[1]["content"], "reponses": []})
-    regle_equipe = bool(runbooks or r.get("consignes", "").strip())      # une règle de l'équipe remplace celle du prompt
+    regle_equipe = bool(runbooks or re.search(r"m[ée]moire|memory|\d\s*[MG]i", r.get("consignes", ""), re.I))      # une règle de l'équipe remplace celle du prompt
     derniere_erreur, a_corriger = "", None
     for _ in range(2):
         texte = appeler(messages, r["modele"], float(r["temperature"]))
