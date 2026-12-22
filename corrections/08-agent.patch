@@ -93,11 +93,11 @@ index 6609af3..e6086a9 100644
          apps.patch_namespaced_deployment_scale(deployment, namespace, {"spec": {"replicas": parametres["replicas"]}})
          return f"Deployment {namespace}/{deployment} passé à {parametres['replicas']} réplicas"
 diff --git a/agent/app/llm.py b/agent/app/llm.py
-index 4859a8f..80e1aeb 100644
+index 92101f7..d25d5d5 100644
 --- a/agent/app/llm.py
 +++ b/agent/app/llm.py
-@@ -28,6 +28,9 @@ Règles :
-   sinon le besoin réel lu dans les faits (commande lancée, logs, pic mesuré) plus un quart de marge ; sinon le double ;
+@@ -30,6 +30,9 @@ Règles :
+   ajoute alors dans parametres "besoin": "200Mi" et "calcul": "200Mi (d'où il vient) + 50Mi de marge = 250Mi" ;
    jamais au-delà de la mémoire maximale autorisée).
  - ajuster_replicas : parametres = {{"replicas": 2}}.
 +- augmenter_cpu : seulement si les faits montrent un conteneur trop lent à cause d'une limite CPU basse
@@ -107,7 +107,7 @@ index 4859a8f..80e1aeb 100644
  - aucune : erreur de configuration ou de code qu'aucune de ces actions ne corrige ; explique quoi corriger.
  """
 diff --git a/agent/app/main.py b/agent/app/main.py
-index 036e759..10f3e86 100644
+index ed40f38..3df081a 100644
 --- a/agent/app/main.py
 +++ b/agent/app/main.py
 @@ -9,7 +9,8 @@ from contextlib import asynccontextmanager
@@ -189,7 +189,7 @@ index 036e759..10f3e86 100644
  
  
  # ---------------------------------------------------------------- étapes 4.2 à 4.4 : analyser et prévenir
-@@ -234,6 +269,7 @@ def _executer(inc: store.Incident, par: str) -> str:
+@@ -235,6 +270,7 @@ def _executer(inc: store.Incident, par: str) -> str:
      inc.etat = "action_appliquee"
      inc.action_appliquee = resultat
      inc.noter("action_appliquee", resultat)
@@ -197,7 +197,7 @@ index 036e759..10f3e86 100644
      _envoyer(inc, mail.action_appliquee, resultat)
      store.sauver(inc)
      log.info("action appliquée : %s", resultat)
-@@ -339,6 +375,7 @@ def resoudre(empreinte: str) -> None:
+@@ -340,6 +376,7 @@ def resoudre(empreinte: str) -> None:
      inc.etat = "resolu"
      inc.fin = time.time()
      inc.noter("resolue", "alerte résolue dans Prometheus")

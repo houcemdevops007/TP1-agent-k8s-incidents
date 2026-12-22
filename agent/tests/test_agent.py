@@ -189,3 +189,19 @@ def test_reglages_a_chaud(env, monkeypatch):
     assert incidents and all("jeton" not in i for i in incidents)
     os.remove(config.FICHIER_REGLAGES)
     assert config.reglages()["modele"] == config.OLLAMA_MODELE
+
+
+def test_calcul_memoire_verifie(monkeypatch):
+    """Cas réel : besoin de 64M bien lu, mais 128Mi proposés. Le code refait l'addition et laisse le modèle corriger, une fois."""
+    def rep(memoire, **k):
+        return json.dumps({"cause": "OOM", "action": "augmenter_memoire", "parametres": {"conteneur": "stress", "memoire": memoire, "besoin": "64M", **k}})
+    recus = []
+
+    def essai(*reponses, **reglages):
+        file = list(reponses)
+        monkeypatch.setattr(llm, "_demande", lambda m, *_: recus.append([x["content"] for x in m]) or file.pop(0))
+        return llm.diagnostiquer({"nom": "x"}, FAITS_OOM, {"modele": "m", "temperature": 0, **reglages})["parametres"]["memoire"]
+    assert essai(rep("128Mi"), rep("80Mi")) == "80Mi" and "= 80Mi" in recus[-1][-1]
+    assert '"memoire_max_autorisee": "1024Mi"' in recus[0][1]
+    assert essai(rep("96Mi")) == "96Mi" and essai(rep("128Mi"), "pas du json") == "128Mi"     # arrondi accepté ; jamais de diagnostic perdu
+    assert essai(rep("128Mi"), consignes="Le double plus 64Mi.") == "128Mi"                    # la règle de l'équipe l'emporte

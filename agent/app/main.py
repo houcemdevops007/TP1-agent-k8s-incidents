@@ -178,6 +178,7 @@ def analyser(empreinte: str, alerte: dict) -> None:
         _envoyer(inc, mail.analyse_impossible, str(e))
         store.sauver(inc)
         return
+    calcul = str((d.get("parametres") or {}).get("calcul") or "")[:200]
     try:  # garde-fous : le code vérifie ce que propose le modèle
         d["parametres"] = k8s.valider(d.get("action", "aucune"), d.get("parametres") or {}, faits)
         if d.get("action") == "revenir_version_precedente":
@@ -189,7 +190,7 @@ def analyser(empreinte: str, alerte: dict) -> None:
                                     "le code a vérifié qu'elle a déjà tourné dans ce Deployment")
         else:
             inc.noter("garde_fous", "aucune action à vérifier" if d.get("action") in (None, "aucune")
-                      else f"acceptée : {d.get('action')} {d['parametres']}")
+                      else f"acceptée : {d.get('action')} {d['parametres']}" + (f" ; calcul du modèle : {calcul}" if calcul else ""))
     except (k8s.ActionRefusee, ValueError, TypeError) as e:
         d["refus"] = str(e)
         inc.noter("garde_fous", f"refusée : {e}")

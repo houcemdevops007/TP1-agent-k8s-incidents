@@ -67,7 +67,7 @@ diff --git a/agent/app/llm.py b/agent/app/llm.py
 index 00bf20f..8bd842e 100644
 --- a/agent/app/llm.py
 +++ b/agent/app/llm.py
-@@ -19,10 +19,12 @@ On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQU
+@@ -19,11 +19,13 @@ On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQU
  }}
  Règles :
  - Base-toi seulement sur les faits fournis. Si une information manque, dis-le.
@@ -79,6 +79,7 @@ index 00bf20f..8bd842e 100644
  - augmenter_memoire : seulement si un conteneur s'est arrêté avec la raison OOMKilled ;
    parametres = {{"conteneur": "...", "memoire": "256Mi"}} (plus que la limite actuelle : la règle des consignes de l'équipe si elles en donnent une ;
    sinon le besoin réel lu dans les faits (commande lancée, logs, pic mesuré) plus un quart de marge ; sinon le double ;
+   ajoute alors dans parametres "besoin": "200Mi" et "calcul": "200Mi (d'où il vient) + 50Mi de marge = 250Mi" ;
    jamais au-delà de la mémoire maximale autorisée).
 @@ -80,7 +82,8 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
      messages = [

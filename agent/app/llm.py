@@ -1,5 +1,6 @@
 """Étape 4.3 — demander un diagnostic structuré au modèle (Ollama)."""
 import json
+import math
 import re
 import time
 
@@ -26,6 +27,7 @@ Règles :
 - augmenter_memoire : seulement si un conteneur s'est arrêté avec la raison OOMKilled ;
   parametres = {{"conteneur": "...", "memoire": "256Mi"}} (plus que la limite actuelle : la règle des consignes de l'équipe si elles en donnent une ;
   sinon le besoin réel lu dans les faits (commande lancée, logs, pic mesuré) plus un quart de marge ; sinon le double ;
+  ajoute alors dans parametres "besoin": "200Mi" et "calcul": "200Mi (d'où il vient) + 50Mi de marge = 250Mi" ;
   jamais au-delà de la mémoire maximale autorisée).
 - ajuster_replicas : parametres = {{"replicas": 2}}.
 - redemarrer : blocage temporaire sans changement de version.
@@ -121,6 +123,24 @@ def sans_raisonnement(texte: str) -> str:
     return texte
 
 
+def _mi(valeur) -> float | None:
+    """« 64M », « 64Mi », « 1Gi » → nombre de Mi (None si illisible)."""
+    m = re.match(r"\s*(\d+(?:[.,]\d+)?)\s*([MG])", str(valeur or ""), re.I)
+    return float(m.group(1).replace(",", ".")) * (1024 if m.group(2).upper() == "G" else 1) if m else None
+
+
+def ecart_memoire(d: dict) -> str:
+    """Refait l'addition du modèle : besoin + un quart (à 20 % près). Renvoie ce qui ne va pas, ou une chaîne vide."""
+    p = d.get("parametres") or {}
+    besoin, memoire = _mi(p.get("besoin")), _mi(p.get("memoire"))
+    if d.get("action") != "augmenter_memoire" or not besoin or not memoire:
+        return ""
+    attendu = math.ceil(besoin * 1.25)
+    if attendu <= memoire <= attendu * 1.2:
+        return ""
+    return f"memoire {p['memoire']} ne suit pas la règle : besoin {p['besoin']} plus un quart = {attendu}Mi"
+
+
 def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
                   demande=None, runbooks: list[dict] | None = None) -> dict:
     """Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n'est pas exploitable.
@@ -132,6 +152,7 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
     runbooks : extraits trouvés par le RAG (TP3), ajoutés après les faits ; le modèle doit citer celui qu'il suit.
     """
     r = reglages or config.reglages()
+    faits = {**faits, "memoire_max_autorisee": f"{r.get('memoire_max_mi') or config.reglages()['memoire_max_mi']}Mi"}
     messages = [
         {"role": "system", "content": prompt_systeme(r.get("consignes", ""))},
         {"role": "user", "content": "ALERTE:\n" + json.dumps(alerte, ensure_ascii=False)
@@ -147,7 +168,8 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
     if trace is not None:
         trace.update({"modele": r["modele"], "temperature": float(r["temperature"]),
                       "prompt_systeme": messages[0]["content"], "message": messages[1]["content"], "reponses": []})
-    derniere_erreur = ""
+    regle_equipe = bool(runbooks or r.get("consignes", "").strip())      # une règle de l'équipe remplace celle du prompt
+    derniere_erreur, a_corriger = "", None
     for _ in range(2):
         texte = appeler(messages, r["modele"], float(r["temperature"]))
         if trace is not None:
@@ -162,9 +184,15 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
             d.setdefault("commande_manuelle", "")
             if runbooks:
                 d["runbook"] = rag.citation(d.get("runbook"), runbooks)
-            return d
+            ecart = "" if regle_equipe or a_corriger else ecart_memoire(d)
+            if not ecart:
+                return d
+            a_corriger = d                    # réponse utilisable, mais mal calculée : le modèle a une chance de la corriger
+            raise ValueError(ecart)
         except ValueError as e:
             derniere_erreur = str(e)
             messages += [{"role": "assistant", "content": texte},
                          {"role": "user", "content": f"Réponse invalide ({e}). Renvoie uniquement le JSON demandé."}]
+    if a_corriger:
+        return a_corriger
     raise ValueError(f"le modèle n'a pas rendu de JSON exploitable : {derniere_erreur}")
