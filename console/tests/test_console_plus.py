@@ -203,6 +203,31 @@ def test_parametres_llm_et_smtp(plus, monkeypatch):
     monkeypatch.setattr(web, "_llm_modeles", lambda api, url, cle="": vus.update(cle=cle) or (True, ["m1", "m2"]))
     r = client.post("/api/parametres/tester-llm", json={"api": "openai", "url": "https://openrouter.ai/api"}).json()
     assert r == {"ok": True, "modeles": ["m1", "m2"], "total": 2} and vus["cle"] == "sk-or-1"   # clé enregistrée
+    client.post("/api/parametres/tester-llm", json={"api": "openai", "url": "https://autre.exemple.com"})
+    assert vus["cle"] == ""                                       # jamais envoyée à un autre serveur que le sien
+
+
+def test_parametres_moteur_et_modele_ensemble(plus, monkeypatch):
+    client, crd, _ = plus
+    corps = {"llm": {"api": "openai", "url": "https://api.openai.com"}, "modele": " gpt-5.4-mini ",
+             "smtp": {"hote": "mailpit", "port": 1025, "expediteur": "a@lab", "destinataire": "b@lab"}}
+    assert client.put("/api/parametres", json=corps).status_code == 200
+    spec = crd.objets[("configurationagents", "agent")]["spec"]
+    assert spec["modele"] == "gpt-5.4-mini" and spec["llm"]["url"] == "https://api.openai.com"
+    assert client.get("/api/parametres").json()["modele"] == "gpt-5.4-mini"
+    client.put("/api/parametres", json={**corps, "modele": ""})                                   # vide : inchangé
+    assert crd.objets[("configurationagents", "agent")]["spec"]["modele"] == "gpt-5.4-mini"
+    monkeypatch.setattr(web, "_llm_modeles", lambda *a: (True, ["gpt-5.4-mini", "text-embedding-3-small", "whisper-1", "nomic-embed-text:latest"]))
+    assert client.post("/api/parametres/tester-llm", json=corps["llm"]).json()["modeles"] == ["gpt-5.4-mini"]
+    monkeypatch.setattr(web, "_llm_modeles", lambda *a: (False, "HTTPStatusError : Client error '401 Unauthorized'"))
+    r = client.post("/api/parametres/tester-llm", json=corps["llm"]).json()
+    assert r["cle_refusee"] and "clé d'API absente" in r["erreur"]
+
+
+def test_pastille_modele_sans_liste(plus, monkeypatch):
+    monkeypatch.setattr(web, "_reglages_en_vigueur", lambda: {"llm_api": "openai", "llm_url": "https://bedrock", "modele": "openai.gpt-oss-20b-1:0"})
+    monkeypatch.setattr(web, "_llm_modeles", lambda *a: (True, []))
+    assert web._verif_composant("llm")["ok"] is True
 
 
 # ---------------------------------------------------------------- silences, pannes, aperçu PromQL

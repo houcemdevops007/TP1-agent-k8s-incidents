@@ -9,6 +9,7 @@ import socket
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 import httpx
 import kubernetes
@@ -198,6 +199,10 @@ def _llm_modeles(api: str, url: str, cle: str = "") -> tuple[bool, list | str]:
         return False, f"{type(e).__name__} : {str(e)[:150]}"
 
 
+# modèles publiés par les moteurs mais incapables de mener un diagnostic (vecteurs, image, son…)
+PAS_DE_DIALOGUE = re.compile(r"embed|whisper|tts|dall-e|image|audio|realtime|transcri|moderation|sora|rerank|bge-|babbage|davinci", re.I)
+
+
 def _reglages_en_vigueur() -> dict:
     ok, etat = _get(f"{AGENT_URL}/api/etat")
     return etat.get("reglages", {}) if ok else agent_config.reglages()
@@ -216,6 +221,8 @@ def _verif_composant(cle: str) -> dict:
                                    agent_config.secret("llm_cle"))
         if not ok:
             return {**base, "ok": False, "detail": f"{r.get('llm_url')} : {modeles}"}
+        if not modeles and r.get("llm_api") == "openai":     # Amazon Bedrock : le moteur ne publie pas sa liste
+            return {**base, "ok": True, "detail": f"{r.get('modele')} sur {r.get('llm_url')} (liste non publiée)"}
         present = r.get("modele") in modeles
         return {**base, "ok": present, "detail": f"{r.get('modele')} sur {r.get('llm_url')}"
                 + ("" if present else " — modèle absent de la liste du moteur")}
@@ -679,6 +686,7 @@ class Parametres(BaseModel):
     smtp: ParamSMTP
     llm_cle: str = Field(default="", max_length=500)             # vide = inchangée
     smtp_mot_de_passe: str = Field(default="", max_length=500)   # vide = inchangé
+    modele: str = Field(default="", max_length=200)              # vide = inchangé
     effacer: list[str] = []                                      # « llm_cle », « smtp_mot_de_passe »
 
 
@@ -693,7 +701,7 @@ def lire_parametres() -> dict:
             "utilisateur": r.get("smtp_utilisateur", ""), "expediteur": r.get("mail_expediteur"),
             "destinataire": r.get("mail_destinataire")} | (spec.get("smtp") or {})
     secrets = _lire_secret(SECRET_AGENT)
-    return {"llm": llm, "smtp": smtp, "agent_ok": agent_ok,
+    return {"llm": llm, "modele": spec.get("modele") or r.get("modele", ""), "smtp": smtp, "agent_ok": agent_ok,
             "secrets": {k: bool(secrets.get(k)) for k in ("llm_cle", "smtp_mot_de_passe")},
             "secrets_vus_par_agent": etat.get("secrets", {}) if agent_ok else {},
             "decisions_console": bool(etat.get("decisions_console")) if agent_ok else False,
@@ -706,6 +714,8 @@ def enregistrer_parametres(p: Parametres, role: str = Depends(exiger_formateur))
     if _lire_configuration() is None:   # première fois : partir des réglages en vigueur dans l'agent
         r = _reglages_en_vigueur()
         spec = {"modele": r.get("modele", agent_config.OLLAMA_MODELE), "temperature": r.get("temperature", 0.1), **spec}
+    if p.modele.strip():                # le moteur et son modèle partent ensemble : jamais l'un sans l'autre
+        spec["modele"] = p.modele.strip()
     _enregistrer_spec(spec, par=f"console ({role}) : paramètres")
     effacer = [k for k in p.effacer if k in ("llm_cle", "smtp_mot_de_passe")]
     if p.llm_cle or p.smtp_mot_de_passe or effacer:
@@ -721,9 +731,19 @@ class TestLLM(BaseModel):
 
 @app.post("/api/parametres/tester-llm")
 def tester_llm(t: TestLLM) -> dict:
-    cle = t.cle or _lire_secret(SECRET_AGENT).get("llm_cle", "") or agent_config.secret("llm_cle")
+    cle = t.cle
+    if not cle:
+        # la clé enregistrée ne part que vers le moteur pour lequel elle a été saisie, jamais vers une autre adresse
+        actuel = ((_lire_configuration() or {}).get("spec", {}).get("llm") or {}).get("url") or _reglages_en_vigueur().get("llm_url", "")
+        if urlsplit(t.url).netloc == urlsplit(actuel).netloc:
+            cle = _lire_secret(SECRET_AGENT).get("llm_cle", "") or agent_config.secret("llm_cle")
     ok, res = _llm_modeles(t.api, t.url, cle)
-    return {"ok": True, "modeles": res[:200], "total": len(res)} if ok else {"ok": False, "erreur": res}
+    if not ok:
+        refus = any(c in res for c in ("401", "403"))
+        return {"ok": False, "erreur": ("clé d'API absente ou refusée par ce moteur : collez sa clé dans « Clé d'API »" if refus else res),
+                "cle_refusee": refus}
+    utiles = [m for m in res if not PAS_DE_DIALOGUE.search(m)]
+    return {"ok": True, "modeles": utiles[:1000], "total": len(utiles)}
 
 
 @app.post("/api/parametres/email-test")

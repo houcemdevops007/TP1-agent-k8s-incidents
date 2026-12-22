@@ -207,9 +207,9 @@ echo "${#BEDROCK_CLE} caractères"            # vérifie que la variable n'est p
 <label class="etape"><input type="checkbox"><span>Option A : depuis la console (partie 9 du TP1)</span></label>
 <ol>
 <li>Page <b>Paramètres</b>, préréglage <b>Amazon Bedrock</b>. Remplacez <code>REGION</code> dans l'adresse par votre région, par exemple <code>https://bedrock-runtime.us-west-2.amazonaws.com/openai</code>.</li>
-<li>Collez la clé dans le champ <b>Clé d'API</b>. <b>Tester la connexion</b> affiche « serveur joignable, mais il ne publie pas la liste des modèles » : c'est normal avec Bedrock.</li>
-<li><b>Enregistrer</b>. La clé part dans le Secret <code>agent-ia-secrets</code>, l'adresse dans la <code>ConfigurationAgent</code>.</li>
-<li>Page <b>Agent et prompt</b> : saisissez l'identifiant exact <code>openai.gpt-oss-20b-1:0</code> dans <b>Modèle</b>, enregistrez.</li>
+<li>Collez la clé dans le champ <b>Clé d'API</b>. La console affiche « moteur joignable, mais il ne publie pas la liste de ses modèles » : c'est normal avec Bedrock.</li>
+<li>Dans <b>Identifiant exact du modèle</b>, mettez <code>openai.gpt-oss-20b-1:0</code>.</li>
+<li><b>Enregistrer les paramètres</b>. La clé part dans le Secret <code>agent-ia-secrets</code>, l'adresse dans la <code>ConfigurationAgent</code>.</li>
 <li>Attendez une à deux minutes que la pastille <b>Synchro</b> soit verte.</li>
 </ol>
 <label class="etape"><input type="checkbox"><span>Option B : en ligne de commande</span></label>

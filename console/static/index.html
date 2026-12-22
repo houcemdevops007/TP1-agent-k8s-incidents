@@ -314,6 +314,7 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
   .lecture-seule{padding:8px 18px}
   .frise-tete{flex-wrap:wrap}
 }
+.champ[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -463,7 +464,7 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
     <div class="panneau">
       <h2>Configuration de l'agent <span>ressource ConfigurationAgent « agent »</span></h2>
       <div class="deux">
-        <label class="champ"><span>Modèle</span><input type="text" id="a-modele" list="liste-modeles" autocomplete="off"><datalist id="liste-modeles"></datalist><small id="a-modele-info">Liste lue sur le moteur configuré (page Paramètres)</small></label>
+        <label class="champ"><span>Modèle</span><input type="text" id="a-modele" readonly><datalist id="liste-modeles"></datalist><small><a href="#parametres">Changer de moteur ou de modèle</a> (page Paramètres). <span id="a-modele-info"></span></small></label>
         <label class="champ"><span>Température : <span class="valeur-range" id="a-temp-v">0.10</span></span><input type="range" id="a-temp" min="0" max="1" step="0.05" value="0.1"><small>Bas = réponses stables et factuelles</small></label>
       </div>
       <label class="champ"><span>Consignes de l'équipe, ajoutées au prompt</span>
@@ -571,7 +572,7 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
 <section class="vue" id="v-parametres">
   <div class="grille" style="margin-top:0;grid-template-columns:1fr 1fr">
     <div class="panneau">
-      <h2>Moteur LLM <span>le modèle se choisit dans « Agent et prompt »</span></h2>
+      <h2>Moteur LLM et modèle <span>ils vont toujours ensemble</span></h2>
       <div class="prereglages" id="pr-llm"></div>
       <div class="deux">
         <label class="champ"><span>Format d'API</span><select id="pl-api"><option value="ollama">Ollama (API native)</option><option value="openai">Compatible OpenAI (vLLM, OpenRouter, OpenAI…)</option></select></label>
@@ -579,7 +580,9 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
       </div>
       <label class="champ"><span>Clé d'API <span class="secret-ok" id="pl-cle-etat"></span></span><input type="password" id="pl-cle" autocomplete="new-password" placeholder="laisser vide pour ne pas changer"><small>Rangée dans le Secret <code>agent-ia-secrets</code>, jamais affichée. Inutile pour Ollama et vLLM sans <code>--api-key</code>.</small></label>
       <label class="case"><input type="checkbox" id="pl-effacer"> Effacer la clé enregistrée</label>
-      <div class="boutons"><button class="bouton" type="button" id="pl-tester">Tester la connexion</button></div>
+      <label class="champ"><span>Modèle</span><select id="pl-modele"></select><small>Liste lue automatiquement sur le moteur ci-dessus.</small></label>
+      <label class="champ" id="pl-autre-champ" hidden><span>Identifiant exact du modèle</span><input type="text" id="pl-autre" maxlength="200" autocomplete="off" placeholder="openai.gpt-oss-20b-1:0"></label>
+      <div class="boutons"><button class="bouton" type="button" id="pl-tester">Actualiser la liste</button></div>
       <div class="message" id="pl-message" role="status"></div>
       <div class="message info" style="margin-top:12px">Avec un service en ligne (OpenRouter, OpenAI), les logs et les événements des pods quittent le cluster à chaque incident.</div>
     </div>
@@ -1489,52 +1492,80 @@ $("#i-enregistrer").addEventListener("click", () => occupe($("#i-enregistrer"), 
 }));
 
 /* ---------- paramètres ---------- */
-const PRE_LLM = {"Ollama du lab": {api: "ollama", url: "http://172.16.3.60:11434"}, "vLLM": {api: "openai", url: "http://IP_VLLM:8000"},
-  "OpenRouter": {api: "openai", url: "https://openrouter.ai/api"}, "OpenAI": {api: "openai", url: "https://api.openai.com"},
-  "Amazon Bedrock": {api: "openai", url: "https://bedrock-runtime.REGION.amazonaws.com/openai"}};
+const PRE_LLM = {"Ollama du lab": {api: "ollama", url: "http://172.16.3.60:11434", modele: "qwen2.5:7b"}, "vLLM": {api: "openai", url: "http://IP_VLLM:8000"},
+  "OpenRouter": {api: "openai", url: "https://openrouter.ai/api"}, "OpenAI": {api: "openai", url: "https://api.openai.com", modele: "gpt-5.4-mini"},
+  "Amazon Bedrock": {api: "openai", url: "https://bedrock-runtime.REGION.amazonaws.com/openai", modele: "openai.gpt-oss-20b-1:0"}};
 const PRE_SMTP = {"Mailpit (TP)": {hote: "mailpit.mailpit.svc", port: 1025, tls: false, utilisateur: ""},
   "Gmail": {hote: "smtp.gmail.com", port: 587, tls: true}, "Office 365": {hote: "smtp.office365.com", port: 587, tls: true}};
 $("#pr-llm").innerHTML = Object.keys(PRE_LLM).map((k) => `<button class="bouton petit" type="button" data-pl="${esc(k)}">${esc(k)}</button>`).join("");
 $("#pr-smtp").innerHTML = Object.keys(PRE_SMTP).map((k) => `<button class="bouton petit" type="button" data-ps="${esc(k)}">${esc(k)}</button>`).join("");
-$$("[data-pl]").forEach((b) => b.addEventListener("click", () => { const p = PRE_LLM[b.dataset.pl]; $("#pl-api").value = p.api; $("#pl-url").value = p.url; }));
+$$("[data-pl]").forEach((b) => b.addEventListener("click", () => { const p = PRE_LLM[b.dataset.pl]; $("#pl-api").value = p.api; $("#pl-url").value = p.url; $("#pl-cle").value = ""; listerModeles(); }));
 $$("[data-ps]").forEach((b) => b.addEventListener("click", () => {
   const p = PRE_SMTP[b.dataset.ps]; $("#ps-hote").value = p.hote; $("#ps-port").value = p.port; $("#ps-tls").value = String(p.tls);
   if ("utilisateur" in p) $("#ps-user").value = p.utilisateur;
 }));
 async function chargerParametres() {
   const p = await api("/api/parametres");
-  $("#pl-api").value = p.llm.api; $("#pl-url").value = p.llm.url || "";
+  $("#pl-api").value = p.llm.api; $("#pl-url").value = p.llm.url || ""; modeleEnregistre = p.modele || "";
   $("#ps-hote").value = p.smtp.hote || ""; $("#ps-port").value = p.smtp.port || 1025; $("#ps-tls").value = String(!!p.smtp.tls);
   $("#ps-user").value = p.smtp.utilisateur || ""; $("#ps-de").value = p.smtp.expediteur || ""; $("#ps-a").value = p.smtp.destinataire || "";
   $("#pl-cle-etat").textContent = p.secrets.llm_cle ? "enregistrée" : ""; $("#ps-mdp-etat").textContent = p.secrets.smtp_mot_de_passe ? "enregistré" : "";
   $("#pl-cle").value = ""; $("#ps-mdp").value = ""; $("#pl-effacer").checked = false; $("#ps-effacer").checked = false;
+  listerModeles();
   $("#p-jeton").innerHTML = [["Jeton dans la console", p.jeton_console ? "présent" : "absent : Secret agent-ia-console à créer"],
     ["Jeton dans l'agent", p.decisions_console ? "présent : approbation et avis depuis la console possibles" : "absent : seuls les liens des emails fonctionnent"],
     ["Secrets vus par l'agent", Object.entries(p.secrets_vus_par_agent || {}).map(([k, v]) => `${k} ${v ? "✓" : "–"}`).join(" · ") || "–"]]
     .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
 }
-$("#pl-tester").addEventListener("click", () => occupe($("#pl-tester"), async () => {
-  message("#pl-message", "Connexion au moteur…", "info");
-  try {
-    const r = await api("/api/parametres/tester-llm", {method: "POST", body: JSON.stringify({api: $("#pl-api").value, url: $("#pl-url").value.trim(), cle: $("#pl-cle").value})});
-    if (r.ok && !r.total) message("#pl-message", "Serveur joignable, mais il ne publie pas la liste des modèles (cas d'Amazon Bedrock) : saisissez l'identifiant exact du modèle dans « Agent et prompt ».", "ok");
-    else if (r.ok) message("#pl-message", `Connecté : ${r.total} modèle(s) disponible(s)${r.modeles.length ? ` (${r.modeles.slice(0, 5).join(", ")}${r.total > 5 ? "…" : ""})` : ""}.`, "ok");
-    else message("#pl-message", `Échec : ${r.erreur}`, "ko");
-  } catch (e) { message("#pl-message", e.message, "ko"); }
-}));
+/* la liste des modèles suit le moteur : préréglage, format, adresse ou clé modifiés → on la relit */
+const AUTRE = "@autre";
+let modeleEnregistre = "", demandeModeles = 0;
+const modeleChoisi = () => $("#pl-modele").value === AUTRE ? $("#pl-autre").value.trim() : $("#pl-modele").value;
+function majAutre() { $("#pl-autre-champ").hidden = $("#pl-modele").value !== AUTRE; }
+$("#pl-modele").addEventListener("change", majAutre);
+function remplirModeles(noms, choix, vide) {
+  $("#pl-modele").innerHTML = (choix ? "" : `<option value="">${esc(vide)}</option>`) + noms.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("")
+    + `<option value="autre">Autre : saisir l'identifiant…</option>`;
+  $("#pl-modele").lastElementChild.value = AUTRE;
+  $("#pl-modele").value = choix; majAutre();
+}
+async function listerModeles() {
+  const n = ++demandeModeles, url = $("#pl-url").value.trim(), moteur = $("#pl-api").value;
+  remplirModeles([], "", "Lecture de la liste…");
+  if (/REGION|IP_VLLM/.test(url)) { remplirModeles([], "", "Complétez d'abord l'adresse"); return message("#pl-message", "Remplacez la partie en majuscules dans l'adresse du moteur.", "info"); }
+  message("#pl-message", "Lecture des modèles du moteur…", "info");
+  let r;
+  try { r = await api("/api/parametres/tester-llm", {method: "POST", body: JSON.stringify({api: moteur, url, cle: $("#pl-cle").value})}); }
+  catch (e) { r = {ok: false, erreur: e.message}; }
+  if (n !== demandeModeles) return;                      // une demande plus récente est partie entre-temps
+  const conseil = (Object.values(PRE_LLM).find((p) => p.modele && (p.url === url || (/bedrock-runtime/.test(p.url) && /bedrock-runtime/.test(url)))) || {}).modele || "";
+  if (!r.ok) { remplirModeles([], "", "Liste indisponible"); return message("#pl-message", r.cle_refusee ? `Échec : ${r.erreur}.` : `Moteur injoignable : ${r.erreur}`, "ko"); }
+  if (!r.total) {                                        // Bedrock : pas de liste, on saisit l'identifiant
+    remplirModeles([], AUTRE); $("#pl-autre").value = conseil && !modeleEnregistre.startsWith("openai.") ? conseil : modeleEnregistre;
+    return message("#pl-message", "Moteur joignable, mais il ne publie pas la liste de ses modèles (cas d'Amazon Bedrock) : saisissez l'identifiant exact.", "ok");
+  }
+  if (r.modeles.includes(modeleEnregistre)) { remplirModeles(r.modeles, modeleEnregistre); return message("#pl-message", `Connecté : ${r.total} modèle(s) disponible(s).`, "ok"); }
+  const choix = r.modeles.includes(conseil) ? conseil : "";
+  remplirModeles(r.modeles, choix, "Choisissez un modèle");
+  message("#pl-message", `Connecté : ${r.total} modèle(s). « ${modeleEnregistre} » n'existe pas sur ce moteur : ${choix ? `${choix} est proposé, enregistrez pour l'appliquer` : "choisissez-en un autre"}.`, "info");
+}
+$("#pl-tester").addEventListener("click", () => occupe($("#pl-tester"), listerModeles));
+["#pl-api", "#pl-url", "#pl-cle"].forEach((id) => $(id).addEventListener("change", listerModeles));
 $("#ps-test").addEventListener("click", () => occupe($("#ps-test"), async () => {
   try { const r = await api("/api/parametres/email-test", {method: "POST"}); message("#ps-message", `Email de test envoyé à ${r.destinataire}.`, "ok"); }
   catch (e) { message("#ps-message", e.message, "ko"); }
 }));
 $("#p-enregistrer").addEventListener("click", () => occupe($("#p-enregistrer"), async () => {
+  const modele = modeleChoisi();
+  if (!modele) return message("#p-enr-message", "Choisissez d'abord un modèle de ce moteur : rien n'a été enregistré.", "ko");
   const effacer = [...($("#pl-effacer").checked ? ["llm_cle"] : []), ...($("#ps-effacer").checked ? ["smtp_mot_de_passe"] : [])];
   try {
     const r = await api("/api/parametres", {method: "PUT", body: JSON.stringify({
-      llm: {api: $("#pl-api").value, url: $("#pl-url").value.trim()},
+      llm: {api: $("#pl-api").value, url: $("#pl-url").value.trim()}, modele,
       smtp: {hote: $("#ps-hote").value.trim(), port: Number($("#ps-port").value), tls: $("#ps-tls").value === "true", utilisateur: $("#ps-user").value.trim(),
              expediteur: $("#ps-de").value.trim(), destinataire: $("#ps-a").value.trim()},
       llm_cle: $("#pl-cle").value, smtp_mot_de_passe: $("#ps-mdp").value, effacer})});
-    message("#p-enr-message", `Enregistré : ${r.delai}. Pensez à choisir un modèle de ce moteur dans « Agent et prompt ».`, "ok");
+    message("#p-enr-message", `Enregistré, avec le modèle ${modele} : ${r.delai}.`, "ok");
     chargerParametres();
   } catch (e) { message("#p-enr-message", e.message, "ko"); }
 }));
