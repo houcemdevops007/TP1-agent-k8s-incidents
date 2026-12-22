@@ -11,8 +11,8 @@ from .k8s import ACTIONS
 SYSTEME = f"""Tu es un ingénieur SRE Kubernetes d'astreinte.
 On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQUEMENT en JSON :
 {{
-  "cause": "la cause probable en une phrase",
-  "explication": "3 phrases maximum, en citant les faits qui le prouvent",
+  "cause": "la cause probable en une phrase, en français",
+  "explication": "en français même si les faits sont en anglais, 3 phrases maximum, en citant les faits qui le prouvent",
   "action": "une valeur parmi {list(ACTIONS)}",
   "parametres": {{}},
   "commande_manuelle": "la commande kubectl qu'un humain lancerait",

@@ -1,6 +1,7 @@
 """TP2 dans l'agent — le modèle enquête lui-même avec les outils MCP avant de conclure. Désactivé par défaut."""
 import asyncio
 import json
+import re
 import time
 import uuid
 
@@ -13,7 +14,8 @@ METHODE = """Tu es un ingénieur SRE d'astreinte. Une alerte vient de se déclen
 Tu ne connais que l'alerte : va chercher les faits avec tes outils, en lecture seule. Méthode :
 1. Commence par le pod de l'alerte, puis suis les indices : dernier arrêt, événements, logs, historique du Deployment.
 2. Demande un ou plusieurs outils à la fois. N'appelle pas deux fois le même outil avec les mêmes arguments.
-3. Arrête-toi dès que la cause est prouvée. Réponds alors sans appeler d'outil, en deux phrases : la cause et la preuve."""
+3. Arrête-toi dès que la cause est prouvée. Réponds alors sans appeler d'outil, EN FRANÇAIS, en deux phrases : la cause et la preuve.
+   Ta réponse commence par « CONCLUSION : » et ne contient pas ta réflexion."""
 
 TEXTE_MAX = 3000      # caractères gardés par résultat d'outil
 TOTAL_MAX = 12000     # et pour toute l'enquête, dans le message du diagnostic
@@ -76,6 +78,24 @@ def texte_de(contenu) -> str:
     return "\n".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in contenu or [])
 
 
+FRANCAIS = re.compile(r"\b(le|la|les|des|du|une|est|dans|par|sur|avec|cause que)\b|[éèêàçù]", re.I)
+ANGLAIS = re.compile(r"\b(the|we|is|are|was|has|of|to|so|need|should|likely|provide|already|let)\b", re.I)
+
+
+def conclusion(texte: str) -> str:
+    """La réponse finale, sans la réflexion que certains modèles (gpt-oss…) écrivent avant, souvent en anglais."""
+    texte = re.sub(r"<(reasoning|think)>.*?</\1>", "", texte, flags=re.S).strip()
+    *_, fin = re.split(r"\**CONCLUSION\s*:\**", texte)      # le dernier repère : la réflexion peut aussi le citer
+    if fin.strip() and fin != texte:
+        return fin.strip(" «»\n")
+    # repère oublié : on retire les phrases anglaises du début, jusqu'à la première phrase française
+    phrases = re.split(r"(?<=[.!?:])(?=\s|[A-ZÀ-Ü])", texte)
+    for i, p in enumerate(phrases):
+        if len(FRANCAIS.findall(p)) > len(ANGLAIS.findall(p)):
+            return "".join(phrases[i:]).strip()
+    return texte
+
+
 async def _outils_mcp(session) -> list:
     """Les outils que le serveur MCP annonce en lecture seule : l'enquête ne peut rien modifier."""
     from langchain_mcp_adapters.tools import load_mcp_tools
@@ -106,7 +126,7 @@ async def _boucle(alerte: dict, r: dict, noter) -> None:
                         for a in m.tool_calls:
                             noter({"type": "appel", "id": a["id"], "outil": a["name"], "arguments": a["args"]})
                     elif isinstance(m, AIMessage):
-                        noter({"type": "fin", "texte": texte_de(m.content)[:TEXTE_MAX]})
+                        noter({"type": "fin", "texte": conclusion(texte_de(m.content))[:TEXTE_MAX]})
                     elif isinstance(m, ToolMessage):
                         texte = texte_de(m.content)
                         noter({"type": "resultat", "id": m.tool_call_id, "outil": m.name, "caracteres": len(texte),

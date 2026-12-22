@@ -239,3 +239,17 @@ def test_gpt6_sans_raisonnement(monkeypatch):
     monkeypatch.setattr(config, "secret", lambda nom: "cle")
     m = enquete.modele({"llm_api": "openai", "modele": "gpt-6-luna", "temperature": 0.1, "llm_url": "https://api.openai.com"})
     assert m.reasoning_effort == "none" and m.temperature == 0.1 and m.use_responses_api is False
+
+
+def test_conclusion_en_francais_sans_la_reflexion():
+    from app.enquete import conclusion
+    attendu = "La cause est que le conteneur « stress » a dépassé la limite de mémoire allouée (32Mi). Le fait est confirmé par la description du pod."
+    # cas réel : réflexion en anglais, sans balises, collée à la réponse
+    brut = ("We see revision 4 has pods_prets 0. The pod is OOMKilled. The limit is 32Mi. The stress image likely uses memory. "
+            "We can also check events for OOM. Already see OOMKilled. So cause: container exceeded memory limit of 32Mi. "
+            "Provide proof: pod description shows OOMKilled and memory limit 32Mi.")
+    assert conclusion(brut + attendu) == attendu
+    assert conclusion(brut + "**CONCLUSION :** " + attendu) == attendu
+    assert conclusion("I must start with CONCLUSION : then two sentences. CONCLUSION : " + attendu) == attendu
+    assert conclusion("<think>We need…</think>" + attendu) == attendu == conclusion(attendu)
+    assert conclusion("The pod is OOMKilled.") == "The pod is OOMKilled."      # rien en français : on garde le texte
