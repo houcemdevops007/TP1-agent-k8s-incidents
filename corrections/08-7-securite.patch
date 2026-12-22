@@ -1,5 +1,5 @@
 diff --git a/agent/app/k8s.py b/agent/app/k8s.py
-index 6fb0632..715e8ae 100644
+index bb59bb7..98d0a4d 100644
 --- a/agent/app/k8s.py
 +++ b/agent/app/k8s.py
 @@ -35,6 +35,40 @@ def deployment_du_pod(namespace: str, pod) -> str | None:
@@ -64,10 +64,10 @@ index 6fb0632..715e8ae 100644
  
  
 diff --git a/agent/app/llm.py b/agent/app/llm.py
-index 00bf20f..8bd842e 100644
+index 92101f7..a2440c6 100644
 --- a/agent/app/llm.py
 +++ b/agent/app/llm.py
-@@ -19,11 +19,13 @@ On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQU
+@@ -21,6 +21,8 @@ On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQU
  }}
  Règles :
  - Base-toi seulement sur les faits fournis. Si une information manque, dis-le.
@@ -76,12 +76,7 @@ index 00bf20f..8bd842e 100644
  - revenir_version_precedente : image introuvable ou nouvelle version qui plante ;
    parametres = {{"images": {{"nom du conteneur": "image:version"}}}}, une version LUE dans l'historique des révisions, jamais devinée.
    Si les faits ne montrent aucune version précédente, choisis « aucune » et dis ce qui manque.
- - augmenter_memoire : seulement si un conteneur s'est arrêté avec la raison OOMKilled ;
-   parametres = {{"conteneur": "...", "memoire": "256Mi"}} (plus que la limite actuelle : la règle des consignes de l'équipe si elles en donnent une ;
-   sinon le besoin réel lu dans les faits (commande lancée, logs, pic mesuré) plus un quart de marge ; sinon le double ;
-   ajoute alors dans parametres "besoin": "200Mi" et "calcul": "200Mi (d'où il vient) + 50Mi de marge = 250Mi" ;
-   jamais au-delà de la mémoire maximale autorisée).
-@@ -80,7 +82,8 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
+@@ -156,7 +158,8 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
      messages = [
          {"role": "system", "content": prompt_systeme(r.get("consignes", ""))},
          {"role": "user", "content": "ALERTE:\n" + json.dumps(alerte, ensure_ascii=False)
@@ -92,7 +87,7 @@ index 00bf20f..8bd842e 100644
      appeler = demande or _demande
      debut = time.time()
 diff --git a/agent/app/mail.py b/agent/app/mail.py
-index 195d3e9..b0c3bd4 100644
+index 0b8eb44..76227ba 100644
 --- a/agent/app/mail.py
 +++ b/agent/app/mail.py
 @@ -46,6 +46,9 @@ def incident_ouvert(inc: Incident, faits: dict) -> None:
@@ -106,10 +101,10 @@ index 195d3e9..b0c3bd4 100644
          f"<li>{_e(c['nom'])} — redémarrages : {c['redemarrages']}"
          f"{' — ' + _e(c['en_attente']['raison']) if c.get('en_attente') else ''}"
 diff --git a/agent/app/main.py b/agent/app/main.py
-index 12d5eaa..2ccec09 100644
+index d0b6584..b50ce34 100644
 --- a/agent/app/main.py
 +++ b/agent/app/main.py
-@@ -105,6 +105,13 @@ def analyser(empreinte: str, alerte: dict) -> None:
+@@ -209,6 +209,13 @@ def analyser(empreinte: str, alerte: dict) -> None:
      except (k8s.ActionRefusee, ValueError, TypeError) as e:
          d["refus"] = str(e)
          inc.noter("garde_fous", f"refusée : {e}")

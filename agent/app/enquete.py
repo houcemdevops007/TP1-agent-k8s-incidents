@@ -12,13 +12,17 @@ from . import config, llm
 
 METHODE = """Tu es un ingénieur SRE d'astreinte. Une alerte vient de se déclencher sur un cluster Kubernetes.
 Tu ne connais que l'alerte : va chercher les faits avec tes outils, en lecture seule.
-1. CONSTATER : décris le pod de l'alerte (état, dernier arrêt, événements).
+1. CONSTATER : décris l'objet de l'alerte. Un pod : decrire_pod. Un autre type (Service, Node, PersistentVolumeClaim, Deployment,
+   Job, CronJob, Certificat) : decrire_objet, qui rassemble déjà ce qu'il faut comparer.
 2. PROUVER, selon ce que tu constates. Demande les outils utiles ensemble, dans le même tour :
    - image introuvable (ImagePullBackOff, ErrImagePull) → l'historique du Deployment (révisions ou ReplicaSets) : quelle version
      fonctionnait avant ? Ne cite jamais une version que tu n'as pas lue ;
    - OOMKilled → la mémoire du conteneur (limite, commande lancée, pic mesuré) ET ses logs : de combien a-t-il vraiment besoin ?
    - conteneur qui plante (Error, CrashLoopBackOff) → les logs du conteneur arrêté, puis l'historique si une version vient de changer ;
-   - pod Pending → les événements, puis l'objet en cause : volume, quota, nœud.
+   - pod Pending → les événements, puis l'objet en cause : volume, quota, nœud ;
+   - Service sans pod prêt → compare son sélecteur aux labels des pods : quelle lettre ou quel label diffère ?
+   - mise à jour bloquée → le message d'erreur des ReplicaSets, puis le quota : combien d'utilisé, combien d'autorisé ?
+   - tâche en échec → le code de sortie et les logs de sa dernière exécution.
 3. CONCLURE dès que la cause est prouvée. N'appelle pas deux fois le même outil avec les mêmes arguments.
    Réponds alors sans appeler d'outil, EN FRANÇAIS, en trois phrases : la cause, la preuve, et la valeur utile pour corriger
    (version précédente, mémoire nécessaire…) avec le fait dont elle vient.
@@ -226,5 +230,6 @@ def observations(evenements: list[dict]) -> list[dict]:
 def faits_pour_diagnostic(enquete: dict, faits: dict) -> dict:
     """Ce que reçoit le diagnostic du TP1 : les observations de l'enquête à la place des faits choisis par le code.
     Le Deployment et les limites viennent toujours du code : les garde-fous s'en servent."""
-    return {"namespace": faits.get("namespace"), "pod": faits.get("pod"), "deployment": faits.get("deployment"),
+    cible = {k: faits[k] for k in ("objet", "nom", "a_savoir") if faits.get(k)} or {"pod": faits.get("pod")}
+    return {"namespace": faits.get("namespace"), **cible, "deployment": faits.get("deployment"),
             "limites": faits.get("limites", {}), "enquete": enquete["observations"], "resume_enquete": enquete["resume"]}

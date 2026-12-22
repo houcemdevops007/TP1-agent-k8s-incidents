@@ -19,10 +19,10 @@ index c20a596..3923278 100644
          # moteur LLM et messagerie : modifiables à chaud depuis la page Paramètres de la console
          "llm_api": LLM_API,
 diff --git a/agent/app/k8s.py b/agent/app/k8s.py
-index 6609af3..e6086a9 100644
+index bb59bb7..f210b30 100644
 --- a/agent/app/k8s.py
 +++ b/agent/app/k8s.py
-@@ -111,7 +111,7 @@ def verifier_version(parametres: dict, revs: list[dict]) -> dict:
+@@ -130,7 +130,7 @@ def verifier_version(parametres: dict, revs: list[dict]) -> dict:
  
  # ---------------------------------------------------------------- actions
  
@@ -31,7 +31,7 @@ index 6609af3..e6086a9 100644
  
  
  class ActionRefusee(Exception):
-@@ -133,6 +133,31 @@ def _memoire_mi(valeur: str) -> int:
+@@ -152,6 +152,31 @@ def _memoire_mi(valeur: str) -> int:
      return int(m.group(1)) * (1024 if m.group(2) == "Gi" else 1)
  
  
@@ -63,7 +63,7 @@ index 6609af3..e6086a9 100644
  def valider(action: str, parametres: dict, faits: dict) -> dict:
      """Vérifie l'action proposée par le LLM. Retourne les paramètres nettoyés ou lève ActionRefusee."""
      r = config.reglages()
-@@ -154,6 +179,17 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
+@@ -174,6 +199,17 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
          if re.fullmatch(r"\d+(Mi|Gi)", actuelle) and mi <= _memoire_mi(actuelle):
              raise ActionRefusee(f"{mi}Mi n'augmente pas la limite actuelle ({actuelle})")
          return {"memoire": f"{mi}Mi", "conteneur": conteneur}
@@ -81,7 +81,7 @@ index 6609af3..e6086a9 100644
      if action == "ajuster_replicas":
          n = int(parametres.get("replicas", -1))
          if not 1 <= n <= r["replicas_max"]:
-@@ -182,6 +218,10 @@ def appliquer(action: str, parametres: dict, namespace: str, deployment: str) ->
+@@ -202,6 +238,10 @@ def appliquer(action: str, parametres: dict, namespace: str, deployment: str) ->
          conteneurs = [{"name": parametres["conteneur"], "resources": {"limits": {"memory": parametres["memoire"]}}}]
          apps.patch_namespaced_deployment(deployment, namespace, {"spec": {"template": {"spec": {"containers": conteneurs}}}})
          return f"Limite mémoire de {parametres['conteneur']} portée à {parametres['memoire']}"
@@ -107,7 +107,7 @@ index 92101f7..d25d5d5 100644
  - aucune : erreur de configuration ou de code qu'aucune de ces actions ne corrige ; explique quoi corriger.
  """
 diff --git a/agent/app/main.py b/agent/app/main.py
-index ed40f38..3df081a 100644
+index d0b6584..d0619fc 100644
 --- a/agent/app/main.py
 +++ b/agent/app/main.py
 @@ -9,7 +9,8 @@ from contextlib import asynccontextmanager
@@ -139,7 +139,7 @@ index ed40f38..3df081a 100644
  @app.get("/sante")
  def sante() -> dict:
      return {"ok": True}
-@@ -39,12 +52,25 @@ def sante() -> dict:
+@@ -51,12 +64,25 @@ def objet_en_cause(etiquettes: dict) -> tuple[str, str]:
  @app.post("/alertmanager")
  def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
      """Alertmanager envoie un paquet d'alertes (status firing ou resolved)."""
@@ -158,7 +158,7 @@ index ed40f38..3df081a 100644
 +                taches.add_task(resoudre, empreinte)
              continue
 +        # 8.1 : alerte au niveau du Deployment (pas de label pod) : on examine un de ses pods
-+        if not etiquettes.get("pod") and etiquettes.get("deployment") and etiquettes.get("namespace"):
++        if not etiquettes.get("objet") and not etiquettes.get("pod") and etiquettes.get("deployment") and etiquettes.get("namespace"):
 +            try:
 +                pod = k8s.pod_du_deployment(etiquettes["namespace"], etiquettes["deployment"])
 +            except Exception as e:  # Deployment supprimé, droits manquants…
@@ -166,15 +166,15 @@ index ed40f38..3df081a 100644
 +                pod = None
 +            if pod:
 +                etiquettes["pod"] = pod
-         if not etiquettes.get("pod") or not etiquettes.get("namespace"):
-             log.info("alerte %s ignorée : pas de pod", etiquettes.get("alertname"))
-             continue
-@@ -55,9 +81,18 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
-                              namespace=etiquettes["namespace"], pod=etiquettes["pod"])
-         inc.noter("alerte_recue", f"{inc.alerte} sur {inc.namespace}/{inc.pod}")
+         objet, nom = objet_en_cause(etiquettes)
+         if not nom or not (etiquettes.get("namespace") or objet == "Node"):
+             log.info("alerte %s ignorée : pas de pod, ni d'objet connu", etiquettes.get("alertname"))
+@@ -68,9 +94,18 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
+                              namespace="" if objet == "Node" else etiquettes["namespace"], pod=nom, objet=objet)
+         inc.noter("alerte_recue", f"{inc.alerte} sur {inc.cible}")
          store.sauver(inc)
 +        INCIDENTS.labels(alerte=inc.alerte).inc()
-         log.info("nouvel incident %s %s/%s", inc.alerte, inc.namespace, inc.pod)
+         log.info("nouvel incident %s %s", inc.alerte, inc.cible)
          taches.add_task(analyser, empreinte, alerte)
 -    return {"recu": len(paquet.get("alerts", []))}
 +    return {"recu": len(alertes)}
@@ -189,7 +189,7 @@ index ed40f38..3df081a 100644
  
  
  # ---------------------------------------------------------------- étapes 4.2 à 4.4 : analyser et prévenir
-@@ -235,6 +270,7 @@ def _executer(inc: store.Incident, par: str) -> str:
+@@ -250,6 +285,7 @@ def _executer(inc: store.Incident, par: str) -> str:
      inc.etat = "action_appliquee"
      inc.action_appliquee = resultat
      inc.noter("action_appliquee", resultat)
@@ -197,14 +197,14 @@ index ed40f38..3df081a 100644
      _envoyer(inc, mail.action_appliquee, resultat)
      store.sauver(inc)
      log.info("action appliquée : %s", resultat)
-@@ -340,6 +376,7 @@ def resoudre(empreinte: str) -> None:
+@@ -355,6 +391,7 @@ def resoudre(empreinte: str) -> None:
      inc.etat = "resolu"
      inc.fin = time.time()
      inc.noter("resolue", "alerte résolue dans Prometheus")
 +    RESOLUTION.observe(inc.fin - inc.debut)
      _envoyer(inc, mail.incident_resolu)
      store.sauver(inc)
-     log.info("incident résolu %s/%s", inc.namespace, inc.pod)
+     log.info("incident résolu %s", inc.cible)
 diff --git a/agent/requirements.txt b/agent/requirements.txt
 index bafb9e6..69aaa13 100644
 --- a/agent/requirements.txt

@@ -28,6 +28,13 @@ class Incident:
     trace: dict = field(default_factory=dict)          # faits, prompt, réponses brutes, durée
     decision: dict = field(default_factory=dict)       # {"decision": approuvee|refusee, "par", "raison", "t"}
     avis: dict = field(default_factory=dict)           # {"note": 1|-1, "vraie_cause", "action_attendue", "t"}
+    objet: str = "Pod"             # type de l'objet en cause ; son nom est dans « pod », quel que soit le type
+
+    @property
+    def cible(self) -> str:
+        """Ce qu'on affiche : « demo/web-abc » pour un pod, « Service demo/boutique » ou « Node srv-1 » pour le reste."""
+        nom = f"{self.namespace}/{self.pod}" if self.namespace else self.pod
+        return nom if self.objet == "Pod" else f"{self.objet} {nom}"
 
     def noter(self, etape: str, detail: str = "") -> None:
         self.chronologie.append({"t": time.time(), "etape": etape, "detail": detail})

@@ -687,6 +687,9 @@ function toast(titre, sous, clic) {
 }
 async function occupe(bouton, fn) { bouton.disabled = true; try { return await fn(); } finally { bouton.disabled = false; } }
 
+/* « demo/web-abc » pour un pod, « Service demo/boutique » ou « Node srv-1 » pour le reste */
+const cible = (i) => (i.objet && i.objet !== "Pod" ? i.objet + " " : "") + [i.namespace, i.pod].filter(Boolean).join("/");
+
 /* ---------- messages du modèle, en clair ---------- */
 /* Le message envoyé est du JSON sur une ligne, avec des résultats d'outils eux-mêmes en JSON : on le déplie, sans rien enlever. */
 function deplier(v) {
@@ -777,9 +780,9 @@ function brancherFlux() {
     $("#nb-ouverts").textContent = d.ouverts || "";
     if (d.initial) return;
     d.nouveaux.forEach((n) => {
-      toast(`Nouvel incident : ${n.alerte}`, `${n.namespace}/${n.pod}`, () => ouvrirIncident(n.empreinte));
+      toast(`Nouvel incident : ${n.alerte}`, cible(n), () => ouvrirIncident(n.empreinte));
       if ("Notification" in window && Notification.permission === "granted" && document.hidden)
-        new Notification(`Incident ${n.alerte}`, {body: `${n.namespace}/${n.pod}`, tag: n.empreinte});
+        new Notification(`Incident ${n.alerte}`, {body: cible(n), tag: n.empreinte});
     });
     if (["apercu", "incidents"].includes(vueCourante)) rafraichir();
     if (ficheOuverte && (d.changes.includes(ficheOuverte) || d.nouveaux.some((n) => n.empreinte === ficheOuverte))) ouvrirIncident(ficheOuverte, true);
@@ -817,7 +820,7 @@ function dessinerFrise(liste) {
     couloirs[c] = f;
     const gauche = ((d - debut) / larg) * 100, largeur = Math.max(0.6, ((f - d) / larg) * 100);
     return `<button type="button" class="barre" data-id="${esc(i.empreinte)}" style="left:${gauche}%;width:${largeur}%;top:${8 + c * 28}px;--c:${COULEURS[i.etat] || "var(--bleu)"}"
-      title="${esc(i.alerte)} — ${esc(i.namespace)}/${esc(i.pod)} — ${esc(ETATS[i.etat] || i.etat)} — début ${heure(i.debut)}${i.fin ? ", durée " + duree(i.fin - i.debut) : ""}">${esc(i.alerte)} · ${esc(i.pod)}</button>`;
+      title="${esc(i.alerte)} — ${esc(cible(i))} — ${esc(ETATS[i.etat] || i.etat)} — début ${heure(i.debut)}${i.fin ? ", durée " + duree(i.fin - i.debut) : ""}">${esc(i.alerte)} · ${esc(i.pod)}</button>`;
   });
   $("#frise").style.height = `${Math.max(64, 16 + couloirs.length * 28)}px`;
   $("#frise").innerHTML = barres.join("") + `<div class="maintenant" title="maintenant"></div>` + (barres.length ? "" : `<div class="vide">Aucun incident sur ${periode} h. Cassez une application (Démo : pannes) pour en voir un.</div>`);
@@ -868,7 +871,7 @@ function afficherIncidents() {
     const d = i.diagnostic || {};
     return `<tr class="cliquable" data-id="${esc(i.empreinte)}" tabindex="0">
       <td class="mono">${heure(i.debut)}</td>
-      <td><b>${esc(i.alerte)}</b><span class="sous mono">${esc(i.namespace)}/${esc(i.pod)}</span><span class="sous">${etiquette(i.etat, ETATS[i.etat] || i.etat)}</span></td>
+      <td><b>${esc(i.alerte)}</b><span class="sous mono">${esc(cible(i))}</span><span class="sous">${etiquette(i.etat, ETATS[i.etat] || i.etat)}</span></td>
       <td class="opt">${cycle(i)}</td>
       <td>${esc(d.cause || "–")}${d.refus ? `<span class="sous" style="color:var(--rouge)">Garde-fous : ${esc(d.refus)}</span>` : ""}${(i.decision || {}).decision === "refusee" ? `<span class="sous">Refusée : ${esc(i.decision.raison)}</span>` : ""}</td>
       <td class="opt">${i.action_appliquee ? esc(i.action_appliquee) : `<span class="sous">${esc(d.action || "–")}</span>`}</td>
@@ -914,7 +917,7 @@ async function ouvrirIncident(id, silencieux) {
   const d = i.diagnostic || {}, t = i.trace || {}, a = i.avis || {};
   if (i.etat === "en_analyse") minuteurFiche = setTimeout(() => { if (ficheOuverte === id) ouvrirIncident(id, true); }, 3000);   // enquête en direct
   const ouverts = silencieux ? $$("#t-corps details").map((x) => x.open) : [], haut = $("#t-corps").scrollTop;
-  $("#t-titre").textContent = `${i.alerte} — ${i.namespace}/${i.pod}`;
+  $("#t-titre").textContent = `${i.alerte} — ${cible(i)}`;
   const decidable = i.etat === "ouvert" && d.action && d.action !== "aucune" && !d.refus;
   $("#t-corps").innerHTML = `
     <div class="boutons">${etiquette(i.etat, ETATS[i.etat] || i.etat)}<span class="maj">début ${heure(i.debut)}${i.fin ? ` · résolu en ${duree(i.fin - i.debut)}` : ` · depuis ${duree(Date.now() / 1000 - i.debut)}`}</span></div>
@@ -975,7 +978,7 @@ async function ouvrirIncident(id, silencieux) {
     } catch (e) { $("#f-outils").innerHTML = `<div class="verdict non">${esc(e.message)} — voir la page Intégrations.</div>`; }
   }));
   $("#f-enquete").addEventListener("click", () => {
-    $("#e-question").value = `Le pod ${i.namespace}/${i.pod} est en panne (alerte ${i.alerte}). Trouve la cause et l'action à mener.`;
+    $("#e-question").value = `${i.objet && i.objet !== "Pod" ? "" : "Le pod "}${cible(i)} est en panne (alerte ${i.alerte}). Trouve la cause et l'action à mener.`;
     location.hash = "enquete";
   });
   $("#f-sansmcp")?.addEventListener("click", () => occupe($("#f-sansmcp"), async () => {

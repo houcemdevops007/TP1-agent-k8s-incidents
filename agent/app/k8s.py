@@ -76,6 +76,25 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
     }
 
 
+A_SAVOIR = {
+    "Deployment": "L'alerte porte sur le Deployment. Un quota ou une configuration ne se corrige par aucune action : choisis alors « aucune ».",
+    "": "Aucune action automatique n'existe pour ce type d'objet : action = « aucune », et la correction exacte dans commande_manuelle.",
+}
+
+
+def faits_d_un_objet(objet: str, namespace: str, nom: str) -> dict:
+    """Alerte sans pod (Service, nœud, volume, tâche…) : ses événements. Le reste, c'est l'enquête MCP (TP2) qui le cherche."""
+    selecteur = f"involvedObject.kind={objet},involvedObject.name={nom}"
+    try:
+        liste = (_core().list_namespaced_event(namespace, field_selector=selecteur) if namespace
+                 else _core().list_event_for_all_namespaces(field_selector=selecteur)).items
+        evts = [f"{e.type} {e.reason}: {(e.message or '')[:200]}" for e in liste[-8:]]
+    except client.ApiException:
+        evts = []
+    return {"objet": objet, "namespace": namespace, "nom": nom, "deployment": nom if objet == "Deployment" else None,
+            "conteneurs": [], "limites": {}, "evenements": evts, "logs": "", "a_savoir": A_SAVOIR.get(objet, A_SAVOIR[""])}
+
+
 def revisions(namespace: str, deployment: str) -> list[dict]:
     """Révisions gardées par Kubernetes, de la plus ancienne à l'actuelle (comme kubectl rollout history)."""
     dep = _apps().read_namespaced_deployment(deployment, namespace)
@@ -141,13 +160,14 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
     if action == "aucune":
         return {}
     if not faits.get("deployment"):
-        raise ActionRefusee("le pod n'appartient pas à un Deployment")
+        raise ActionRefusee(f"pas d'action automatique sur un objet {faits['objet']}" if faits.get("objet")
+                            else "le pod n'appartient pas à un Deployment")
     verifier_namespace(faits["namespace"])
     if action == "augmenter_memoire":
         mi = _memoire_mi(parametres.get("memoire", ""))
         if mi > r["memoire_max_mi"]:
             raise ActionRefusee(f"{mi}Mi dépasse le maximum autorisé ({r['memoire_max_mi']}Mi)")
-        conteneur = parametres.get("conteneur") or faits["conteneurs"][0]["nom"]
+        conteneur = parametres.get("conteneur") or (faits["conteneurs"] or [{}])[0].get("nom")
         if conteneur not in faits["limites"]:
             raise ActionRefusee(f"conteneur inconnu : {conteneur}")
         actuelle = (faits["limites"][conteneur] or {}).get("memory", "")

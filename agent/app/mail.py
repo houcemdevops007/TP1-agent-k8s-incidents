@@ -63,9 +63,9 @@ def incident_ouvert(inc: Incident, faits: dict) -> None:
         consultes = (f"<h3>Runbooks de l'équipe</h3><p><b>Suivi par l'agent :</b> {_e(cite or 'aucun')}</p><ul>"
                      + "".join(f"<li>{_e(x['source'])} — {_e(x['section'])}</li>" for x in extraits) + "</ul>")
     _envoyer(
-        f"[INCIDENT] {inc.alerte} — {inc.namespace}/{inc.pod}",
+        f"[INCIDENT] {inc.alerte} — {inc.cible}",
         f"<h2 style='color:#b42318'>Incident détecté : {_e(inc.alerte)}</h2>"
-        f"<p><b>Pod :</b> {_e(inc.namespace)}/{_e(inc.pod)} · <b>Deployment :</b> {_e(faits.get('deployment') or '—')}</p>"
+        f"<p><b>{'Pod' if inc.objet == 'Pod' else 'Objet'} :</b> {_e(inc.cible)} · <b>Deployment :</b> {_e(faits.get('deployment') or '—')}</p>"
         f"<h3>Diagnostic de l'agent</h3><p><b>Cause probable :</b> {_e(d.get('cause', '?'))}</p>"
         f"<p>{_e(d.get('explication', ''))}</p>"
         f"<p><b>Confiance :</b> {_e(d.get('confiance', '?'))}</p>"
@@ -77,18 +77,24 @@ def incident_ouvert(inc: Incident, faits: dict) -> None:
     )
 
 
+def _describe(inc: Incident) -> str:
+    """La première commande à lancer à la main. Un certificat n'est pas un objet Kubernetes : on regarde le Service qui le présente."""
+    ns = f" -n {inc.namespace}" if inc.namespace else ""
+    return f"kubectl{ns} describe {'service' if inc.objet == 'Certificat' else inc.objet.lower()} {inc.pod}"
+
+
 def analyse_impossible(inc: Incident, erreur: str) -> None:
     _envoyer(
-        f"[INCIDENT] {inc.alerte} — {inc.namespace}/{inc.pod} (analyse IA indisponible)",
+        f"[INCIDENT] {inc.alerte} — {inc.cible} (analyse IA indisponible)",
         f"<h2 style='color:#b42318'>Incident détecté : {_e(inc.alerte)}</h2>"
         f"<p>L'agent n'a pas pu produire de diagnostic : {_e(erreur)}</p>"
-        f"<p>Commencez par : <code>kubectl -n {_e(inc.namespace)} describe pod {_e(inc.pod)}</code></p>",
+        f"<p>Commencez par : <code>{_e(_describe(inc))}</code></p>",
     )
 
 
 def action_appliquee(inc: Incident, resultat: str) -> None:
     _envoyer(
-        f"[ACTION] {inc.alerte} — {inc.namespace}/{inc.pod}",
+        f"[ACTION] {inc.alerte} — {inc.cible}",
         f"<h2 style='color:#9a6700'>Action appliquée</h2><p>{_e(resultat)}</p>"
         "<p>L'agent attend maintenant que l'alerte se résolve dans Prometheus.</p>",
     )
@@ -97,7 +103,7 @@ def action_appliquee(inc: Incident, resultat: str) -> None:
 def incident_resolu(inc: Incident) -> None:
     action = inc.action_appliquee or "aucune action de l'agent"
     _envoyer(
-        f"[RÉSOLU] {inc.alerte} — {inc.namespace}/{inc.pod}",
+        f"[RÉSOLU] {inc.alerte} — {inc.cible}",
         f"<h2 style='color:#0b6e4f'>Incident résolu</h2>"
         f"<p><b>Durée :</b> {_duree((inc.fin or time.time()) - inc.debut)}</p>"
         f"<p><b>Cause retenue :</b> {_e(inc.diagnostic.get('cause', '?'))}</p>"

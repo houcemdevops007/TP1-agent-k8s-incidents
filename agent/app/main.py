@@ -36,6 +36,18 @@ def sante() -> dict:
 
 # ---------------------------------------------------------------- étape 4.1 : recevoir les alertes
 
+# Alertes qui ne parlent pas d'un pod : leur règle porte le label « objet », et le nom est dans le label d'à côté.
+# Sans ce label, on ne devine pas : kube-state-metrics ajoute partout ses propres labels service, node, job…
+OBJETS = {"Service": "service", "Certificat": "service", "Node": "node", "PersistentVolumeClaim": "persistentvolumeclaim",
+          "Deployment": "deployment", "Job": "job_name", "CronJob": "cronjob"}
+
+
+def objet_en_cause(etiquettes: dict) -> tuple[str, str]:
+    """(type, nom) de l'objet dont parle l'alerte."""
+    objet = etiquettes.get("objet", "")
+    return (objet, etiquettes.get(OBJETS[objet], "")) if objet in OBJETS else ("Pod", etiquettes.get("pod", ""))
+
+
 @app.post("/alertmanager")
 def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
     """Alertmanager envoie un paquet d'alertes (status firing ou resolved)."""
@@ -45,17 +57,18 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
         if alerte.get("status") == "resolved":
             taches.add_task(resoudre, empreinte)
             continue
-        if not etiquettes.get("pod") or not etiquettes.get("namespace"):
-            log.info("alerte %s ignorée : pas de pod", etiquettes.get("alertname"))
+        objet, nom = objet_en_cause(etiquettes)
+        if not nom or not (etiquettes.get("namespace") or objet == "Node"):
+            log.info("alerte %s ignorée : pas de pod, ni d'objet connu", etiquettes.get("alertname"))
             continue
         connu = store.lire(empreinte)
         if connu and connu.etat != "resolu":
             continue  # déjà en cours : Alertmanager renvoie les alertes actives régulièrement
         inc = store.Incident(empreinte=empreinte, alerte=etiquettes.get("alertname", "?"),
-                             namespace=etiquettes["namespace"], pod=etiquettes["pod"])
-        inc.noter("alerte_recue", f"{inc.alerte} sur {inc.namespace}/{inc.pod}")
+                             namespace="" if objet == "Node" else etiquettes["namespace"], pod=nom, objet=objet)
+        inc.noter("alerte_recue", f"{inc.alerte} sur {inc.cible}")
         store.sauver(inc)
-        log.info("nouvel incident %s %s/%s", inc.alerte, inc.namespace, inc.pod)
+        log.info("nouvel incident %s %s", inc.alerte, inc.cible)
         taches.add_task(analyser, empreinte, alerte)
     return {"recu": len(paquet.get("alerts", []))}
 
@@ -110,7 +123,8 @@ def _enqueter(inc: store.Incident, alerte: dict) -> dict | None:
                 inc.noter("enquete_tour", f"tour {n} : {', '.join(du_tour)}")
         _progresser(inc)
     try:
-        res = enquete.mener({"nom": inc.alerte, "namespace": inc.namespace, "pod": inc.pod, **alerte.get("annotations", {})}, r, suivre)
+        cible = {"pod": inc.pod} if inc.objet == "Pod" else {"objet": inc.objet, "nom_objet": inc.pod}
+        res = enquete.mener({"nom": inc.alerte, "namespace": inc.namespace, **cible, **alerte.get("annotations", {})}, r, suivre)
     except Exception as e:
         log.warning("enquête MCP impossible : %s", e)
         inc.noter("enquete_impossible", f"{str(e)[:200]} — diagnostic avec les faits collectés par le code")
@@ -141,14 +155,15 @@ def _resolu_entre_temps(inc: store.Incident) -> bool:
     en_base.chronologie = sorted(inc.chronologie + [e for e in en_base.chronologie if (e["t"], e["etape"]) not in connues],
                                  key=lambda e: e["t"])
     store.sauver(en_base)
-    log.info("alerte résolue pendant l'analyse %s/%s", inc.namespace, inc.pod)
+    log.info("alerte résolue pendant l'analyse %s", inc.cible)
     return True
 
 
 def analyser(empreinte: str, alerte: dict) -> None:
     inc = store.lire(empreinte)
     try:
-        faits = k8s.faits_du_pod(inc.namespace, inc.pod, int(config.reglages()["lignes_logs"]))
+        faits = (k8s.faits_du_pod(inc.namespace, inc.pod, int(config.reglages()["lignes_logs"])) if inc.objet == "Pod"
+                 else k8s.faits_d_un_objet(inc.objet, inc.namespace, inc.pod))
         inc.noter("faits_collectes", f"{len(faits.get('conteneurs', []))} conteneur(s), "
                                      f"{len(faits.get('evenements', []))} événement(s), {len(faits.get('logs', ''))} caractères de logs")
     except Exception as e:  # pod déjà supprimé, droits manquants…
@@ -342,7 +357,7 @@ def resoudre(empreinte: str) -> None:
     inc.noter("resolue", "alerte résolue dans Prometheus")
     _envoyer(inc, mail.incident_resolu)
     store.sauver(inc)
-    log.info("incident résolu %s/%s", inc.namespace, inc.pod)
+    log.info("incident résolu %s", inc.cible)
 
 
 # ---------------------------------------------------------------- partie 9 : API lue par la console
@@ -372,7 +387,7 @@ def api_etat() -> dict:
 def tableau() -> str:
     lignes = "".join(
         f"<tr><td>{time.strftime('%d/%m %H:%M', time.localtime(i.debut))}</td><td>{html.escape(i.alerte)}</td>"
-        f"<td>{html.escape(i.namespace)}/{html.escape(i.pod)}</td><td>{html.escape(i.etat)}</td>"
+        f"<td>{html.escape(i.cible)}</td><td>{html.escape(i.etat)}</td>"
         f"<td>{html.escape(str(i.diagnostic.get('cause', '')))}</td><td>{html.escape(i.action_appliquee)}</td></tr>"
         for i in store.tous()
     )
