@@ -255,6 +255,27 @@ pre.diff .meta{color:var(--pale)}
 .variante label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .variante label span{display:block;font-size:11.5px;font-weight:600;color:var(--doux);margin-bottom:3px}
 .bouton[hidden]{display:none}
+.boucle{border:1px solid var(--trait);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.boucle svg{display:block;width:100%;max-width:480px;margin:0 auto}
+.boucle rect{fill:#f6f8f9;stroke:#9aa7b1;stroke-width:1.5}
+.boucle text{font:600 13px var(--mono);fill:#17212b;text-anchor:middle}
+.boucle .petit-txt{font:11px var(--mono);fill:#5b6873}
+.boucle .arete{fill:none;stroke:#9aa7b1;stroke-width:1.5}
+.boucle .pointe{fill:#9aa7b1}
+.boucle .prise .arete{stroke:var(--bleu);stroke-width:3}
+.boucle .prise .pointe{fill:var(--bleu)}
+.boucle .prise .petit-txt{fill:var(--bleu);font-weight:700}
+.boucle .actif rect{fill:var(--bleu);stroke:var(--bleu)}
+.boucle .actif text,.boucle .fini text{fill:#fff}
+.boucle .arret rect{fill:var(--rouge);stroke:var(--rouge)}
+.boucle .fini rect{fill:var(--vert);stroke:var(--vert)}
+.boucle.vivante .actif rect{animation:battre 1.4s ease-in-out infinite}
+@keyframes battre{50%{opacity:.6}}
+@media (prefers-reduced-motion:reduce){.boucle.vivante .actif rect{animation:none}}
+.boucle .legende{font-size:13px;margin:6px 0 0;text-align:center;min-height:2.7em;overflow-wrap:anywhere}
+.tour{border-left:3px solid var(--trait);padding-left:10px;margin:12px 0}
+.tour.montre{border-left-color:var(--bleu)}
+.tour>h3{margin:0;font-size:13px}
 .progression{height:8px;background:#eef1f3;border-radius:4px;overflow:hidden;margin:10px 0}
 .progression span{display:block;height:100%;background:var(--bleu);transition:width .3s}
 td.ok{color:var(--vert);font-weight:600}td.ko{color:var(--rouge);font-weight:600}
@@ -1270,6 +1291,74 @@ function conclusionE(c) {
     ${Array.isArray(c.preuves) && c.preuves.length ? `<ul style="margin:0 0 6px 18px">${c.preuves.map((p) => `<li>${esc(typeof p === "string" ? p : JSON.stringify(p))}</li>`).join("")}</ul>` : ""}
     Action conseillée : <code>${esc(c.action || "aucune")}</code>${c.commande_manuelle ? `<br><code>${esc(c.commande_manuelle)}</code>` : ""}${c.brut ? `<pre class="prompt">${esc(c.brut)}</pre>` : ""}</div>`;
 }
+/* La boucle LangGraph, reconstruite depuis les étapes : START → modele ⇄ outils → END.
+   Un tour = le modèle demande un ou plusieurs outils (ou écrit un script), puis lit les résultats. */
+function parcoursE(x, a) {
+  const ev = x.evenements.filter((e) => e.agent === a), pas = [{noeud: "START", tour: 0, texte: "La question entre dans le graphe"}], tours = [];
+  if (!ev.length) return {pas: [], tours, avant: []};
+  const suivant = a === "react" ? x.evenements.find((e) => e.agent === "code") : null;     // comparaison : ReAct est fini quand le code mode commence
+  const demande = (e) => e.type === "appel" || e.type === "script";
+  const reponse = (e) => e.type === "resultat" || e.type === "sortie";
+  const avant = []; let t = ev[0].t, precedent = null;
+  for (const e of ev) {
+    if (demande(e)) {
+      if (!precedent || !demande(precedent)) {
+        tours.push({n: tours.length + 1, ev: []});
+        pas.push({noeud: "modele", tour: tours.length, duree: e.t - t, appels: []}, {noeud: "outils", tour: tours.length, debut: e.t, lus: 0, nb: 0, attendus: 0});
+      }
+      pas.at(-1).attendus++; pas.at(-2).appels.push(e.type === "script" ? `executer_code (script ${e.numero})` : e.outil);
+    }
+    if (reponse(e) && tours.length) { const o = pas.at(-1); o.nb++; o.duree = e.t - o.debut; o.lus += e.type === "sortie" ? e.caracteres_au_modele : e.caracteres; if (e.erreur) o.erreur = true; }
+    (tours.length ? tours.at(-1).ev : avant).push(e);
+    t = e.t; precedent = e;
+  }
+  for (const p of pas) {
+    if (p.noeud === "modele") p.texte = `raisonne, puis demande ${p.appels.join(", ")}`;
+    if (p.noeud === "outils") p.texte = p.nb ? `${p.nb} résultat(s), ${p.lus} caractères renvoyés au modèle${p.erreur ? ", avec une erreur à corriger" : ""}` : "exécution en cours…";
+  }
+  const fini = x.resultats[a] || suivant, dernier = pas.at(-1);
+  if (!(dernier.noeud === "outils" && dernier.nb < dernier.attendus)) {
+    const force = ev.some((e) => e.type === "limite");
+    pas.push({noeud: "modele", tour: tours.length + 1, duree: fini ? (suivant ? suivant.t : x.fin) - t : null,
+      texte: fini ? (force ? "limite d'étapes atteinte : conclusion forcée" : "ne demande plus d'outil : il conclut") : x.fin ? "interrompu" : "raisonne…"});
+    if (fini) pas.push({noeud: "END", tour: tours.length + 1, texte: `Conclusion rendue après ${tours.length + 1} tour(s) du modèle`});
+  }
+  return {pas, tours, avant, fini: !!fini};
+}
+function boucleSvg(a, pas, i) {
+  const p = pas[i], av = pas[i - 1], fait = pas.slice(0, i + 1);
+  const n = (nom) => fait.filter((q) => q.noeud === nom).length;
+  const cl = (nom) => p.noeud !== nom ? "" : nom === "END" ? "fini" : p.stop ? "actif arret" : "actif";
+  const pr = (de, vers) => av && av.noeud === de && p.noeud === vers ? "prise" : "";
+  return `<svg viewBox="0 0 480 176" role="img" aria-label="Boucle LangGraph, nœud ${esc(p.noeud)}, tour ${p.tour}">
+    <g class="${pr("START", "modele")}"><path class="arete" d="M72 62H112"/><path class="pointe" d="m120 62-10-5v10z"/></g>
+    <g class="${pr("modele", "outils")}"><path class="arete" d="M244 50H332"/><path class="pointe" d="m340 50-10-5v10z"/><text class="petit-txt" x="291" y="40">outil demandé</text></g>
+    <g class="${pr("outils", "modele")}"><path class="arete" d="M340 76H252"/><path class="pointe" d="m244 76 10-5v10z"/><text class="petit-txt" x="291" y="94">résultats</text></g>
+    <g class="${pr("modele", "END")}"><path class="arete" d="M182 92V132"/><path class="pointe" d="m182 140-5-10h10z"/><text class="petit-txt" x="192" y="120" style="text-anchor:start">plus d'outil demandé</text></g>
+    <g class="${cl("START")}"><rect x="8" y="46" width="64" height="32" rx="16"/><text x="40" y="67">START</text></g>
+    <g class="${cl("modele")}"><rect x="120" y="34" width="124" height="58" rx="6"/><text x="182" y="60">modele</text><text class="petit-txt" x="182" y="78">${n("modele")} passage(s)</text></g>
+    <g class="${cl("outils")}"><rect x="340" y="34" width="132" height="58" rx="6"/><text x="406" y="60">outils</text><text class="petit-txt" x="406" y="78">${a === "code" ? "script" : "MCP"} · ${n("outils")} fois</text></g>
+    <g class="${cl("END")}"><rect x="150" y="140" width="64" height="32" rx="16"/><text x="182" y="161">END</text></g></svg>
+    <p class="legende"><b>${p.tour ? `Tour ${p.tour} · ` : ""}${esc(p.noeud)}</b>${p.duree != null ? ` · ${duree(p.duree)}` : ""}<br>${esc(p.texte)}</p>`;
+}
+const boucles = {};      // par agent : {pas, i, minuteur}
+function montrerPas(a, i) {
+  const b = boucles[a], cadre = $(`#boucle-${a}`); if (!b || !cadre) return;
+  b.i = Math.max(0, Math.min(i, b.pas.length - 1));
+  cadre.querySelector(".boucle-dessin").innerHTML = boucleSvg(a, b.pas, b.i);
+  $$(`[data-tour^="${a}-"]`).forEach((d) => d.classList.toggle("montre", d.dataset.tour === `${a}-${b.pas[b.i].tour}`));
+}
+function rejouerBoucle(a) {
+  const b = boucles[a]; clearInterval(b.minuteur); montrerPas(a, 0);
+  b.minuteur = setInterval(() => { if (b.i >= b.pas.length - 1 || !$(`#boucle-${a}`)) clearInterval(b.minuteur); else montrerPas(a, b.i + 1); }, 1300);
+}
+$("#e-cadre").addEventListener("click", (ev) => {
+  const bt = ev.target.closest("[data-boucle]"); if (!bt) return;
+  const [a, quoi] = bt.dataset.boucle.split("-"), b = boucles[a];
+  if (quoi === "rejouer") return rejouerBoucle(a);
+  clearInterval(b.minuteur); montrerPas(a, b.i + (quoi === "suiv" ? 1 : -1));
+});
+
 function dessinerEnquete(x) {
   const actif = !x.fin, agents = x.mode === "comparer" ? ["react", "code"] : [x.mode];
   $("#e-arreter").hidden = !actif;
@@ -1277,7 +1366,13 @@ function dessinerEnquete(x) {
   const colonne = (a) => {
     const ev = x.evenements.filter((e) => e.agent === a), fini = x.resultats[a], commence = ev.length > 0;
     const passe = a === "react" && x.evenements.some((e) => e.agent === "code");
-    return `<div class="panneau"><h2>${esc(E_MODES[a])} <span>${esc(x.modele)}</span></h2>${ev.map(etapeE).join("")}
+    const {pas, tours, avant, fini: boucleFinie} = parcoursE(x, a);
+    clearInterval(boucles[a]?.minuteur);
+    if (pas.length) { if (x.fin && !boucleFinie) pas.at(-1).stop = true; boucles[a] = {pas, i: pas.length - 1}; }
+    const boucle = !pas.length ? "" : `<div class="boucle ${boucleFinie || x.fin ? "" : "vivante"}" id="boucle-${a}"><div class="boucle-dessin">${boucleSvg(a, pas, pas.length - 1)}</div>
+      ${boucleFinie || x.fin ? `<div class="boutons" style="justify-content:center;margin-top:6px"><button class="bouton petit" type="button" data-boucle="${a}-prec" aria-label="Étape précédente">◀</button><button class="bouton petit" type="button" data-boucle="${a}-rejouer">Rejouer la boucle</button><button class="bouton petit" type="button" data-boucle="${a}-suiv" aria-label="Étape suivante">▶</button></div>` : ""}</div>`;
+    const liste = avant.map(etapeE).join("") + tours.map((t) => `<div class="tour" data-tour="${a}-${t.n}"><h3>Tour ${t.n}</h3>${t.ev.map(etapeE).join("")}</div>`).join("");
+    return `<div class="panneau"><h2>${esc(E_MODES[a])} <span>${esc(x.modele)}</span></h2>${boucle}${liste}
       ${fini ? conclusionE(fini) : actif ? `<div class="charge">${!commence ? "Pas encore commencé…" : passe ? "Terminé, la conclusion s'affiche à la fin de la comparaison." : "Le modèle réfléchit…"}</div>` : ""}</div>`;
   };
   const r = x.resultats.react, c = x.resultats.code;
