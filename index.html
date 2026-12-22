@@ -587,22 +587,24 @@ def verifier_namespace(namespace: str) -&gt; None:
         apps.patch_namespaced_deployment_scale(deployment, namespace, {&quot;spec&quot;: {&quot;replicas&quot;: parametres[&quot;replicas&quot;]}})
         return f&quot;Deployment {namespace}/{deployment} passé à {parametres[&#x27;replicas&#x27;]} réplicas&quot;
     raise ActionRefusee(f&quot;rien à appliquer pour {action}&quot;)</code></pre></div><div class="explication"><p>Applique une action <b>déjà validée</b> avec des <i>patchs</i> : on n'envoie que la partie à changer du Deployment, et Kubernetes fusionne avec le reste.</p><ul><li><code>redemarrer</code> : on change l'annotation <code>kubectl.kubernetes.io/restartedAt</code> du modèle de pod. Le modèle ayant changé, Kubernetes remplace les pods un par un. C'est exactement ce que fait <code>kubectl rollout restart</code>.</li><li><code>revenir_version_precedente</code> et <code>augmenter_memoire</code> : patch de la liste <code>containers</code>. Kubernetes fusionne les conteneurs <b>par leur nom</b> (<code>name</code>), donc on ne réécrit que le champ visé.</li><li><code>ajuster_replicas</code> passe par la sous-ressource <code>scale</code>, comme <code>kubectl scale</code>.</li></ul><p>On revérifie le namespace : une fonction qui modifie le cluster ne doit pas supposer que l'appelant a déjà tout vérifié. Chaque branche renvoie une phrase lisible, reprise dans l'email [ACTION].</p></div></div></div></details>
-<details class="fichier"><summary>agent/app/enquete.py <span>— 195 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Laisser le modèle chercher lui-même les faits, avec les outils du serveur MCP, dans une boucle LangGraph. C'est le module du TP2 : désactivé par défaut, vous pouvez sauter ce fichier jusque-là.</p><div class="morceau"><div class="lignes">lignes 1 à 8</div><div class="bloc"><pre><code>&quot;&quot;&quot;TP2 dans l&#x27;agent — le modèle enquête lui-même avec les outils MCP avant de conclure. Désactivé par défaut.&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/enquete.py <span>— 197 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Laisser le modèle chercher lui-même les faits, avec les outils du serveur MCP, dans une boucle LangGraph. C'est le module du TP2 : désactivé par défaut, vous pouvez sauter ce fichier jusque-là.</p><div class="morceau"><div class="lignes">lignes 1 à 8</div><div class="bloc"><pre><code>&quot;&quot;&quot;TP2 dans l&#x27;agent — le modèle enquête lui-même avec les outils MCP avant de conclure. Désactivé par défaut.&quot;&quot;&quot;
 import asyncio
 import json
 import re
 import time
 import uuid
 
-from . import config, llm</code></pre></div><div class="explication">Les bibliothèques du TP2 (<code>langgraph</code>, <code>langchain</code>, <code>mcp</code>) sont importées dans les fonctions, pas ici : tant que le module est désactivé, l'agent ne les charge pas et consomme moins de mémoire.</div></div><div class="morceau"><div class="lignes">lignes 13 à 21</div><div class="bloc"><pre><code>METHODE = &quot;&quot;&quot;Tu es un ingénieur SRE d&#x27;astreinte. Une alerte vient de se déclencher sur un cluster Kubernetes.
+from . import config, llm</code></pre></div><div class="explication">Les bibliothèques du TP2 (<code>langgraph</code>, <code>langchain</code>, <code>mcp</code>) sont importées dans les fonctions, pas ici : tant que le module est désactivé, l'agent ne les charge pas et consomme moins de mémoire.</div></div><div class="morceau"><div class="lignes">lignes 13 à 23</div><div class="bloc"><pre><code>METHODE = &quot;&quot;&quot;Tu es un ingénieur SRE d&#x27;astreinte. Une alerte vient de se déclencher sur un cluster Kubernetes.
 Tu ne connais que l&#x27;alerte : va chercher les faits avec tes outils, en lecture seule. Méthode :
 1. Commence par le pod de l&#x27;alerte, puis suis les indices : dernier arrêt, événements, logs, historique du Deployment.
 2. Demande un ou plusieurs outils à la fois. N&#x27;appelle pas deux fois le même outil avec les mêmes arguments.
-3. Arrête-toi dès que la cause est prouvée. Réponds alors sans appeler d&#x27;outil, EN FRANÇAIS, en deux phrases : la cause et la preuve.
+3. Image introuvable (ImagePullBackOff, ErrImagePull) : consulte TOUJOURS l&#x27;historique du Deployment (révisions ou ReplicaSets)
+   avant de conclure, pour lire l&#x27;image de la version précédente. Ne cite jamais une version que tu n&#x27;as pas lue.
+4. Arrête-toi dès que la cause est prouvée. Réponds alors sans appeler d&#x27;outil, EN FRANÇAIS, en deux phrases : la cause et la preuve.
    Ta réponse commence par « CONCLUSION : » et ne contient pas ta réflexion.&quot;&quot;&quot;
 
 TEXTE_MAX = 3000      # caractères gardés par résultat d&#x27;outil
-TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagnostic</code></pre></div><div class="explication">Le prompt de l'enquête. Il ne demande pas de JSON ni d'action : à ce stade, le modèle cherche. Le diagnostic, lui, garde le prompt du TP1. Séparer les deux aide un petit modèle : une seule consigne à la fois. <code>TEXTE_MAX</code> et <code>TOTAL_MAX</code> limitent ce qui sera transmis au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 24 à 34</div><div class="bloc"><pre><code>def modele(r: dict):
+TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagnostic</code></pre></div><div class="explication">Le prompt de l'enquête. Il ne demande pas de JSON ni d'action : à ce stade, le modèle cherche. Le diagnostic, lui, garde le prompt du TP1. Séparer les deux aide un petit modèle : une seule consigne à la fois. <code>TEXTE_MAX</code> et <code>TOTAL_MAX</code> limitent ce qui sera transmis au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 26 à 36</div><div class="bloc"><pre><code>def modele(r: dict):
     &quot;&quot;&quot;Le même moteur que le diagnostic (page Paramètres), dans une version qui sait demander des outils.&quot;&quot;&quot;
     if r[&quot;llm_api&quot;] == &quot;openai&quot;:
         from langchain_openai import ChatOpenAI
@@ -612,7 +614,7 @@ TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagno
                           **llm.options_raisonnement(r[&quot;modele&quot;]))
     from langchain_ollama import ChatOllama
     return ChatOllama(model=r[&quot;modele&quot;], temperature=float(r[&quot;temperature&quot;]), base_url=r[&quot;llm_url&quot;], num_ctx=8192,
-                      client_kwargs={&quot;timeout&quot;: config.OLLAMA_TIMEOUT_S})</code></pre></div><div class="explication">Le même moteur que le diagnostic (Ollama, OpenAI, OpenRouter, Bedrock…), avec les réglages de la page Paramètres, mais par LangChain : ses classes savent demander des outils et LangGraph les attend. Le modèle choisi doit gérer l'appel d'outils.</div></div><div class="morceau"><div class="lignes">lignes 37 à 50</div><div class="bloc"><pre><code>def recuperer_appels(message, noms: set[str]):
+                      client_kwargs={&quot;timeout&quot;: config.OLLAMA_TIMEOUT_S})</code></pre></div><div class="explication">Le même moteur que le diagnostic (Ollama, OpenAI, OpenRouter, Bedrock…), avec les réglages de la page Paramètres, mais par LangChain : ses classes savent demander des outils et LangGraph les attend. Le modèle choisi doit gérer l'appel d'outils.</div></div><div class="morceau"><div class="lignes">lignes 39 à 52</div><div class="bloc"><pre><code>def recuperer_appels(message, noms: set[str]):
     &quot;&quot;&quot;Certains modèles écrivent l&#x27;appel d&#x27;outil en texte, {&quot;name&quot;: …, &quot;arguments&quot;: …} : on en refait un vrai appel.&quot;&quot;&quot;
     from langchain_core.messages import AIMessage
     texte, appels, i = texte_de(message.content), [], 0
@@ -625,7 +627,7 @@ TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagno
         if objet.get(&quot;name&quot;) in noms and isinstance(objet.get(&quot;arguments&quot;), dict):
             appels.append({&quot;name&quot;: objet[&quot;name&quot;], &quot;args&quot;: objet[&quot;arguments&quot;], &quot;id&quot;: f&quot;texte-{uuid.uuid4().hex[:8]}&quot;})
         i += fin
-    return AIMessage(&quot;&quot;, tool_calls=appels) if appels else message</code></pre></div><div class="explication">Certains modèles écrivent l'appel d'outil en texte au lieu de le déclencher. On le reconnaît et on en refait un vrai appel, seulement si le nom correspond à un outil proposé.</div></div><div class="morceau"><div class="lignes">lignes 53 à 71</div><div class="bloc"><pre><code>def construire_graphe(moteur, outils):
+    return AIMessage(&quot;&quot;, tool_calls=appels) if appels else message</code></pre></div><div class="explication">Certains modèles écrivent l'appel d'outil en texte au lieu de le déclencher. On le reconnaît et on en refait un vrai appel, seulement si le nom correspond à un outil proposé.</div></div><div class="morceau"><div class="lignes">lignes 55 à 73</div><div class="bloc"><pre><code>def construire_graphe(moteur, outils):
     &quot;&quot;&quot;La boucle ReAct : START → modele ⇄ outils → END.&quot;&quot;&quot;
     from langgraph.graph import END, START, MessagesState, StateGraph
     from langgraph.prebuilt import ToolNode
@@ -643,11 +645,11 @@ TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagno
     graphe.add_edge(START, &quot;modele&quot;)
     graphe.add_conditional_edges(&quot;modele&quot;, suite, [&quot;outils&quot;, END])
     graphe.add_edge(&quot;outils&quot;, &quot;modele&quot;)
-    return graphe.compile()</code></pre></div><div class="explication"><p>La boucle <b>ReAct</b>, la même qu'au TP2 : deux nœuds et trois arêtes.</p><ul><li><code>modele</code> : le modèle lit la conversation et décide.</li><li><code>outils</code> : <code>ToolNode</code> exécute les appels demandés sur le serveur MCP.</li><li><code>suite</code> : des outils demandés → <code>outils</code> ; sinon → <code>END</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 74 à 78</div><div class="bloc"><pre><code>def texte_de(contenu) -&gt; str:
+    return graphe.compile()</code></pre></div><div class="explication"><p>La boucle <b>ReAct</b>, la même qu'au TP2 : deux nœuds et trois arêtes.</p><ul><li><code>modele</code> : le modèle lit la conversation et décide.</li><li><code>outils</code> : <code>ToolNode</code> exécute les appels demandés sur le serveur MCP.</li><li><code>suite</code> : des outils demandés → <code>outils</code> ; sinon → <code>END</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 76 à 80</div><div class="bloc"><pre><code>def texte_de(contenu) -&gt; str:
     &quot;&quot;&quot;Le texte d&#x27;un message : une chaîne, ou une liste de blocs {&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: …} (format MCP).&quot;&quot;&quot;
     if isinstance(contenu, str):
         return contenu
-    return &quot;\n&quot;.join(b.get(&quot;text&quot;, &quot;&quot;) if isinstance(b, dict) else str(b) for b in contenu or [])</code></pre></div><div class="explication">Les résultats MCP arrivent en liste de blocs ; on en tire le texte.</div></div><div class="morceau"><div class="lignes">lignes 81 à 96</div><div class="bloc"><pre><code>FRANCAIS = re.compile(r&quot;\b(le|la|les|des|du|une|est|dans|par|sur|avec|cause que)\b|[éèêàçù]&quot;, re.I)
+    return &quot;\n&quot;.join(b.get(&quot;text&quot;, &quot;&quot;) if isinstance(b, dict) else str(b) for b in contenu or [])</code></pre></div><div class="explication">Les résultats MCP arrivent en liste de blocs ; on en tire le texte.</div></div><div class="morceau"><div class="lignes">lignes 83 à 98</div><div class="bloc"><pre><code>FRANCAIS = re.compile(r&quot;\b(le|la|les|des|du|une|est|dans|par|sur|avec|cause que)\b|[éèêàçù]&quot;, re.I)
 ANGLAIS = re.compile(r&quot;\b(the|we|is|are|was|has|of|to|so|need|should|likely|provide|already|let)\b&quot;, re.I)
 
 
@@ -662,7 +664,7 @@ def conclusion(texte: str) -&gt; str:
     for i, p in enumerate(phrases):
         if len(FRANCAIS.findall(p)) &gt; len(ANGLAIS.findall(p)):
             return &quot;&quot;.join(phrases[i:]).strip()
-    return texte</code></pre></div><div class="explication">Certains modèles (gpt-oss par exemple) écrivent leur réflexion avant la réponse, souvent en anglais. La méthode leur demande de commencer par <code>CONCLUSION :</code> ; <code>conclusion</code> garde ce qui suit. Si le modèle oublie le repère, on retire les phrases anglaises du début.</div></div><div class="morceau"><div class="lignes">lignes 99 à 109</div><div class="bloc"><pre><code>async def _outils_mcp(session) -&gt; list:
+    return texte</code></pre></div><div class="explication">Certains modèles (gpt-oss par exemple) écrivent leur réflexion avant la réponse, souvent en anglais. La méthode leur demande de commencer par <code>CONCLUSION :</code> ; <code>conclusion</code> garde ce qui suit. Si le modèle oublie le repère, on retire les phrases anglaises du début.</div></div><div class="morceau"><div class="lignes">lignes 101 à 111</div><div class="bloc"><pre><code>async def _outils_mcp(session) -&gt; list:
     &quot;&quot;&quot;Les outils que le serveur MCP annonce en lecture seule : l&#x27;enquête ne peut rien modifier.&quot;&quot;&quot;
     from langchain_mcp_adapters.tools import load_mcp_tools
     lecture = {t.name for t in (await session.list_tools()).tools if t.annotations and t.annotations.readOnlyHint}
@@ -672,7 +674,7 @@ def conclusion(texte: str) -&gt; str:
 def session_mcp():
     &quot;&quot;&quot;La connexion au serveur MCP du TP2 (adresse : page Intégrations de la console).&quot;&quot;&quot;
     from langchain_mcp_adapters.client import MultiServerMCPClient
-    return MultiServerMCPClient({&quot;k8s&quot;: {&quot;transport&quot;: &quot;streamable_http&quot;, &quot;url&quot;: config.adresse_mcp()}}).session(&quot;k8s&quot;)</code></pre></div><div class="explication">Demande au serveur la liste de ses outils (<code>tools/list</code>) et ne garde que ceux marqués en lecture seule. L'agent <b>enquête</b> par MCP, mais il <b>agit</b> toujours par le chemin du TP1 : garde-fous, puis accord humain.</div></div><div class="morceau"><div class="lignes">lignes 112 à 136</div><div class="bloc"><pre><code>async def _boucle(alerte: dict, r: dict, noter) -&gt; None:
+    return MultiServerMCPClient({&quot;k8s&quot;: {&quot;transport&quot;: &quot;streamable_http&quot;, &quot;url&quot;: config.adresse_mcp()}}).session(&quot;k8s&quot;)</code></pre></div><div class="explication">Demande au serveur la liste de ses outils (<code>tools/list</code>) et ne garde que ceux marqués en lecture seule. L'agent <b>enquête</b> par MCP, mais il <b>agit</b> toujours par le chemin du TP1 : garde-fous, puis accord humain.</div></div><div class="morceau"><div class="lignes">lignes 114 à 138</div><div class="bloc"><pre><code>async def _boucle(alerte: dict, r: dict, noter) -&gt; None:
     &quot;&quot;&quot;Fait tourner le graphe et transmet chaque étape à noter(dict).&quot;&quot;&quot;
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
     from langgraph.errors import GraphRecursionError
@@ -696,7 +698,7 @@ def session_mcp():
                                &quot;texte&quot;: texte[:TEXTE_MAX]})
                 vus = len(etat[&quot;messages&quot;])
         except GraphRecursionError:
-            noter({&quot;type&quot;: &quot;limite&quot;, &quot;etapes&quot;: tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni</code></pre></div><div class="explication">Ouvre la session MCP, fait tourner le graphe et transmet chaque étape à <code>noter</code>. <code>recursion_limit</code> est le garde-fou de la boucle : au bout du nombre de tours réglé dans la console, on arrête et le diagnostic se fait avec ce qui a été trouvé.</div></div><div class="morceau"><div class="lignes">lignes 139 à 171</div><div class="bloc"><pre><code>def mener(alerte: dict, r: dict, suivre=lambda evenements: None) -&gt; dict:
+            noter({&quot;type&quot;: &quot;limite&quot;, &quot;etapes&quot;: tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni</code></pre></div><div class="explication">Ouvre la session MCP, fait tourner le graphe et transmet chaque étape à <code>noter</code>. <code>recursion_limit</code> est le garde-fou de la boucle : au bout du nombre de tours réglé dans la console, on arrête et le diagnostic se fait avec ce qui a été trouvé.</div></div><div class="morceau"><div class="lignes">lignes 141 à 173</div><div class="bloc"><pre><code>def mener(alerte: dict, r: dict, suivre=lambda evenements: None) -&gt; dict:
     &quot;&quot;&quot;L&#x27;enquête complète. suivre(evenements) est appelée à chaque étape (la console l&#x27;affiche en direct).
 
     Retour : {&quot;evenements&quot;, &quot;observations&quot;, &quot;resume&quot;, &quot;tours&quot;, &quot;duree_s&quot;, &quot;erreur&quot;}. Lève une exception si l&#x27;enquête
@@ -728,10 +730,10 @@ def cause(e: BaseException) -&gt; str:
         e = e.exceptions[0]
     if isinstance(e, TimeoutError):
         return f&quot;enquête arrêtée après {config.MCP_DUREE_MAX_S} s&quot;
-    return f&quot;{type(e).__name__} : {str(e)[:200]}&quot;</code></pre></div><div class="explication">L'enquête complète, avec une durée maximale. <code>asyncio.run</code> fait le lien entre <code>main.py</code> (code classique) et les bibliothèques MCP (asynchrones). Si aucun outil n'a rien rapporté, la fonction lève une exception et <code>main.py</code> revient aux faits du TP1.</div></div><div class="morceau"><div class="lignes">lignes 174 à 177</div><div class="bloc"><pre><code>def compter_tours(evenements: list[dict]) -&gt; int:
+    return f&quot;{type(e).__name__} : {str(e)[:200]}&quot;</code></pre></div><div class="explication">L'enquête complète, avec une durée maximale. <code>asyncio.run</code> fait le lien entre <code>main.py</code> (code classique) et les bibliothèques MCP (asynchrones). Si aucun outil n'a rien rapporté, la fonction lève une exception et <code>main.py</code> revient aux faits du TP1.</div></div><div class="morceau"><div class="lignes">lignes 176 à 179</div><div class="bloc"><pre><code>def compter_tours(evenements: list[dict]) -&gt; int:
     &quot;&quot;&quot;Un tour commence quand un appel d&#x27;outil ne suit pas un autre appel.&quot;&quot;&quot;
     types = [e[&quot;type&quot;] for e in evenements]
-    return sum(t == &quot;appel&quot; and (i == 0 or types[i - 1] != &quot;appel&quot;) for i, t in enumerate(types))</code></pre></div><div class="explication">Un tour = une demande d'outils (un ou plusieurs) et ses résultats.</div></div><div class="morceau"><div class="lignes">lignes 180 à 188</div><div class="bloc"><pre><code>def observations(evenements: list[dict]) -&gt; list[dict]:
+    return sum(t == &quot;appel&quot; and (i == 0 or types[i - 1] != &quot;appel&quot;) for i, t in enumerate(types))</code></pre></div><div class="explication">Un tour = une demande d'outils (un ou plusieurs) et ses résultats.</div></div><div class="morceau"><div class="lignes">lignes 182 à 190</div><div class="bloc"><pre><code>def observations(evenements: list[dict]) -&gt; list[dict]:
     &quot;&quot;&quot;Chaque appel avec son résultat : ce que le diagnostic lira. Les plus anciens sont coupés si l&#x27;ensemble est trop long.&quot;&quot;&quot;
     appels = {e[&quot;id&quot;]: e for e in evenements if e[&quot;type&quot;] == &quot;appel&quot;}
     obs, reste = [], TOTAL_MAX
@@ -739,7 +741,7 @@ def cause(e: BaseException) -&gt; str:
         texte = e[&quot;texte&quot;][:max(reste, 200)]
         reste -= len(texte)
         obs.append({&quot;outil&quot;: e[&quot;outil&quot;], &quot;arguments&quot;: appels.get(e[&quot;id&quot;], {}).get(&quot;arguments&quot;, {}), &quot;resultat&quot;: texte})
-    return obs[::-1]</code></pre></div><div class="explication">Chaque appel d'outil avec son résultat. Si l'ensemble est trop long, ce sont les premiers résultats, les moins précis, qui sont raccourcis.</div></div><div class="morceau"><div class="lignes">lignes 191 à 195</div><div class="bloc"><pre><code>def faits_pour_diagnostic(enquete: dict, faits: dict) -&gt; dict:
+    return obs[::-1]</code></pre></div><div class="explication">Chaque appel d'outil avec son résultat. Si l'ensemble est trop long, ce sont les premiers résultats, les moins précis, qui sont raccourcis.</div></div><div class="morceau"><div class="lignes">lignes 193 à 197</div><div class="bloc"><pre><code>def faits_pour_diagnostic(enquete: dict, faits: dict) -&gt; dict:
     &quot;&quot;&quot;Ce que reçoit le diagnostic du TP1 : les observations de l&#x27;enquête à la place des faits choisis par le code.
     Le Deployment et les limites viennent toujours du code : les garde-fous s&#x27;en servent.&quot;&quot;&quot;
     return {&quot;namespace&quot;: faits.get(&quot;namespace&quot;), &quot;pod&quot;: faits.get(&quot;pod&quot;), &quot;deployment&quot;: faits.get(&quot;deployment&quot;),

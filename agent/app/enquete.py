@@ -14,7 +14,9 @@ METHODE = """Tu es un ingénieur SRE d'astreinte. Une alerte vient de se déclen
 Tu ne connais que l'alerte : va chercher les faits avec tes outils, en lecture seule. Méthode :
 1. Commence par le pod de l'alerte, puis suis les indices : dernier arrêt, événements, logs, historique du Deployment.
 2. Demande un ou plusieurs outils à la fois. N'appelle pas deux fois le même outil avec les mêmes arguments.
-3. Arrête-toi dès que la cause est prouvée. Réponds alors sans appeler d'outil, EN FRANÇAIS, en deux phrases : la cause et la preuve.
+3. Image introuvable (ImagePullBackOff, ErrImagePull) : consulte TOUJOURS l'historique du Deployment (révisions ou ReplicaSets)
+   avant de conclure, pour lire l'image de la version précédente. Ne cite jamais une version que tu n'as pas lue.
+4. Arrête-toi dès que la cause est prouvée. Réponds alors sans appeler d'outil, EN FRANÇAIS, en deux phrases : la cause et la preuve.
    Ta réponse commence par « CONCLUSION : » et ne contient pas ta réflexion."""
 
 TEXTE_MAX = 3000      # caractères gardés par résultat d'outil
