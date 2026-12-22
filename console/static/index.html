@@ -315,6 +315,13 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
   .frise-tete{flex-wrap:wrap}
 }
 .champ[hidden]{display:none}
+.lisible{border:1px solid var(--trait);border-radius:6px;background:var(--fond);padding:12px 14px;max-height:460px;overflow:auto;font-size:13px}
+.lisible h4{margin:14px 0 6px;font-size:13px}.lisible h4:first-child{margin-top:0}
+.lisible p{margin:0 0 6px;white-space:pre-wrap}
+.lisible .appel{border-left:3px solid var(--bleu);padding:2px 0 2px 10px;margin:10px 0}
+.lisible .appel>b{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;overflow-wrap:anywhere}
+.yaml{margin:4px 0 0;font:12.5px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.yaml .c{color:var(--bleu);font-weight:600}
 </style>
 </head>
 <body>
@@ -680,6 +687,42 @@ function toast(titre, sous, clic) {
 }
 async function occupe(bouton, fn) { bouton.disabled = true; try { return await fn(); } finally { bouton.disabled = false; } }
 
+/* ---------- messages du modèle, en clair ---------- */
+/* Le message envoyé est du JSON sur une ligne, avec des résultats d'outils eux-mêmes en JSON : on le déplie, sans rien enlever. */
+function deplier(v) {
+  if (typeof v === "string" && /^\s*[[{]/.test(v)) { try { return deplier(JSON.parse(v)); } catch { return v; } }
+  if (Array.isArray(v)) return v.map(deplier);
+  return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deplier(x)])) : v;
+}
+function enYaml(v, retrait = "") {
+  const simple = (x) => x === null || typeof x !== "object" || !Object.keys(x).length;
+  const valeur = (x) => x === null || x === "" ? "–" : typeof x === "object" ? "(vide)" : esc(String(x).trimEnd()).replace(/\n/g, `\n${retrait}    `);
+  if (simple(v)) return retrait + valeur(v);
+  if (Array.isArray(v)) return v.map((x) => simple(x) ? `${retrait}- ${valeur(x)}` : `${retrait}- ${enYaml(x, retrait + "  ").trimStart()}`).join("\n");
+  return Object.entries(v).map(([k, x]) => `${retrait}<span class="c">${esc(k)}</span> : ${simple(x) ? valeur(x) : "\n" + enYaml(x, retrait + "  ")}`).join("\n");
+}
+function messageLisible(brut) {
+  if (!brut) return `<p>–</p>`;
+  let html = "", texte = [];
+  const vider = () => { if (texte.join("").trim()) html += `<p>${esc(texte.join("\n").trim())}</p>`; texte = []; };
+  let entier; try { entier = JSON.parse(brut); } catch { /* texte et JSON mélangés */ }
+  for (const ligne of entier && typeof entier === "object" ? [JSON.stringify(entier)] : brut.split("\n")) {
+    let objet = null;
+    if (/^\s*[[{]/.test(ligne)) { try { objet = deplier(JSON.parse(ligne)); } catch { /* du texte */ } }
+    if (!objet) {
+      if (/^[A-ZÉÈÀ][^a-z]{3,}.*:\s*$/.test(ligne)) { vider(); html += `<h4>${esc(ligne.replace(/\s*:\s*$/, ""))}</h4>`; } else texte.push(ligne);
+      continue;
+    }
+    vider();
+    const {enquete, resume_enquete: resume, ...reste} = objet;
+    if (Object.keys(reste).length || !enquete) html += `<pre class="yaml">${enYaml(Array.isArray(objet) ? objet : reste)}</pre>`;
+    if (Array.isArray(enquete)) html += enquete.map((o) => `<div class="appel"><b>${esc(o.outil)}(${esc(Object.entries(o.arguments || {}).map(([k, x]) => `${k}=${JSON.stringify(x)}`).join(", "))})</b><pre class="yaml">${enYaml(o.resultat)}</pre></div>`).join("");
+    if (resume) html += `<h4>Conclusion de l'enquête</h4><p>${esc(resume)}</p>`;
+  }
+  vider();
+  return `<div class="lisible">${html}</div><details class="repli"><summary>Texte brut, exactement comme échangé</summary><pre class="prompt">${esc(brut)}</pre></details>`;
+}
+
 /* ---------- rôles ---------- */
 async function chargerRole() {
   try { const m = await api("/api/moi"); ROLE = m.role; PROTEGE = m.protege; } catch { ROLE = "candidat"; }
@@ -904,8 +947,8 @@ async function ouvrirIncident(id, silencieux) {
     <div id="f-outils"></div>
     <details class="repli"><summary>${/"enquete":/.test(t.message || "") ? "Faits collectés par le code (garde-fous et repli, non envoyés au modèle)" : "Faits collectés envoyés au modèle"}</summary><pre class="prompt">${esc(JSON.stringify(t.faits || {}, null, 2))}</pre></details>
     <details class="repli"><summary>Prompt système (${esc(t.modele || "?")}, température ${esc(t.temperature ?? "?")})</summary><pre class="prompt">${esc(t.prompt_systeme || "–")}</pre></details>
-    <details class="repli"><summary>Message envoyé (alerte + ${/"enquete":/.test(t.message || "") ? "résultats de l'enquête MCP" : "faits"})</summary><pre class="prompt">${esc(t.message || "–")}</pre></details>
-    <details class="repli"><summary>Réponses brutes du modèle (${(t.reponses || []).length}) · ${esc(t.duree_s ?? "?")} s</summary>${(t.reponses || []).map((x, k) => `<p class="maj">Essai ${k + 1}${k ? " (après « Réponse invalide »)" : ""}</p><pre class="prompt">${esc(x)}</pre>`).join("") || "<p>–</p>"}</details>
+    <details class="repli"><summary>Message envoyé (alerte + ${/"enquete":/.test(t.message || "") ? "résultats de l'enquête MCP" : "faits"})</summary>${messageLisible(t.message)}</details>
+    <details class="repli"><summary>Réponses brutes du modèle (${(t.reponses || []).length}) · ${esc(t.duree_s ?? "?")} s</summary>${(t.reponses || []).map((x, k) => `<p class="maj">Essai ${k + 1}${k ? " (après « Réponse invalide »)" : ""}</p>${messageLisible(x)}`).join("") || "<p>–</p>"}</details>
     <h3>Empreinte</h3><p class="mono">${esc(i.empreinte)}</p>`;
   if (silencieux && i.etat === "en_analyse") { $$("#t-corps details").forEach((x, k) => { if (k in ouverts) x.open = ouverts[k]; }); $("#t-corps").scrollTop = haut; }
   const decider = (decision) => occupe($(decision === "approuver" ? "#f-approuver" : "#f-refuser"), async () => {
