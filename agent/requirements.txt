@@ -1,4 +1,13 @@
+# TP2 : enquête avec les outils MCP (boucle LangGraph)
+langgraph==1.3.5
+langchain-core==1.9.5
+langchain-mcp-adapters==0.3.2
+langchain-ollama==1.2.0
+langchain-openai==1.8.11
+mcp==1.30.0
+# TP3 : recherche dans les runbooks
 psycopg[binary]==3.3.10
+# TP1
 fastapi==0.168.3
 uvicorn==0.58.0
 kubernetes==37.0.3

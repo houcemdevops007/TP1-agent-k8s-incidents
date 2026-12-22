@@ -62,6 +62,7 @@ spec:
         - {name: Modele, type: string, jsonPath: .spec.modele}
         - {name: Temperature, type: number, jsonPath: .spec.temperature}
         - {name: Moteur, type: string, jsonPath: .spec.llm.api}
+        - {name: MCP, type: boolean, jsonPath: .spec.mcp.actif}
         - {name: Runbooks, type: boolean, jsonPath: .spec.rag.actif}
         - {name: Version, type: integer, jsonPath: .status.version}
         - {name: Etat, type: string, jsonPath: .status.etat}
@@ -80,6 +81,11 @@ spec:
                 memoireMaxMi: {type: integer, minimum: 64, maximum: 4096, default: 1024}
                 replicasMax: {type: integer, minimum: 1, maximum: 20, default: 5}
                 namespacesAutorises: {type: array, items: {type: string}}
+                mcp:                       # TP2 : enquêter avec les outils MCP avant de diagnostiquer
+                  type: object
+                  properties:
+                    actif: {type: boolean}
+                    tours: {type: integer, minimum: 1, maximum: 10}
                 rag:                       # TP3 : chercher les runbooks avant de diagnostiquer
                   type: object
                   properties:

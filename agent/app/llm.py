@@ -47,8 +47,9 @@ def _demande(messages: list[dict], modele: str, temperature: float) -> str:
 
 def demande_ollama(messages: list[dict], modele: str, temperature: float, url: str) -> str:
     options = {"temperature": temperature}
-    if sum(len(m["content"]) for m in messages) > 9000:
-        # au-delà de son contexte (souvent 4096 tokens par défaut), Ollama coupe le message sans prévenir
+    if sum(len(m["content"]) for m in messages) > 9000 or config.reglages()["mcp_actif"]:
+        # au-delà de son contexte (souvent 4096 tokens par défaut), Ollama coupe le message sans prévenir ;
+        # avec le module MCP, garder la même taille que l'enquête évite à Ollama de recharger le modèle
         options["num_ctx"] = 8192
     r = httpx.post(
         f"{url.rstrip('/')}/api/chat",

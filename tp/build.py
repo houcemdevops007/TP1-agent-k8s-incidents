@@ -8,7 +8,7 @@ RACINE = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "tp"))
 from explications import EXPLICATIONS, RAPPELS_PYTHON  # noqa: E402
 
-ORDRE = ["config.py", "store.py", "k8s.py", "runbooks.py", "llm.py", "mail.py", "main.py"]
+ORDRE = ["config.py", "store.py", "k8s.py", "enquete.py", "runbooks.py", "llm.py", "mail.py", "main.py"]
 
 
 def noeuds(source: str) -> dict:

@@ -476,9 +476,11 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
         <label class="champ"><span>Namespaces autorisés</span><input type="text" id="a-ns" placeholder="demo, recette"><small>Séparés par des virgules ; vide = tous sauf les namespaces système</small></label>
         <label class="champ"><span>Lignes de logs envoyées</span><input type="number" id="a-logs" min="10" max="200" step="10"></label>
       </div>
-      <h2 style="margin-top:6px">Runbooks de l'équipe <span>RAG du TP3</span></h2>
+      <h2 style="margin-top:6px">Modules de l'agent <span>le même agent, une capacité de plus à chaque TP</span></h2>
       <div class="deux">
-        <label class="champ"><span>Recherche avant chaque diagnostic</span><select id="a-rag"><option value="non">désactivée</option><option value="oui">activée</option></select><small>Connexion à la base : page Intégrations, carte RAG</small></label>
+        <label class="champ"><span>TP2 · Enquête avec les outils MCP</span><select id="a-mcp"><option value="non">désactivée</option><option value="oui">activée</option></select><small>Le modèle cherche lui-même les faits, en boucle ; serveur : page Intégrations, carte MCP</small></label>
+        <label class="champ"><span>Tours d'enquête au plus</span><input type="number" id="a-mcp-n" min="1" max="10"><small>Un tour = le modèle demande des outils, puis lit les résultats</small></label>
+        <label class="champ"><span>TP3 · Recherche dans les runbooks (RAG)</span><select id="a-rag"><option value="non">désactivée</option><option value="oui">activée</option></select><small>Connexion à la base : page Intégrations, carte RAG</small></label>
         <label class="champ"><span>Extraits ajoutés au message</span><input type="number" id="a-rag-n" min="1" max="6"><small>Plus d'extraits = plus de contexte, mais réponse plus lente</small></label>
       </div>
       <div class="boutons ecriture">
@@ -538,6 +540,7 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
 
 <!-- ============================================================ enquête MCP -->
 <section class="vue" id="v-enquete">
+  <p style="margin:0 0 16px;color:var(--doux)">Un atelier pour poser vos propres questions et comparer ReAct et code mode (service du TP2). Les alertes, elles, sont traitées par l'agent : son enquête s'affiche dans la fiche de chaque <a href="#incidents">incident</a>.</p>
   <div class="panneau">
     <h2>Poser une question au cluster <span>l'agent choisit lui-même les outils MCP, en lecture seule</span></h2>
     <label class="champ"><span>Question</span><textarea id="e-question" rows="2" maxlength="1000"></textarea></label>
@@ -636,6 +639,7 @@ const ETATS = {en_analyse:"En analyse", ouvert:"En attente de décision", action
 const COULEURS = {en_analyse:"var(--bleu)", ouvert:"#c27c0e", action_appliquee:"var(--violet)", refuse:"#7a8791", resolu:"var(--vert)"};
 const ACTIONS = ["redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune"];
 const ETAPES = {alerte_recue:["Alerte reçue","var(--bleu)"], faits_collectes:["Faits collectés","var(--bleu)"], faits_incomplets:["Faits incomplets","#c27c0e"],
+  enquete_tour:["Enquête MCP","var(--violet)"], enquete_terminee:["Enquête terminée","var(--violet)"], enquete_impossible:["Enquête MCP impossible","#c27c0e"],
   runbooks_cherches:["Runbooks cherchés (RAG)","var(--bleu)"], runbooks_indisponibles:["Runbooks indisponibles","#c27c0e"],
   diagnostic:["Diagnostic du modèle","var(--violet)"], diagnostic_impossible:["Diagnostic impossible","var(--rouge)"], garde_fous:["Garde-fous","var(--ambre)"],
   email_envoye:["Email envoyé","var(--doux)"], email_echec:["Email non envoyé","var(--rouge)"], approuvee:["Approuvée","var(--vert)"],
@@ -841,7 +845,17 @@ function chronologie(i) {
     return `<li style="--c:${couleur}"><i></i><b>${esc(nom)}</b><span class="quand">${heureSec(e.t)}</span>${delta >= 0.5 ? `<span class="delta">+${duree(delta)}</span>` : ""}${e.detail ? `<p>${esc(e.detail)}</p>` : ""}</li>`;
   }).join("") || `<li><i></i>Pas de chronologie (incident antérieur à la version 1.1 de l'agent).</li>`}</ol>`;
 }
+/* L'enquête MCP menée par l'agent sur cet incident : la boucle LangGraph et ses tours (mêmes dessins que la page Enquête MCP). */
+function blocEnqueteIncident(q, modele, etat) {
+  if (!q || !(q.evenements || []).length) return "";
+  const fini = !!q.fin || etat !== "en_analyse";
+  const x = {evenements: q.evenements, resultats: fini && !q.erreur ? {react: {}} : {}, fin: fini ? q.fin || q.evenements.at(-1).t : null};
+  return `<h3>Enquête de l'agent avec les outils MCP</h3>${q.erreur ? `<div class="verdict non">${esc(q.erreur)}</div>` : ""}${blocBoucle(x, "react", "fiche")}
+    ${q.resume ? `<div class="encart"><b>Fin de l'enquête, selon le modèle :</b> ${esc(q.resume)}</div>` : ""}`;
+}
+let minuteurFiche = null;
 async function ouvrirIncident(id, silencieux) {
+  clearTimeout(minuteurFiche);
   ficheOuverte = id;
   if (!silencieux) {
     $("#t-corps").innerHTML = `<div class="charge">Chargement de la fiche…</div>`;
@@ -852,6 +866,8 @@ async function ouvrirIncident(id, silencieux) {
   try { i = await api(`/api/incidents/${encodeURIComponent(id)}`); }
   catch (e) { $("#t-corps").innerHTML = `<div class="verdict non">${esc(e.message)}</div>`; return; }
   const d = i.diagnostic || {}, t = i.trace || {}, a = i.avis || {};
+  if (i.etat === "en_analyse") minuteurFiche = setTimeout(() => { if (ficheOuverte === id) ouvrirIncident(id, true); }, 3000);   // enquête en direct
+  const ouverts = silencieux ? $$("#t-corps details").map((x) => x.open) : [], haut = $("#t-corps").scrollTop;
   $("#t-titre").textContent = `${i.alerte} — ${i.namespace}/${i.pod}`;
   const decidable = i.etat === "ouvert" && d.action && d.action !== "aucune" && !d.refus;
   $("#t-corps").innerHTML = `
@@ -864,6 +880,7 @@ async function ouvrirIncident(id, silencieux) {
     ${(i.decision || {}).decision ? `<div class="verdict ${i.decision.decision === "approuvee" ? "oui" : "peut"}">${i.decision.decision === "approuvee" ? "Approuvée" : "Refusée"} par ${esc(i.decision.par)}${i.decision.raison ? ` : ${esc(i.decision.raison)}` : ""}</div>` : ""}
     ${d.avertissement ? `<div class="verdict non"><b>Attention :</b> ${esc(d.avertissement)}</div>` : ""}
     <h3>Chronologie</h3>${chronologie(i)}
+    ${blocEnqueteIncident(t.enquete, t.modele, i.etat)}
     <h3>Diagnostic du modèle</h3>
     <p><b>${esc(d.cause || "–")}</b></p><p>${esc(d.explication || "")}</p>
     <p>Action proposée : <code>${esc(d.action || "–")}</code> ${d.parametres ? `<code>${esc(JSON.stringify(d.parametres))}</code>` : ""} · confiance ${esc(d.confiance ?? "–")}</p>
@@ -880,13 +897,14 @@ async function ouvrirIncident(id, silencieux) {
       <button class="bouton petit" type="button" id="f-avis">Enregistrer l'avis</button> <span class="maj">alimente le jeu d'évaluation (TP3, Langfuse)</span>
       <div class="message" id="f-avis-message" role="status"></div></div>
     <h3>Outils des autres TP</h3>
-    <div class="boutons"><button class="bouton petit" type="button" id="f-rag">Runbooks pertinents (RAG)</button><button class="bouton petit" type="button" id="f-comparer">Comparer sans et avec runbooks</button><button class="bouton petit" type="button" id="f-enquete">Enquêter avec MCP (TP2)</button><button class="bouton petit" type="button" id="f-anomalies">Score d'anomalie du namespace (TP4)</button></div>
+    <div class="boutons"><button class="bouton petit" type="button" id="f-rag">Runbooks pertinents (RAG)</button><button class="bouton petit" type="button" id="f-comparer">Comparer sans et avec runbooks</button><button class="bouton petit" type="button" id="f-enquete">Poser une question libre (Enquête MCP)</button>${t.enquete && t.faits ? `<button class="bouton petit" type="button" id="f-sansmcp">Refaire le diagnostic sans MCP</button>` : ""}<button class="bouton petit" type="button" id="f-anomalies">Score d'anomalie du namespace (TP4)</button></div>
     <div id="f-outils"></div>
     <details class="repli"><summary>Faits collectés envoyés au modèle</summary><pre class="prompt">${esc(JSON.stringify(t.faits || {}, null, 2))}</pre></details>
     <details class="repli"><summary>Prompt système (${esc(t.modele || "?")}, température ${esc(t.temperature ?? "?")})</summary><pre class="prompt">${esc(t.prompt_systeme || "–")}</pre></details>
     <details class="repli"><summary>Message envoyé (alerte + faits)</summary><pre class="prompt">${esc(t.message || "–")}</pre></details>
     <details class="repli"><summary>Réponses brutes du modèle (${(t.reponses || []).length}) · ${esc(t.duree_s ?? "?")} s</summary>${(t.reponses || []).map((x, k) => `<p class="maj">Essai ${k + 1}${k ? " (après « Réponse invalide »)" : ""}</p><pre class="prompt">${esc(x)}</pre>`).join("") || "<p>–</p>"}</details>
     <h3>Empreinte</h3><p class="mono">${esc(i.empreinte)}</p>`;
+  if (silencieux && i.etat === "en_analyse") { $$("#t-corps details").forEach((x, k) => { if (k in ouverts) x.open = ouverts[k]; }); $("#t-corps").scrollTop = haut; }
   const decider = (decision) => occupe($(decision === "approuver" ? "#f-approuver" : "#f-refuser"), async () => {
     try {
       await api(`/api/incidents/${encodeURIComponent(id)}/decision`, {method: "POST", body: JSON.stringify({decision, raison: $("#f-raison").value})});
@@ -914,6 +932,14 @@ async function ouvrirIncident(id, silencieux) {
     $("#e-question").value = `Le pod ${i.namespace}/${i.pod} est en panne (alerte ${i.alerte}). Trouve la cause et l'action à mener.`;
     location.hash = "enquete";
   });
+  $("#f-sansmcp")?.addEventListener("click", () => occupe($("#f-sansmcp"), async () => {
+    $("#f-outils").innerHTML = `<div class="charge">Diagnostic avec les faits choisis par le code, comme au TP1… (rien n'est appliqué)</div>`;
+    if (!configEnregistree) await chargerAgent();
+    const reg = {modele: t.modele || configEnregistree.modele, temperature: t.temperature ?? 0.1, consignes: configEnregistree.consignes || ""};
+    let r; try { r = await api("/api/bac-a-sable", {method: "POST", body: JSON.stringify({...reg, alerte: {nom: i.alerte}, faits: t.faits, rag: !!(t.runbooks || []).length})}); } catch (e) { r = {ok: false, erreur: e.message, duree_s: 0}; }
+    $("#f-outils").innerHTML = `<div class="resultat" id="f-tp1" style="margin-top:12px"></div>`;
+    afficherResultat("#f-tp1", "Sans MCP (faits du TP1)", reg, r);
+  }));
   $("#f-comparer").addEventListener("click", () => occupe($("#f-comparer"), async () => {
     $("#f-outils").innerHTML = `<div class="charge">Deux diagnostics sur les faits de cet incident… (rien n'est appliqué)</div>`;
     if (!configEnregistree) await chargerAgent();
@@ -1050,6 +1076,7 @@ function brouillon() {
   return {modele: $("#a-modele").value.trim(), temperature: parseFloat($("#a-temp").value), consignes: $("#a-consignes").value,
     memoireMaxMi: parseInt($("#a-mem").value, 10), replicasMax: parseInt($("#a-rep").value, 10), lignesLogs: parseInt($("#a-logs").value, 10),
     namespacesAutorises: $("#a-ns").value.split(",").map((s) => s.trim()).filter(Boolean),
+    mcp: {actif: $("#a-mcp").value === "oui", tours: parseInt($("#a-mcp-n").value, 10) || 5},
     rag: {actif: $("#a-rag").value === "oui", nombre: parseInt($("#a-rag-n").value, 10) || 3}};
 }
 function majPrompt() {
@@ -1071,20 +1098,22 @@ async function chargerAgent() {
   const vigueur = conf.en_vigueur || {};
   const s = Object.keys(conf.spec).length ? conf.spec : {modele: vigueur.modele, temperature: vigueur.temperature, consignes: vigueur.consignes,
     memoireMaxMi: vigueur.memoire_max_mi, replicasMax: vigueur.replicas_max, lignesLogs: vigueur.lignes_logs, namespacesAutorises: vigueur.namespaces_autorises,
-    rag: {actif: !!vigueur.rag_actif, nombre: vigueur.rag_nombre || 3}};
+    mcp: {actif: !!vigueur.mcp_actif, tours: vigueur.mcp_tours || 5}, rag: {actif: !!vigueur.rag_actif, nombre: vigueur.rag_nombre || 3}};
   configEnregistree = s;
   $("#a-modele").value = s.modele || "";
   $("#a-temp").value = s.temperature ?? 0.1; $("#a-consignes").value = s.consignes || "";
   $("#a-mem").value = s.memoireMaxMi ?? 1024; $("#a-rep").value = s.replicasMax ?? 5; $("#a-logs").value = s.lignesLogs ?? 40;
   $("#a-ns").value = (s.namespacesAutorises || []).join(", ");
+  $("#a-mcp").value = (s.mcp || {}).actif ? "oui" : "non"; $("#a-mcp-n").value = (s.mcp || {}).tours || 5;
   $("#a-rag").value = (s.rag || {}).actif ? "oui" : "non"; $("#a-rag-n").value = (s.rag || {}).nombre || 3;
   majPrompt();
   const op = conf.operateur || {};
   const synchro = conf.en_vigueur && conf.en_vigueur.modele === s.modele && conf.en_vigueur.consignes === (s.consignes || "") && Number(conf.en_vigueur.temperature) === Number(s.temperature)
-    && !!conf.en_vigueur.rag_actif === !!(s.rag || {}).actif;
+    && !!conf.en_vigueur.mcp_actif === !!(s.mcp || {}).actif && !!conf.en_vigueur.rag_actif === !!(s.rag || {}).actif;
   $("#a-sync").innerHTML = [
     ["Ressource", Object.keys(conf.spec).length ? `ConfigurationAgent « agent »${op.version ? `, version ${op.version}` : ""}` : "pas encore créée (valeurs par défaut)"],
     ["Opérateur", op.etat ? `${op.etat === "Appliquee" ? "appliquée" : op.etat}${op.maj ? " le " + new Date(op.maj).toLocaleString("fr-FR") : ""}` : "–"],
+    ["Enquête MCP", conf.en_vigueur ? (!("mcp_actif" in conf.en_vigueur) ? "image de l'agent trop ancienne" : conf.en_vigueur.mcp_actif ? `activée (${conf.en_vigueur.mcp_tours} tours au plus)` : "désactivée : faits choisis par le code") : "–"],
     ["Runbooks", conf.en_vigueur ? (conf.en_vigueur.rag_actif ? `cherchés avant chaque diagnostic (${conf.en_vigueur.rag_nombre} extraits)` : "désactivés") : "–"],
     ["Dans l'agent", conf.en_vigueur ? (synchro ? "à jour" : "en attente de mise à jour du volume (jusqu'à 2 min)") : "agent injoignable"],
   ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
@@ -1283,7 +1312,7 @@ function etapeE(e) {
   if (e.type === "script") return `<p class="meta" style="margin:12px 0 4px"><b>Script ${e.numero} écrit par le modèle</b></p><pre class="prompt">${esc(e.code)}</pre>`;
   if (e.type === "sortie") return `<div class="encart"><b>${e.appels.length} appel(s) d'outils</b> faits par le script${e.appels.length ? `<br><span class="mono">${e.appels.map((a) => `${esc(a.outil)}(${esc(argsE(a.arguments))}) → ${a.caracteres} car.`).join("<br>")}</span>` : ""}<br>${e.caracteres_lus} caractères lus par le script, <b>${e.caracteres_au_modele}</b> renvoyés au modèle</div>
     ${e.texte ? `<details class="repli" open><summary>Ce que le modèle a reçu</summary><pre class="prompt">${esc(e.texte)}</pre></details>` : ""}${e.erreur ? `<div class="verdict non">Erreur du script : ${esc(e.erreur)}</div>` : ""}`;
-  if (e.type === "limite") return `<div class="verdict non">Limite de ${e.etapes} étapes atteinte : conclusion forcée</div>`;
+  if (e.type === "limite") return `<div class="verdict non">Limite atteinte (${e.etapes}) : l'agent conclut avec ce qu'il a trouvé</div>`;
   return "";
 }
 function conclusionE(c) {
@@ -1345,19 +1374,32 @@ const boucles = {};      // par agent : {pas, i, minuteur}
 function montrerPas(a, i) {
   const b = boucles[a], cadre = $(`#boucle-${a}`); if (!b || !cadre) return;
   b.i = Math.max(0, Math.min(i, b.pas.length - 1));
-  cadre.querySelector(".boucle-dessin").innerHTML = boucleSvg(a, b.pas, b.i);
+  cadre.querySelector(".boucle-dessin").innerHTML = boucleSvg(a === "code" ? "code" : "react", b.pas, b.i);
   $$(`[data-tour^="${a}-"]`).forEach((d) => d.classList.toggle("montre", d.dataset.tour === `${a}-${b.pas[b.i].tour}`));
 }
 function rejouerBoucle(a) {
   const b = boucles[a]; clearInterval(b.minuteur); montrerPas(a, 0);
   b.minuteur = setInterval(() => { if (b.i >= b.pas.length - 1 || !$(`#boucle-${a}`)) clearInterval(b.minuteur); else montrerPas(a, b.i + 1); }, 1300);
 }
-$("#e-cadre").addEventListener("click", (ev) => {
+document.addEventListener("click", (ev) => {
   const bt = ev.target.closest("[data-boucle]"); if (!bt) return;
   const [a, quoi] = bt.dataset.boucle.split("-"), b = boucles[a];
   if (quoi === "rejouer") return rejouerBoucle(a);
   clearInterval(b.minuteur); montrerPas(a, b.i + (quoi === "suiv" ? 1 : -1));
 });
+
+/* x : {evenements, resultats, fin} ; a : agent dont on lit les étapes ; id : nom du dessin dans la page */
+function blocBoucle(x, a, id) {
+  const {pas, tours, avant, fini} = parcoursE(x, a);
+  clearInterval(boucles[id]?.minuteur);
+  const liste = avant.map(etapeE).join("") + tours.map((t) => `<div class="tour" data-tour="${id}-${t.n}"><h3>Tour ${t.n}</h3>${t.ev.map(etapeE).join("")}</div>`).join("");
+  if (!pas.length) return liste;
+  const arrete = fini || x.fin;
+  if (x.fin && !fini) pas.at(-1).stop = true;
+  boucles[id] = {pas, i: pas.length - 1};
+  return `<div class="boucle ${arrete ? "" : "vivante"}" id="boucle-${id}"><div class="boucle-dessin">${boucleSvg(a, pas, pas.length - 1)}</div>
+    ${arrete ? `<div class="boutons" style="justify-content:center;margin-top:6px"><button class="bouton petit" type="button" data-boucle="${id}-prec" aria-label="Étape précédente">◀</button><button class="bouton petit" type="button" data-boucle="${id}-rejouer">Rejouer la boucle</button><button class="bouton petit" type="button" data-boucle="${id}-suiv" aria-label="Étape suivante">▶</button></div>` : ""}</div>${liste}`;
+}
 
 function dessinerEnquete(x) {
   const actif = !x.fin, agents = x.mode === "comparer" ? ["react", "code"] : [x.mode];
@@ -1366,13 +1408,7 @@ function dessinerEnquete(x) {
   const colonne = (a) => {
     const ev = x.evenements.filter((e) => e.agent === a), fini = x.resultats[a], commence = ev.length > 0;
     const passe = a === "react" && x.evenements.some((e) => e.agent === "code");
-    const {pas, tours, avant, fini: boucleFinie} = parcoursE(x, a);
-    clearInterval(boucles[a]?.minuteur);
-    if (pas.length) { if (x.fin && !boucleFinie) pas.at(-1).stop = true; boucles[a] = {pas, i: pas.length - 1}; }
-    const boucle = !pas.length ? "" : `<div class="boucle ${boucleFinie || x.fin ? "" : "vivante"}" id="boucle-${a}"><div class="boucle-dessin">${boucleSvg(a, pas, pas.length - 1)}</div>
-      ${boucleFinie || x.fin ? `<div class="boutons" style="justify-content:center;margin-top:6px"><button class="bouton petit" type="button" data-boucle="${a}-prec" aria-label="Étape précédente">◀</button><button class="bouton petit" type="button" data-boucle="${a}-rejouer">Rejouer la boucle</button><button class="bouton petit" type="button" data-boucle="${a}-suiv" aria-label="Étape suivante">▶</button></div>` : ""}</div>`;
-    const liste = avant.map(etapeE).join("") + tours.map((t) => `<div class="tour" data-tour="${a}-${t.n}"><h3>Tour ${t.n}</h3>${t.ev.map(etapeE).join("")}</div>`).join("");
-    return `<div class="panneau"><h2>${esc(E_MODES[a])} <span>${esc(x.modele)}</span></h2>${boucle}${liste}
+    return `<div class="panneau"><h2>${esc(E_MODES[a])} <span>${esc(x.modele)}</span></h2>${blocBoucle(x, a, a)}
       ${fini ? conclusionE(fini) : actif ? `<div class="charge">${!commence ? "Pas encore commencé…" : passe ? "Terminé, la conclusion s'affiche à la fin de la comparaison." : "Le modèle réfléchit…"}</div>` : ""}</div>`;
   };
   const r = x.resultats.react, c = x.resultats.code;

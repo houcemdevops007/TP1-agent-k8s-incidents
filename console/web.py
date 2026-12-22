@@ -554,6 +554,11 @@ def supprimer_silence(id_: str, _role: str = Depends(exiger_formateur)) -> dict:
 
 # ---------------------------------------------------------------- configuration de l'agent, prompt, historique
 
+class ParamMCP(BaseModel):
+    actif: bool = False
+    tours: int = Field(default=5, ge=1, le=10)
+
+
 class ParamRAG(BaseModel):
     actif: bool = False
     nombre: int = Field(default=3, ge=1, le=6)
@@ -567,6 +572,7 @@ class Configuration(BaseModel):
     memoireMaxMi: int = Field(default=1024, ge=64, le=4096)
     replicasMax: int = Field(default=5, ge=1, le=20)
     namespacesAutorises: list[str] = []
+    mcp: ParamMCP | None = None      # TP2 ; absent = inchangé
     rag: ParamRAG | None = None      # TP3 ; absent = inchangé
 
 

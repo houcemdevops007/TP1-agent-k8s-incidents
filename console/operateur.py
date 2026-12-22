@@ -88,6 +88,8 @@ def reglages_depuis_spec(spec: dict) -> dict:
     r = {cible: spec[cle] for cle, cible in correspondance.items() if cle in spec}
     llm = spec.get("llm") or {}
     r.update({cible: llm[cle] for cle, cible in (("api", "llm_api"), ("url", "llm_url")) if llm.get(cle)})
+    mcp = spec.get("mcp") or {}
+    r.update({cible: mcp[cle] for cle, cible in (("actif", "mcp_actif"), ("tours", "mcp_tours")) if cle in mcp})
     rag = spec.get("rag") or {}
     r.update({cible: rag[cle] for cle, cible in (("actif", "rag_actif"), ("nombre", "rag_nombre")) if cle in rag})
     smtp = spec.get("smtp") or {}

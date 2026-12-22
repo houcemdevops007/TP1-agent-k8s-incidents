@@ -96,7 +96,7 @@ spec:
             - {name: secrets, mountPath: /etc/agent-secrets, readOnly: true}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
-            limits: {memory: 256Mi}
+            limits: {memory: 512Mi}      # 256Mi suffisent au TP1 ; LangGraph (TP2) en demande plus
       volumes:
         - name: data
           emptyDir: {}

@@ -127,6 +127,12 @@ kubectl delete pod test-ollama</code></pre></div>
 export CANDIDAT=prenom-nom          # votre identifiant, en minuscules
 echo "$IP_NOEUD $CANDIDAT"</code></pre></div>
 
+<div class="note"><b>Un seul agent, du premier au dernier TP.</b> L'agent que vous construisez ici est celui que vous garderez. Chaque TP lui ajoute une capacité, qu'on active dans la console (page Agent et prompt, « Modules de l'agent ») :
+<br>· <b>TP1</b> : l'alerte arrive, le code collecte les faits, le modèle propose, vous approuvez ;
+<br>· <b>TP2</b> : l'agent cherche lui-même les faits, avec les outils d'un serveur MCP ;
+<br>· <b>TP3</b> : il lit aussi les runbooks de l'équipe (RAG), et on mesure s'il progresse.
+<br>Le principe ne change jamais : le modèle propose, le code vérifie, un humain décide.</div>
+
 <h2 id="s1"><span class="n">1</span>Installer Mailpit, la boîte mail du TP</h2>
 <p>Mailpit est un faux serveur mail : il accepte tout ce qu'on lui envoie en SMTP et l'affiche dans une interface web. Aucun compte, aucun email ne sort du cluster.</p>
 <label class="etape"><input type="checkbox"><span>Déployer Mailpit</span></label>
@@ -207,7 +213,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 <p>Dans Alertmanager, l'onglet Status montre aussi une erreur d'envoi vers <code>agent-ia</code> : c'est normal, l'agent n'est pas encore déployé.</p>
 
 <h2 id="s4"><span class="n">4</span>Développer l'agent</h2>
-<p>L'agent est une petite application Python (FastAPI) de sept fichiers, un par responsabilité. Lisez chaque fichier dans l'ordre, puis répondez à la question de l'étape. Le principe de conception est le suivant :</p>
+<p>L'agent est une petite application Python (FastAPI) de huit fichiers, un par responsabilité. Lisez chaque fichier dans l'ordre, puis répondez à la question de l'étape. Le principe de conception est le suivant :</p>
 <div class="note"><b>Le code collecte les faits, le modèle les interprète, le code vérifie la proposition, l'humain décide.</b> Le modèle de langage ne touche jamais au cluster : il propose une action parmi une liste fermée, et c'est le code qui valide ses paramètres avant de proposer le bouton.</div>
 <div class="bloc"><pre><code>agent/
 ├── app/
@@ -215,6 +221,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 │   ├── main.py     # l'API : webhook, approbation, résolution, page d'accueil
 │   ├── k8s.py      # lecture du contexte d'un pod + actions de la liste blanche
 │   ├── llm.py      # appel à Ollama, réponse JSON
+│   ├── enquete.py  # enquête avec les outils MCP (désactivée ; TP2)
 │   ├── runbooks.py # recherche dans les runbooks (désactivée ; partie 9.12, après le TP3)
 │   ├── mail.py     # les 4 emails : INCIDENT, ACTION, RÉSOLU, analyse impossible
 │   └── store.py    # mémoire des incidents (SQLite)
@@ -279,7 +286,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 <div class="bloc"><pre><code>cd agent
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt pytest aiosmtpd
-python -m pytest -q tests          # 4 passed
+python -m pytest -q tests          # 30 passed
 cd ..</code></pre></div>
 
 <h3 id="lecture">4.7 Lecture guidée du code, fichier par fichier</h3>
@@ -302,7 +309,7 @@ cd ..</code></pre></div>
 </table>
 
 </div>
-<details class="fichier"><summary>agent/app/config.py <span>— 108 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Rassembler toutes les options de l'agent en un seul endroit. Chaque option est lue dans une variable d'environnement, avec une valeur par défaut. Dans Kubernetes, ces variables viennent de la ConfigMap <code>agent-ia</code> (<code>envFrom</code> dans <code>03-agent.yaml</code>) : on change le comportement de l'agent sans reconstruire l'image.</p><div class="morceau"><div class="lignes">lignes 1 à 3</div><div class="bloc"><pre><code>&quot;&quot;&quot;Configuration de l&#x27;agent : tout vient des variables d&#x27;environnement.&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/config.py <span>— 123 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Rassembler toutes les options de l'agent en un seul endroit. Chaque option est lue dans une variable d'environnement, avec une valeur par défaut. Dans Kubernetes, ces variables viennent de la ConfigMap <code>agent-ia</code> (<code>envFrom</code> dans <code>03-agent.yaml</code>) : on change le comportement de l'agent sans reconstruire l'image.</p><div class="morceau"><div class="lignes">lignes 1 à 3</div><div class="bloc"><pre><code>&quot;&quot;&quot;Configuration de l&#x27;agent : tout vient des variables d&#x27;environnement.&quot;&quot;&quot;
 import json
 import os</code></pre></div><div class="explication">La chaîne entre triples guillemets en première ligne est la <b>docstring</b> du module : sa description. <code>import os</code> donne accès à l'environnement du processus.</div></div><div class="morceau"><div class="lignes">lignes 6 à 7</div><div class="bloc"><pre><code>def _int(nom: str, defaut: int) -&gt; int:
     return int(os.environ.get(nom, defaut))</code></pre></div><div class="explication"><code>os.environ.get(nom, defaut)</code> renvoie toujours une <i>chaîne</i> (les variables d'environnement sont du texte). Cette petite fonction la convertit en entier avec <code>int(...)</code>. Le <code>_</code> au début du nom est une convention Python : fonction interne au fichier, à ne pas utiliser ailleurs.</div></div><div class="morceau"><div class="lignes">lignes 10 à 18</div><div class="bloc"><pre><code>OLLAMA_URL = os.environ.get(&quot;OLLAMA_URL&quot;, &quot;http://172.16.3.60:11434&quot;)
@@ -324,7 +331,7 @@ LIGNES_LOGS = _int(&quot;LIGNES_LOGS&quot;, 40)</code></pre></div><div class="ex
 REPLICAS_MAX = _int(&quot;REPLICAS_MAX&quot;, 5)
 # Namespaces où l&#x27;agent a le droit d&#x27;agir (vide = tous sauf les namespaces système)
 NAMESPACES_AUTORISES = [n for n in os.environ.get(&quot;NAMESPACES_AUTORISES&quot;, &quot;&quot;).split(&quot;,&quot;) if n]
-NAMESPACES_INTERDITS = [&quot;kube-system&quot;, &quot;kube-public&quot;, &quot;monitoring&quot;, &quot;agent-ia&quot;, &quot;mailpit&quot;]</code></pre></div><div class="explication">Les <b>garde-fous</b>, valeurs de départ (la partie 9 permet de les changer sans redémarrer). <code>NAMESPACES_AUTORISES</code> transforme <code>"demo,prod"</code> en liste <code>["demo", "prod"]</code> avec <code>split(",")</code>, en écartant les éléments vides (<code>if n</code>) : une variable vide donne une liste vide. <code>NAMESPACES_INTERDITS</code> est écrit en dur : on ne veut pas qu'une erreur de configuration autorise l'agent à toucher <code>kube-system</code> ou sa propre supervision.</div></div><div class="morceau"><div class="lignes">lignes 44 à 98</div><div class="bloc"><pre><code>FICHIER_REGLAGES = os.environ.get(&quot;FICHIER_REGLAGES&quot;, &quot;/etc/agent/reglages.json&quot;)
+NAMESPACES_INTERDITS = [&quot;kube-system&quot;, &quot;kube-public&quot;, &quot;monitoring&quot;, &quot;agent-ia&quot;, &quot;mailpit&quot;]</code></pre></div><div class="explication">Les <b>garde-fous</b>, valeurs de départ (la partie 9 permet de les changer sans redémarrer). <code>NAMESPACES_AUTORISES</code> transforme <code>"demo,prod"</code> en liste <code>["demo", "prod"]</code> avec <code>split(",")</code>, en écartant les éléments vides (<code>if n</code>) : une variable vide donne une liste vide. <code>NAMESPACES_INTERDITS</code> est écrit en dur : on ne veut pas qu'une erreur de configuration autorise l'agent à toucher <code>kube-system</code> ou sa propre supervision.</div></div><div class="morceau"><div class="lignes">lignes 44 à 104</div><div class="bloc"><pre><code>FICHIER_REGLAGES = os.environ.get(&quot;FICHIER_REGLAGES&quot;, &quot;/etc/agent/reglages.json&quot;)
 # Secrets (clé d&#x27;API du LLM, mot de passe SMTP) : un fichier par clé, monté depuis le Secret agent-ia-secrets
 # (écrit par la console, page Paramètres). À défaut, variable d&#x27;environnement.
 DOSSIER_SECRETS = os.environ.get(&quot;DOSSIER_SECRETS&quot;, &quot;/etc/agent-secrets&quot;)
@@ -333,6 +340,9 @@ SECRETS = {&quot;llm_cle&quot;: &quot;LLM_CLE_API&quot;, &quot;smtp_mot_de_passe
 FICHIER_INTEGRATIONS = os.environ.get(&quot;FICHIER_INTEGRATIONS&quot;, &quot;/etc/agent/integrations.json&quot;)
 RAG_DEFAUTS = {&quot;hote&quot;: &quot;pgvector.agent-ia.svc&quot;, &quot;port&quot;: &quot;5432&quot;, &quot;base&quot;: &quot;rag&quot;, &quot;utilisateur&quot;: &quot;rag&quot;,
                &quot;modele_embedding&quot;: &quot;nomic-embed-text&quot;, &quot;ollama_url&quot;: &quot;&quot;}
+# MCP du TP2 : l&#x27;adresse vient de la carte MCP de la même page ; durée maximale d&#x27;une enquête
+MCP_URL = os.environ.get(&quot;MCP_URL&quot;, &quot;http://mcp-k8s.agent-ia.svc:8080/mcp&quot;)
+MCP_DUREE_MAX_S = _int(&quot;MCP_DUREE_MAX_S&quot;, 900)
 # Approbation depuis la console : jeton partagé par l&#x27;agent et la console (vide = désactivée)
 JETON_CONSOLE = os.environ.get(&quot;CONSOLE_JETON&quot;, &quot;&quot;)
 
@@ -368,6 +378,9 @@ def reglages() -&gt; dict:
         &quot;smtp_utilisateur&quot;: SMTP_UTILISATEUR,
         &quot;mail_expediteur&quot;: MAIL_EXPEDITEUR,
         &quot;mail_destinataire&quot;: MAIL_DESTINATAIRE,
+        # TP2 : enquêter avec les outils MCP avant de diagnostiquer
+        &quot;mcp_actif&quot;: os.environ.get(&quot;MCP_ACTIF&quot;, &quot;non&quot;).lower() in (&quot;1&quot;, &quot;true&quot;, &quot;oui&quot;),
+        &quot;mcp_tours&quot;: _int(&quot;MCP_TOURS&quot;, 5),
         # TP3 : chercher les runbooks avant de diagnostiquer
         &quot;rag_actif&quot;: os.environ.get(&quot;RAG_ACTIF&quot;, &quot;non&quot;).lower() in (&quot;1&quot;, &quot;true&quot;, &quot;oui&quot;),
         &quot;rag_nombre&quot;: _int(&quot;RAG_NOMBRE&quot;, 3),
@@ -378,13 +391,19 @@ def reglages() -&gt; dict:
         r.update({k: v for k, v in fichier.items() if k in r and v is not None and (v != &quot;&quot; or k == &quot;smtp_utilisateur&quot;)})
     except (OSError, ValueError):
         pass  # pas de fichier (partie 9 pas encore faite) ou fichier illisible : valeurs par défaut
-    return r</code></pre></div><div class="explication"><p>Utilisé à partir de la partie 9. Les variables d'environnement d'un pod sont figées à son démarrage : changer la ConfigMap ne change rien tant que le pod n'a pas redémarré. Un fichier monté depuis une ConfigMap, lui, est mis à jour par le kubelet sans redémarrage (en une minute environ).</p><ol><li><code>reglages()</code> part des valeurs de l'environnement (le dictionnaire <code>r</code>).</li><li>Si le fichier <code>/etc/agent/reglages.json</code> existe, ses valeurs remplacent celles de <code>r</code>, mais seulement pour les clés connues (<code>if k in r</code>) et non vides : un fichier mal rempli ne peut pas ajouter d'options inattendues ni effacer un réglage.</li><li>Fichier absent (avant la partie 9) ou JSON invalide : <code>except (OSError, ValueError)</code> garde les valeurs par défaut. L'agent ne doit jamais planter à cause de sa configuration.</li></ol><p>La fonction est appelée à chaque incident : c'est ce qui rend les réglages modifiables « à chaud ». Elle couvre aussi le moteur LLM (<code>llm_api</code>, <code>llm_url</code>) et la messagerie, que la page Paramètres de la console modifie.</p><p><code>secret(nom)</code> lit une clé (clé d'API du LLM, mot de passe SMTP) dans <code>/etc/agent-secrets</code>, où Kubernetes monte le Secret <code>agent-ia-secrets</code> : un fichier par clé. À défaut, la variable d'environnement (<code>LLM_CLE_API</code>, <code>SMTP_MOT_DE_PASSE</code>). Les secrets ne passent jamais par <code>reglages.json</code>, lisible par plus de monde. <code>JETON_CONSOLE</code> est le jeton partagé qui autorise la console à approuver ou refuser (partie 9).</p></div></div><div class="morceau"><div class="lignes">lignes 101 à 108</div><div class="bloc"><pre><code>def integration_rag() -&gt; dict:
-    &quot;&quot;&quot;Connexion à la base des runbooks : valeurs par défaut, remplacées par celles de la carte RAG.&quot;&quot;&quot;
+    return r</code></pre></div><div class="explication"><p>Utilisé à partir de la partie 9. Les variables d'environnement d'un pod sont figées à son démarrage : changer la ConfigMap ne change rien tant que le pod n'a pas redémarré. Un fichier monté depuis une ConfigMap, lui, est mis à jour par le kubelet sans redémarrage (en une minute environ).</p><ol><li><code>reglages()</code> part des valeurs de l'environnement (le dictionnaire <code>r</code>).</li><li>Si le fichier <code>/etc/agent/reglages.json</code> existe, ses valeurs remplacent celles de <code>r</code>, mais seulement pour les clés connues (<code>if k in r</code>) et non vides : un fichier mal rempli ne peut pas ajouter d'options inattendues ni effacer un réglage.</li><li>Fichier absent (avant la partie 9) ou JSON invalide : <code>except (OSError, ValueError)</code> garde les valeurs par défaut. L'agent ne doit jamais planter à cause de sa configuration.</li></ol><p>La fonction est appelée à chaque incident : c'est ce qui rend les réglages modifiables « à chaud ». Elle couvre aussi le moteur LLM (<code>llm_api</code>, <code>llm_url</code>) et la messagerie, que la page Paramètres de la console modifie.</p><p><code>secret(nom)</code> lit une clé (clé d'API du LLM, mot de passe SMTP) dans <code>/etc/agent-secrets</code>, où Kubernetes monte le Secret <code>agent-ia-secrets</code> : un fichier par clé. À défaut, la variable d'environnement (<code>LLM_CLE_API</code>, <code>SMTP_MOT_DE_PASSE</code>). Les secrets ne passent jamais par <code>reglages.json</code>, lisible par plus de monde. <code>JETON_CONSOLE</code> est le jeton partagé qui autorise la console à approuver ou refuser (partie 9).</p></div></div><div class="morceau"><div class="lignes">lignes 107 à 117</div><div class="bloc"><pre><code>def _carte(nom: str) -&gt; dict:
+    &quot;&quot;&quot;Ce qui a été saisi dans une carte de la page Intégrations (vide si rien, ou si la console n&#x27;est pas déployée).&quot;&quot;&quot;
     try:
         with open(FICHIER_INTEGRATIONS, encoding=&quot;utf-8&quot;) as f:
-            carte = json.load(f).get(&quot;rag&quot;) or {}
+            return json.load(f).get(nom) or {}
     except (OSError, ValueError):
-        carte = {}
+        return {}
+
+
+def adresse_mcp() -&gt; str:
+    return _carte(&quot;mcp&quot;).get(&quot;url&quot;) or MCP_URL</code></pre></div><div class="explication">Modules des TP 2 et 3. La console enregistre les adresses saisies dans la page Intégrations dans une ConfigMap, montée à côté de <code>reglages.json</code>. <code>_carte</code> lit une de ces cartes ; <code>adresse_mcp</code> donne l'adresse du serveur MCP, avec une valeur par défaut qui convient si vous avez suivi le TP2.</div></div><div class="morceau"><div class="lignes">lignes 120 à 123</div><div class="bloc"><pre><code>def integration_rag() -&gt; dict:
+    &quot;&quot;&quot;Connexion à la base des runbooks : valeurs par défaut, remplacées par celles de la carte RAG.&quot;&quot;&quot;
+    carte = _carte(&quot;rag&quot;)
     return {**RAG_DEFAUTS, **{k: v for k, v in carte.items() if k in RAG_DEFAUTS and v}}</code></pre></div><div class="explication">Utilisée seulement si la recherche de runbooks est activée (9.12, après le TP3). La console enregistre l'adresse de la base dans la ConfigMap <code>agent-ia-integrations</code>, montée à côté de <code>reglages.json</code> : on la saisit une fois, dans la carte RAG, et la console comme l'agent s'en servent. Un champ vide garde la valeur de <code>RAG_DEFAUTS</code>. Le mot de passe n'est pas ici : il arrive par <code>secret("rag_mot_de_passe")</code>.</div></div></div></details>
 <details class="fichier"><summary>agent/app/store.py <span>— 56 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Garder la mémoire des incidents. Sans elle, l'agent ne saurait pas qu'il a déjà traité une alerte, ni quel diagnostic correspond à un lien d'approbation. On utilise SQLite : une base de données dans un simple fichier, incluse dans Python, sans serveur à installer.</p><div class="morceau"><div class="lignes">lignes 1 à 9</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.6 — mémoire des incidents (SQLite) : un incident = une alerte (fingerprint).&quot;&quot;&quot;
 import json
@@ -568,6 +587,144 @@ def verifier_namespace(namespace: str) -&gt; None:
         apps.patch_namespaced_deployment_scale(deployment, namespace, {&quot;spec&quot;: {&quot;replicas&quot;: parametres[&quot;replicas&quot;]}})
         return f&quot;Deployment {namespace}/{deployment} passé à {parametres[&#x27;replicas&#x27;]} réplicas&quot;
     raise ActionRefusee(f&quot;rien à appliquer pour {action}&quot;)</code></pre></div><div class="explication"><p>Applique une action <b>déjà validée</b> avec des <i>patchs</i> : on n'envoie que la partie à changer du Deployment, et Kubernetes fusionne avec le reste.</p><ul><li><code>redemarrer</code> : on change l'annotation <code>kubectl.kubernetes.io/restartedAt</code> du modèle de pod. Le modèle ayant changé, Kubernetes remplace les pods un par un. C'est exactement ce que fait <code>kubectl rollout restart</code>.</li><li><code>revenir_version_precedente</code> et <code>augmenter_memoire</code> : patch de la liste <code>containers</code>. Kubernetes fusionne les conteneurs <b>par leur nom</b> (<code>name</code>), donc on ne réécrit que le champ visé.</li><li><code>ajuster_replicas</code> passe par la sous-ressource <code>scale</code>, comme <code>kubectl scale</code>.</li></ul><p>On revérifie le namespace : une fonction qui modifie le cluster ne doit pas supposer que l'appelant a déjà tout vérifié. Chaque branche renvoie une phrase lisible, reprise dans l'email [ACTION].</p></div></div></div></details>
+<details class="fichier"><summary>agent/app/enquete.py <span>— 173 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Laisser le modèle chercher lui-même les faits, avec les outils du serveur MCP, dans une boucle LangGraph. C'est le module du TP2 : désactivé par défaut, vous pouvez sauter ce fichier jusque-là.</p><div class="morceau"><div class="lignes">lignes 1 à 7</div><div class="bloc"><pre><code>&quot;&quot;&quot;TP2 dans l&#x27;agent — le modèle enquête lui-même avec les outils MCP avant de conclure. Désactivé par défaut.&quot;&quot;&quot;
+import asyncio
+import json
+import time
+import uuid
+
+from . import config</code></pre></div><div class="explication">Les bibliothèques du TP2 (<code>langgraph</code>, <code>langchain</code>, <code>mcp</code>) sont importées dans les fonctions, pas ici : tant que le module est désactivé, l'agent ne les charge pas et consomme moins de mémoire.</div></div><div class="morceau"><div class="lignes">lignes 12 à 19</div><div class="bloc"><pre><code>METHODE = &quot;&quot;&quot;Tu es un ingénieur SRE d&#x27;astreinte. Une alerte vient de se déclencher sur un cluster Kubernetes.
+Tu ne connais que l&#x27;alerte : va chercher les faits avec tes outils, en lecture seule. Méthode :
+1. Commence par le pod de l&#x27;alerte, puis suis les indices : dernier arrêt, événements, logs, historique du Deployment.
+2. Demande un ou plusieurs outils à la fois. N&#x27;appelle pas deux fois le même outil avec les mêmes arguments.
+3. Arrête-toi dès que la cause est prouvée. Réponds alors sans appeler d&#x27;outil, en deux phrases : la cause et la preuve.&quot;&quot;&quot;
+
+TEXTE_MAX = 3000      # caractères gardés par résultat d&#x27;outil
+TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagnostic</code></pre></div><div class="explication">Le prompt de l'enquête. Il ne demande pas de JSON ni d'action : à ce stade, le modèle cherche. Le diagnostic, lui, garde le prompt du TP1. Séparer les deux aide un petit modèle : une seule consigne à la fois. <code>TEXTE_MAX</code> et <code>TOTAL_MAX</code> limitent ce qui sera transmis au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 22 à 30</div><div class="bloc"><pre><code>def modele(r: dict):
+    &quot;&quot;&quot;Le même moteur que le diagnostic (page Paramètres), dans une version qui sait demander des outils.&quot;&quot;&quot;
+    if r[&quot;llm_api&quot;] == &quot;openai&quot;:
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(model=r[&quot;modele&quot;], temperature=float(r[&quot;temperature&quot;]), base_url=f&quot;{r[&#x27;llm_url&#x27;].rstrip(&#x27;/&#x27;)}/v1&quot;,
+                          api_key=config.secret(&quot;llm_cle&quot;) or &quot;aucune&quot;, timeout=config.OLLAMA_TIMEOUT_S, max_retries=1)
+    from langchain_ollama import ChatOllama
+    return ChatOllama(model=r[&quot;modele&quot;], temperature=float(r[&quot;temperature&quot;]), base_url=r[&quot;llm_url&quot;], num_ctx=8192,
+                      client_kwargs={&quot;timeout&quot;: config.OLLAMA_TIMEOUT_S})</code></pre></div><div class="explication">Le même moteur que le diagnostic (Ollama, OpenAI, OpenRouter, Bedrock…), avec les réglages de la page Paramètres, mais par LangChain : ses classes savent demander des outils et LangGraph les attend. Le modèle choisi doit gérer l'appel d'outils.</div></div><div class="morceau"><div class="lignes">lignes 33 à 46</div><div class="bloc"><pre><code>def recuperer_appels(message, noms: set[str]):
+    &quot;&quot;&quot;Certains modèles écrivent l&#x27;appel d&#x27;outil en texte, {&quot;name&quot;: …, &quot;arguments&quot;: …} : on en refait un vrai appel.&quot;&quot;&quot;
+    from langchain_core.messages import AIMessage
+    texte, appels, i = texte_de(message.content), [], 0
+    while not message.tool_calls and (i := texte.find(&quot;{&quot;, i)) != -1:
+        try:
+            objet, fin = json.JSONDecoder(strict=False).raw_decode(texte[i:])
+        except json.JSONDecodeError:
+            i += 1
+            continue
+        if objet.get(&quot;name&quot;) in noms and isinstance(objet.get(&quot;arguments&quot;), dict):
+            appels.append({&quot;name&quot;: objet[&quot;name&quot;], &quot;args&quot;: objet[&quot;arguments&quot;], &quot;id&quot;: f&quot;texte-{uuid.uuid4().hex[:8]}&quot;})
+        i += fin
+    return AIMessage(&quot;&quot;, tool_calls=appels) if appels else message</code></pre></div><div class="explication">Certains modèles écrivent l'appel d'outil en texte au lieu de le déclencher. On le reconnaît et on en refait un vrai appel, seulement si le nom correspond à un outil proposé.</div></div><div class="morceau"><div class="lignes">lignes 49 à 67</div><div class="bloc"><pre><code>def construire_graphe(llm, outils):
+    &quot;&quot;&quot;La boucle ReAct : START → modele ⇄ outils → END.&quot;&quot;&quot;
+    from langgraph.graph import END, START, MessagesState, StateGraph
+    from langgraph.prebuilt import ToolNode
+    llm_outille, noms = llm.bind_tools(outils), {t.name for t in outils}
+
+    async def appeler_modele(etat: MessagesState) -&gt; dict:
+        return {&quot;messages&quot;: [recuperer_appels(await llm_outille.ainvoke(etat[&quot;messages&quot;]), noms)]}
+
+    def suite(etat: MessagesState) -&gt; str:
+        return &quot;outils&quot; if etat[&quot;messages&quot;][-1].tool_calls else END
+
+    graphe = StateGraph(MessagesState)
+    graphe.add_node(&quot;modele&quot;, appeler_modele)
+    graphe.add_node(&quot;outils&quot;, ToolNode(outils, handle_tool_errors=True))
+    graphe.add_edge(START, &quot;modele&quot;)
+    graphe.add_conditional_edges(&quot;modele&quot;, suite, [&quot;outils&quot;, END])
+    graphe.add_edge(&quot;outils&quot;, &quot;modele&quot;)
+    return graphe.compile()</code></pre></div><div class="explication"><p>La boucle <b>ReAct</b>, la même qu'au TP2 : deux nœuds et trois arêtes.</p><ul><li><code>modele</code> : le modèle lit la conversation et décide.</li><li><code>outils</code> : <code>ToolNode</code> exécute les appels demandés sur le serveur MCP.</li><li><code>suite</code> : des outils demandés → <code>outils</code> ; sinon → <code>END</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 70 à 74</div><div class="bloc"><pre><code>def texte_de(contenu) -&gt; str:
+    &quot;&quot;&quot;Le texte d&#x27;un message : une chaîne, ou une liste de blocs {&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: …} (format MCP).&quot;&quot;&quot;
+    if isinstance(contenu, str):
+        return contenu
+    return &quot;\n&quot;.join(b.get(&quot;text&quot;, &quot;&quot;) if isinstance(b, dict) else str(b) for b in contenu or [])</code></pre></div><div class="explication">Les résultats MCP arrivent en liste de blocs ; on en tire le texte.</div></div><div class="morceau"><div class="lignes">lignes 77 à 87</div><div class="bloc"><pre><code>async def _outils_mcp(session) -&gt; list:
+    &quot;&quot;&quot;Les outils que le serveur MCP annonce en lecture seule : l&#x27;enquête ne peut rien modifier.&quot;&quot;&quot;
+    from langchain_mcp_adapters.tools import load_mcp_tools
+    lecture = {t.name for t in (await session.list_tools()).tools if t.annotations and t.annotations.readOnlyHint}
+    return [t for t in await load_mcp_tools(session) if t.name in lecture]
+
+
+def session_mcp():
+    &quot;&quot;&quot;La connexion au serveur MCP du TP2 (adresse : page Intégrations de la console).&quot;&quot;&quot;
+    from langchain_mcp_adapters.client import MultiServerMCPClient
+    return MultiServerMCPClient({&quot;k8s&quot;: {&quot;transport&quot;: &quot;streamable_http&quot;, &quot;url&quot;: config.adresse_mcp()}}).session(&quot;k8s&quot;)</code></pre></div><div class="explication">Demande au serveur la liste de ses outils (<code>tools/list</code>) et ne garde que ceux marqués en lecture seule. L'agent <b>enquête</b> par MCP, mais il <b>agit</b> toujours par le chemin du TP1 : garde-fous, puis accord humain.</div></div><div class="morceau"><div class="lignes">lignes 90 à 114</div><div class="bloc"><pre><code>async def _boucle(alerte: dict, r: dict, noter) -&gt; None:
+    &quot;&quot;&quot;Fait tourner le graphe et transmet chaque étape à noter(dict).&quot;&quot;&quot;
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+    from langgraph.errors import GraphRecursionError
+    async with session_mcp() as session:
+        outils = await _outils_mcp(session)
+        noter({&quot;type&quot;: &quot;outils&quot;, &quot;noms&quot;: sorted(t.name for t in outils)})
+        graphe, vus, tours = construire_graphe(modele(r), outils), 2, int(r[&quot;mcp_tours&quot;])
+        depart = {&quot;messages&quot;: [SystemMessage(METHODE), HumanMessage(&quot;ALERTE:\n&quot; + json.dumps(alerte, ensure_ascii=False))]}
+        try:
+            # un tour = un passage dans « modele » et un dans « outils »
+            async for etat in graphe.astream(depart, config={&quot;recursion_limit&quot;: 2 * tours}, stream_mode=&quot;values&quot;):
+                for m in etat[&quot;messages&quot;][vus:]:
+                    if isinstance(m, AIMessage) and m.tool_calls:
+                        for a in m.tool_calls:
+                            noter({&quot;type&quot;: &quot;appel&quot;, &quot;id&quot;: a[&quot;id&quot;], &quot;outil&quot;: a[&quot;name&quot;], &quot;arguments&quot;: a[&quot;args&quot;]})
+                    elif isinstance(m, AIMessage):
+                        noter({&quot;type&quot;: &quot;fin&quot;, &quot;texte&quot;: texte_de(m.content)[:TEXTE_MAX]})
+                    elif isinstance(m, ToolMessage):
+                        texte = texte_de(m.content)
+                        noter({&quot;type&quot;: &quot;resultat&quot;, &quot;id&quot;: m.tool_call_id, &quot;outil&quot;: m.name, &quot;caracteres&quot;: len(texte),
+                               &quot;texte&quot;: texte[:TEXTE_MAX]})
+                vus = len(etat[&quot;messages&quot;])
+        except GraphRecursionError:
+            noter({&quot;type&quot;: &quot;limite&quot;, &quot;etapes&quot;: tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni</code></pre></div><div class="explication">Ouvre la session MCP, fait tourner le graphe et transmet chaque étape à <code>noter</code>. <code>recursion_limit</code> est le garde-fou de la boucle : au bout du nombre de tours réglé dans la console, on arrête et le diagnostic se fait avec ce qui a été trouvé.</div></div><div class="morceau"><div class="lignes">lignes 117 à 149</div><div class="bloc"><pre><code>def mener(alerte: dict, r: dict, suivre=lambda evenements: None) -&gt; dict:
+    &quot;&quot;&quot;L&#x27;enquête complète. suivre(evenements) est appelée à chaque étape (la console l&#x27;affiche en direct).
+
+    Retour : {&quot;evenements&quot;, &quot;observations&quot;, &quot;resume&quot;, &quot;tours&quot;, &quot;duree_s&quot;, &quot;erreur&quot;}. Lève une exception si l&#x27;enquête
+    n&#x27;a rien rapporté : main.py revient alors aux faits collectés par le code, comme au TP1.&quot;&quot;&quot;
+    evenements, debut, erreur = [], time.time(), &quot;&quot;
+
+    def noter(e: dict) -&gt; None:
+        evenements.append({&quot;t&quot;: time.time(), &quot;agent&quot;: &quot;react&quot;, **e})
+        suivre(evenements)
+
+    async def limitee():
+        async with asyncio.timeout(config.MCP_DUREE_MAX_S):
+            await _boucle(alerte, r, noter)
+    try:
+        asyncio.run(limitee())
+    except Exception as e:
+        erreur = cause(e)
+    res = {&quot;evenements&quot;: evenements, &quot;observations&quot;: observations(evenements), &quot;erreur&quot;: erreur,
+           &quot;resume&quot;: next((e[&quot;texte&quot;] for e in evenements if e[&quot;type&quot;] == &quot;fin&quot;), &quot;&quot;),
+           &quot;tours&quot;: compter_tours(evenements), &quot;duree_s&quot;: round(time.time() - debut, 1)}
+    if not res[&quot;observations&quot;]:
+        raise RuntimeError(erreur or &quot;le modèle a conclu sans appeler d&#x27;outil&quot;)
+    return res
+
+
+def cause(e: BaseException) -&gt; str:
+    &quot;&quot;&quot;Les clients MCP emballent leurs erreurs dans des groupes : on descend jusqu&#x27;à la vraie cause.&quot;&quot;&quot;
+    while isinstance(e, BaseExceptionGroup) and e.exceptions:
+        e = e.exceptions[0]
+    if isinstance(e, TimeoutError):
+        return f&quot;enquête arrêtée après {config.MCP_DUREE_MAX_S} s&quot;
+    return f&quot;{type(e).__name__} : {str(e)[:200]}&quot;</code></pre></div><div class="explication">L'enquête complète, avec une durée maximale. <code>asyncio.run</code> fait le lien entre <code>main.py</code> (code classique) et les bibliothèques MCP (asynchrones). Si aucun outil n'a rien rapporté, la fonction lève une exception et <code>main.py</code> revient aux faits du TP1.</div></div><div class="morceau"><div class="lignes">lignes 152 à 155</div><div class="bloc"><pre><code>def compter_tours(evenements: list[dict]) -&gt; int:
+    &quot;&quot;&quot;Un tour commence quand un appel d&#x27;outil ne suit pas un autre appel.&quot;&quot;&quot;
+    types = [e[&quot;type&quot;] for e in evenements]
+    return sum(t == &quot;appel&quot; and (i == 0 or types[i - 1] != &quot;appel&quot;) for i, t in enumerate(types))</code></pre></div><div class="explication">Un tour = une demande d'outils (un ou plusieurs) et ses résultats.</div></div><div class="morceau"><div class="lignes">lignes 158 à 166</div><div class="bloc"><pre><code>def observations(evenements: list[dict]) -&gt; list[dict]:
+    &quot;&quot;&quot;Chaque appel avec son résultat : ce que le diagnostic lira. Les plus anciens sont coupés si l&#x27;ensemble est trop long.&quot;&quot;&quot;
+    appels = {e[&quot;id&quot;]: e for e in evenements if e[&quot;type&quot;] == &quot;appel&quot;}
+    obs, reste = [], TOTAL_MAX
+    for e in reversed([e for e in evenements if e[&quot;type&quot;] == &quot;resultat&quot;]):
+        texte = e[&quot;texte&quot;][:max(reste, 200)]
+        reste -= len(texte)
+        obs.append({&quot;outil&quot;: e[&quot;outil&quot;], &quot;arguments&quot;: appels.get(e[&quot;id&quot;], {}).get(&quot;arguments&quot;, {}), &quot;resultat&quot;: texte})
+    return obs[::-1]</code></pre></div><div class="explication">Chaque appel d'outil avec son résultat. Si l'ensemble est trop long, ce sont les premiers résultats, les moins précis, qui sont raccourcis.</div></div><div class="morceau"><div class="lignes">lignes 169 à 173</div><div class="bloc"><pre><code>def faits_pour_diagnostic(enquete: dict, faits: dict) -&gt; dict:
+    &quot;&quot;&quot;Ce que reçoit le diagnostic du TP1 : les observations de l&#x27;enquête à la place des faits choisis par le code.
+    Le Deployment et les limites viennent toujours du code : les garde-fous s&#x27;en servent.&quot;&quot;&quot;
+    return {&quot;namespace&quot;: faits.get(&quot;namespace&quot;), &quot;pod&quot;: faits.get(&quot;pod&quot;), &quot;deployment&quot;: faits.get(&quot;deployment&quot;),
+            &quot;limites&quot;: faits.get(&quot;limites&quot;, {}), &quot;enquete&quot;: enquete[&quot;observations&quot;], &quot;resume_enquete&quot;: enquete[&quot;resume&quot;]}</code></pre></div><div class="explication">Le point de jonction avec le TP1 : les observations de l'enquête prennent la place des faits choisis par le code, et <code>llm.diagnostiquer</code> fait le reste, sans changement. Le Deployment et les limites viennent toujours du code, car les garde-fous s'en servent pour vérifier l'action.</div></div></div></details>
 <details class="fichier"><summary>agent/app/runbooks.py <span>— 112 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Trouver, dans les runbooks de l'équipe indexés au TP3, les passages utiles à l'incident en cours, et les présenter au modèle. Désactivé par défaut : vous pouvez sauter ce fichier jusqu'à l'exercice 9.12.</p><div class="morceau"><div class="lignes">lignes 1 à 4</div><div class="bloc"><pre><code>&quot;&quot;&quot;TP3 dans l&#x27;agent — chercher les runbooks de l&#x27;équipe (RAG) avant de diagnostiquer. Désactivé par défaut.&quot;&quot;&quot;
 import httpx
 
@@ -657,7 +814,7 @@ def ajouter_correction(cnx, extraits: list[dict]) -&gt; list[dict]:
     &quot;&quot;&quot;Le runbook cité, seulement s&#x27;il fait partie de ceux fournis : un modèle peut inventer une source.&quot;&quot;&quot;
     texte = str(valeur or &quot;&quot;)
     return next((x[&quot;source&quot;] for x in extraits if x[&quot;source&quot;] in texte), None)</code></pre></div><div class="explication">Vérifie la source citée. Un modèle peut inventer un nom de fichier plausible ; on ne garde que les noms réellement fournis, sinon <code>None</code>.</div></div></div></details>
-<details class="fichier"><summary>agent/app/llm.py <span>— 160 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Demander un diagnostic au modèle et obtenir une réponse que le programme peut exploiter (du JSON), pas un texte libre.</p><div class="morceau"><div class="lignes">lignes 1 à 9</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.3 — demander un diagnostic structuré au modèle (Ollama).&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/llm.py <span>— 161 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Demander un diagnostic au modèle et obtenir une réponse que le programme peut exploiter (du JSON), pas un texte libre.</p><div class="morceau"><div class="lignes">lignes 1 à 9</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.3 — demander un diagnostic structuré au modèle (Ollama).&quot;&quot;&quot;
 import json
 import re
 import time
@@ -688,7 +845,7 @@ Règles :
     &quot;&quot;&quot;Le prompt de base, suivi des consignes de l&#x27;équipe saisies dans la console.&quot;&quot;&quot;
     if not consignes.strip():
         return SYSTEME
-    return SYSTEME + &quot;\nConsignes de l&#x27;équipe (à appliquer en priorité : elles précisent les règles ci-dessus ; les garde-fous du code restent appliqués) :\n&quot; + consignes.strip()</code></pre></div><div class="explication">Assemble le prompt final : le prompt de base, puis les <b>consignes de l'équipe</b> saisies dans la console (partie 9). Sans consigne, le prompt de base est renvoyé tel quel. Les consignes sont ajoutées à la fin et non mélangées au texte de base : on peut ainsi les tester, les comparer et les retirer sans toucher au code. <code>strip()</code> retire les espaces et retours à la ligne en trop.</div></div><div class="morceau"><div class="lignes">lignes 40 à 86</div><div class="bloc"><pre><code>def _demande(messages: list[dict], modele: str, temperature: float) -&gt; str:
+    return SYSTEME + &quot;\nConsignes de l&#x27;équipe (à appliquer en priorité : elles précisent les règles ci-dessus ; les garde-fous du code restent appliqués) :\n&quot; + consignes.strip()</code></pre></div><div class="explication">Assemble le prompt final : le prompt de base, puis les <b>consignes de l'équipe</b> saisies dans la console (partie 9). Sans consigne, le prompt de base est renvoyé tel quel. Les consignes sont ajoutées à la fin et non mélangées au texte de base : on peut ainsi les tester, les comparer et les retirer sans toucher au code. <code>strip()</code> retire les espaces et retours à la ligne en trop.</div></div><div class="morceau"><div class="lignes">lignes 40 à 87</div><div class="bloc"><pre><code>def _demande(messages: list[dict], modele: str, temperature: float) -&gt; str:
     &quot;&quot;&quot;Un appel au moteur configuré (réglages en vigueur : format d&#x27;API, adresse, clé).&quot;&quot;&quot;
     r = config.reglages()
     if r[&quot;llm_api&quot;] == &quot;openai&quot;:
@@ -698,8 +855,9 @@ Règles :
 
 def demande_ollama(messages: list[dict], modele: str, temperature: float, url: str) -&gt; str:
     options = {&quot;temperature&quot;: temperature}
-    if sum(len(m[&quot;content&quot;]) for m in messages) &gt; 9000:
-        # au-delà de son contexte (souvent 4096 tokens par défaut), Ollama coupe le message sans prévenir
+    if sum(len(m[&quot;content&quot;]) for m in messages) &gt; 9000 or config.reglages()[&quot;mcp_actif&quot;]:
+        # au-delà de son contexte (souvent 4096 tokens par défaut), Ollama coupe le message sans prévenir ;
+        # avec le module MCP, garder la même taille que l&#x27;enquête évite à Ollama de recharger le modèle
         options[&quot;num_ctx&quot;] = 8192
     r = httpx.post(
         f&quot;{url.rstrip(&#x27;/&#x27;)}/api/chat&quot;,
@@ -734,12 +892,12 @@ def demande_openai(messages: list[dict], modele: str, temperature: float, url: s
         r = appel(False)
         r.raise_for_status()
         texte = sans_raisonnement(r.json()[&quot;choices&quot;][0][&quot;message&quot;][&quot;content&quot;] or &quot;&quot;)
-    return texte</code></pre></div><div class="explication"><p><code>_demande</code> choisit le format d'après les réglages en vigueur, puis appelle <code>demande_ollama</code> ou <code>demande_openai</code> (comparées à l'exercice 8.6). L'appel à l'API <code>/api/chat</code> d'Ollama :</p><ul><li><code>"stream": False</code> : on veut la réponse entière d'un coup, pas mot par mot.</li><li><code>"format": "json"</code> : Ollama contraint la génération pour que la sortie soit du JSON valide.</li><li>Le modèle et la température sont des paramètres de la fonction : ils viennent des réglages en vigueur, ou du bac à sable de la console qui teste un brouillon.</li><li><code>"temperature": 0.1</code> (valeur par défaut) : presque pas de hasard. Pour un diagnostic, on veut la réponse la plus probable et la même à chaque fois.</li><li><code>raise_for_status()</code> lève une erreur si Ollama répond 404 (modèle absent) ou 500.</li></ul><p>La réponse d'Ollama ressemble à <code>{"message": {"role": "assistant", "content": "{...}"}}</code> : le JSON du diagnostic est une chaîne dans <code>content</code>.</p></div></div><div class="morceau"><div class="lignes">lignes 89 à 94</div><div class="bloc"><pre><code>def _json_valide(texte: str) -&gt; bool:
+    return texte</code></pre></div><div class="explication"><p><code>_demande</code> choisit le format d'après les réglages en vigueur, puis appelle <code>demande_ollama</code> ou <code>demande_openai</code> (comparées à l'exercice 8.6). L'appel à l'API <code>/api/chat</code> d'Ollama :</p><ul><li><code>"stream": False</code> : on veut la réponse entière d'un coup, pas mot par mot.</li><li><code>"format": "json"</code> : Ollama contraint la génération pour que la sortie soit du JSON valide.</li><li>Le modèle et la température sont des paramètres de la fonction : ils viennent des réglages en vigueur, ou du bac à sable de la console qui teste un brouillon.</li><li><code>"temperature": 0.1</code> (valeur par défaut) : presque pas de hasard. Pour un diagnostic, on veut la réponse la plus probable et la même à chaque fois.</li><li><code>raise_for_status()</code> lève une erreur si Ollama répond 404 (modèle absent) ou 500.</li></ul><p>La réponse d'Ollama ressemble à <code>{"message": {"role": "assistant", "content": "{...}"}}</code> : le JSON du diagnostic est une chaîne dans <code>content</code>.</p></div></div><div class="morceau"><div class="lignes">lignes 90 à 95</div><div class="bloc"><pre><code>def _json_valide(texte: str) -&gt; bool:
     try:
         d = json.loads(texte)
     except ValueError:
         return False
-    return isinstance(d, dict) and &quot;cause&quot; in d and &quot;action&quot; in d</code></pre></div><div class="explication"><p>Petit test utilisé par <code>demande_openai</code> : la réponse est-elle un objet JSON avec <code>cause</code> et <code>action</code> ? Avec le mode JSON (<code>response_format</code>), le modèle gpt-oss de Bedrock raisonne puis rend parfois un objet cassé comme <code>{"{"}</code> ; dans ce cas, <code>demande_openai</code> relance une fois sans l'option. La variable <code>LLM_FORMAT_JSON=non</code> supprime d'emblée l'option et économise cet appel.</p></div></div><div class="morceau"><div class="lignes">lignes 97 à 111</div><div class="bloc"><pre><code>def sans_raisonnement(texte: str) -&gt; str:
+    return isinstance(d, dict) and &quot;cause&quot; in d and &quot;action&quot; in d</code></pre></div><div class="explication"><p>Petit test utilisé par <code>demande_openai</code> : la réponse est-elle un objet JSON avec <code>cause</code> et <code>action</code> ? Avec le mode JSON (<code>response_format</code>), le modèle gpt-oss de Bedrock raisonne puis rend parfois un objet cassé comme <code>{"{"}</code> ; dans ce cas, <code>demande_openai</code> relance une fois sans l'option. La variable <code>LLM_FORMAT_JSON=non</code> supprime d'emblée l'option et économise cet appel.</p></div></div><div class="morceau"><div class="lignes">lignes 98 à 112</div><div class="bloc"><pre><code>def sans_raisonnement(texte: str) -&gt; str:
     &quot;&quot;&quot;Les modèles qui « raisonnent » (gpt-oss sur Bedrock, DeepSeek…) placent leur réflexion dans le contenu,
     entre balises &lt;reasoning&gt; ou &lt;think&gt;. On la retire, puis on garde le dernier objet JSON s&#x27;il reste du texte autour.&quot;&quot;&quot;
     texte = re.sub(r&quot;&lt;(reasoning|think)&gt;.*?&lt;/\1&gt;&quot;, &quot;&quot;, texte, flags=re.S).strip()
@@ -753,7 +911,7 @@ def demande_openai(messages: list[dict], modele: str, temperature: float, url: s
         profondeur += {&quot;}&quot;: 1, &quot;{&quot;: -1}.get(texte[i], 0)
         if profondeur == 0:
             return texte[i:fin + 1]
-    return texte</code></pre></div><div class="explication"><p>Certains modèles « raisonnent » avant de répondre et renvoient cette réflexion dans le contenu, entre balises <code>&lt;reasoning&gt;</code> (gpt-oss sur Amazon Bedrock) ou <code>&lt;think&gt;</code> (DeepSeek). Sans traitement, <code>json.loads</code> échouerait et l'agent enverrait « analyse impossible ».</p><ol><li><code>re.sub</code> supprime chaque bloc ; <code>\1</code> exige la même balise à la fermeture, et <code>re.S</code> laisse <code>.</code> traverser les retours à la ligne.</li><li>Si le texte restant est déjà un objet JSON, on le rend tel quel.</li><li>Sinon, on part de la dernière accolade fermante et on remonte en comptant les accolades jusqu'à l'ouvrante qui l'équilibre : on garde ainsi le dernier objet JSON complet, même s'il en contient d'autres (<code>parametres</code>).</li></ol><p>La vérification reste celle de <code>diagnostiquer</code> : ce nettoyage ne transforme jamais une mauvaise réponse en bonne.</p></div></div><div class="morceau"><div class="lignes">lignes 114 à 160</div><div class="bloc"><pre><code>def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
+    return texte</code></pre></div><div class="explication"><p>Certains modèles « raisonnent » avant de répondre et renvoient cette réflexion dans le contenu, entre balises <code>&lt;reasoning&gt;</code> (gpt-oss sur Amazon Bedrock) ou <code>&lt;think&gt;</code> (DeepSeek). Sans traitement, <code>json.loads</code> échouerait et l'agent enverrait « analyse impossible ».</p><ol><li><code>re.sub</code> supprime chaque bloc ; <code>\1</code> exige la même balise à la fermeture, et <code>re.S</code> laisse <code>.</code> traverser les retours à la ligne.</li><li>Si le texte restant est déjà un objet JSON, on le rend tel quel.</li><li>Sinon, on part de la dernière accolade fermante et on remonte en comptant les accolades jusqu'à l'ouvrante qui l'équilibre : on garde ainsi le dernier objet JSON complet, même s'il en contient d'autres (<code>parametres</code>).</li></ol><p>La vérification reste celle de <code>diagnostiquer</code> : ce nettoyage ne transforme jamais une mauvaise réponse en bonne.</p></div></div><div class="morceau"><div class="lignes">lignes 115 à 161</div><div class="bloc"><pre><code>def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
                   demande=None, runbooks: list[dict] | None = None) -&gt; dict:
     &quot;&quot;&quot;Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n&#x27;est pas exploitable.
 
@@ -800,7 +958,7 @@ def demande_openai(messages: list[dict], modele: str, temperature: float, url: s
             messages += [{&quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: texte},
                          {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: f&quot;Réponse invalide ({e}). Renvoie uniquement le JSON demandé.&quot;}]
     raise ValueError(f&quot;le modèle n&#x27;a pas rendu de JSON exploitable : {derniere_erreur}&quot;)</code></pre></div><div class="explication"><p>Construit la conversation et vérifie la réponse. Le paramètre facultatif <code>reglages</code> permet à la console de tester un prompt sans l'enregistrer ; sinon (<code>reglages or config.reglages()</code>), on prend les réglages en vigueur. <code>trace</code> (un dictionnaire rempli au passage) garde le prompt, chaque réponse brute et la durée, pour la fiche incident ; <code>demande</code> permet au banc de test de la console d'appeler un autre moteur.</p><ol><li>Deux messages : le prompt système, puis l'alerte et les faits en JSON. <code>ensure_ascii=False</code> garde les accents lisibles ; <code>default=str</code> convertit en texte les objets que JSON ne connaît pas (les dates).</li><li>Au plus deux tentatives (<code>for _ in range(2)</code> ; le <code>_</code> signifie « variable inutilisée »).</li><li><code>json.loads</code> lève <code>ValueError</code> si le texte n'est pas du JSON. On lève la même erreur si <code>cause</code> ou <code>action</code> manque.</li><li>En cas d'erreur, on ajoute à la conversation la mauvaise réponse et un message de correction, puis on redemande : le modèle voit son erreur. C'est l'auto-correction, très efficace pour les erreurs de format.</li><li><code>setdefault</code> complète les champs facultatifs, pour que la suite du code n'ait pas à tester leur présence.</li><li>Après deux échecs, on lève une erreur claire ; <code>main.analyser</code> enverra alors l'email « analyse IA indisponible ».</li></ol><p>Le paramètre <code>runbooks</code> (9.12) ajoute les extraits trouvés après les faits. Au retour, <code>citation</code> vérifie que le runbook cité fait bien partie de ceux fournis.</p></div></div></div></details>
-<details class="fichier"><summary>agent/app/mail.py <span>— 101 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Fabriquer et envoyer les quatre emails : [INCIDENT], [ACTION], [RÉSOLU] et « analyse impossible ». Le HTML est écrit à la main, avec des styles en ligne, car les clients mail ignorent la plupart des feuilles de style.</p><div class="morceau"><div class="lignes">lignes 1 à 10</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.4 — emails HTML envoyés à l&#x27;astreinte (Mailpit dans le TP).&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/mail.py <span>— 105 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Fabriquer et envoyer les quatre emails : [INCIDENT], [ACTION], [RÉSOLU] et « analyse impossible ». Le HTML est écrit à la main, avec des styles en ligne, car les clients mail ignorent la plupart des feuilles de style.</p><div class="morceau"><div class="lignes">lignes 1 à 10</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.4 — emails HTML envoyés à l&#x27;astreinte (Mailpit dans le TP).&quot;&quot;&quot;
 import html
 import smtplib
 import time
@@ -828,7 +986,7 @@ _STYLE = &quot;font-family:Arial,sans-serif;font-size:14px;color:#1f2933;max-wid
 
 def _duree(secondes: float) -&gt; str:
     m, s = divmod(int(secondes), 60)
-    return f&quot;{m} min {s:02d} s&quot; if m else f&quot;{s} s&quot;</code></pre></div><div class="explication"><p><code>_e</code> <b>échappe</b> le texte avant de l'insérer dans du HTML : <code>&lt;</code> devient <code>&amp;lt;</code>. C'est une protection de sécurité, pas un détail : les logs d'un pod et la réponse du modèle sont des données non maîtrisées. Un log contenant <code>&lt;a href="http://pirate"&gt;Appliquer&lt;/a&gt;</code> afficherait sinon un faux bouton dans l'email.</p><p><code>_duree</code> formate des secondes en « 3 min 07 s ». <code>divmod(200, 60)</code> renvoie à la fois le quotient et le reste : <code>(3, 20)</code>. <code>{s:02d}</code> écrit au moins deux chiffres.</p></div></div><div class="morceau"><div class="lignes">lignes 38 à 73</div><div class="bloc"><pre><code>def incident_ouvert(inc: Incident, faits: dict) -&gt; None:
+    return f&quot;{m} min {s:02d} s&quot; if m else f&quot;{s} s&quot;</code></pre></div><div class="explication"><p><code>_e</code> <b>échappe</b> le texte avant de l'insérer dans du HTML : <code>&lt;</code> devient <code>&amp;lt;</code>. C'est une protection de sécurité, pas un détail : les logs d'un pod et la réponse du modèle sont des données non maîtrisées. Un log contenant <code>&lt;a href="http://pirate"&gt;Appliquer&lt;/a&gt;</code> afficherait sinon un faux bouton dans l'email.</p><p><code>_duree</code> formate des secondes en « 3 min 07 s ». <code>divmod(200, 60)</code> renvoie à la fois le quotient et le reste : <code>(3, 20)</code>. <code>{s:02d}</code> écrit au moins deux chiffres.</p></div></div><div class="morceau"><div class="lignes">lignes 38 à 77</div><div class="bloc"><pre><code>def incident_ouvert(inc: Incident, faits: dict) -&gt; None:
     d = inc.diagnostic
     lien = f&quot;{config.URL_PUBLIQUE}/approuver/{inc.empreinte}?jeton={inc.jeton}&quot;
     if d.get(&quot;action&quot;) and d[&quot;action&quot;] != &quot;aucune&quot; and not d.get(&quot;refus&quot;):
@@ -845,6 +1003,10 @@ def _duree(secondes: float) -&gt; str:
         f&quot;{&#x27; — dernier arrêt : &#x27; + _e(c[&#x27;dernier_arret&#x27;][&#x27;raison&#x27;]) if c.get(&#x27;dernier_arret&#x27;) else &#x27;&#x27;}&lt;/li&gt;&quot;
         for c in faits.get(&quot;conteneurs&quot;, [])
     )
+    # TP2 : le chemin suivi par l&#x27;agent, seulement si l&#x27;enquête MCP est activée
+    appels = [x for x in inc.trace.get(&quot;enquete&quot;, {}).get(&quot;evenements&quot;, []) if x[&quot;type&quot;] == &quot;appel&quot;]
+    enquete = (&quot;&lt;h3&gt;Enquête de l&#x27;agent (outils MCP)&lt;/h3&gt;&lt;ol&gt;&quot; + &quot;&quot;.join(
+        f&quot;&lt;li&gt;{_e(x[&#x27;outil&#x27;])}({_e(&#x27;, &#x27;.join(f&#x27;{k}={v}&#x27; for k, v in x[&#x27;arguments&#x27;].items()))})&lt;/li&gt;&quot; for x in appels) + &quot;&lt;/ol&gt;&quot;) if appels else &quot;&quot;
     extraits = inc.trace.get(&quot;runbooks&quot;) or []   # TP3 : seulement si le RAG est activé
     consultes = &quot;&quot;
     if extraits:
@@ -858,12 +1020,12 @@ def _duree(secondes: float) -&gt; str:
         f&quot;&lt;h3&gt;Diagnostic de l&#x27;agent&lt;/h3&gt;&lt;p&gt;&lt;b&gt;Cause probable :&lt;/b&gt; {_e(d.get(&#x27;cause&#x27;, &#x27;?&#x27;))}&lt;/p&gt;&quot;
         f&quot;&lt;p&gt;{_e(d.get(&#x27;explication&#x27;, &#x27;&#x27;))}&lt;/p&gt;&quot;
         f&quot;&lt;p&gt;&lt;b&gt;Confiance :&lt;/b&gt; {_e(d.get(&#x27;confiance&#x27;, &#x27;?&#x27;))}&lt;/p&gt;&quot;
-        f&quot;{bouton}{consultes}&quot;
+        f&quot;{bouton}{enquete}{consultes}&quot;
         f&quot;&lt;h3&gt;Commande manuelle&lt;/h3&gt;&lt;pre style=&#x27;background:#f0f4f8;padding:8px&#x27;&gt;{_e(d.get(&#x27;commande_manuelle&#x27;, &#x27;&#x27;))}&lt;/pre&gt;&quot;
         f&quot;&lt;h3&gt;Faits observés&lt;/h3&gt;&lt;ul&gt;{conteneurs}&lt;/ul&gt;&quot;
         f&quot;&lt;pre style=&#x27;background:#f0f4f8;padding:8px;white-space:pre-wrap&#x27;&gt;{_e(chr(10).join(faits.get(&#x27;evenements&#x27;, [])))}&lt;/pre&gt;&quot;
         f&quot;&lt;h3&gt;Dernières lignes de logs&lt;/h3&gt;&lt;pre style=&#x27;background:#f0f4f8;padding:8px;white-space:pre-wrap&#x27;&gt;{_e(faits.get(&#x27;logs&#x27;, &#x27;&#x27;)[-1500:])}&lt;/pre&gt;&quot;,
-    )</code></pre></div><div class="explication"><p>L'email principal, construit en trois parties :</p><ol><li><b>Le lien d'approbation</b> : <code>URL_PUBLIQUE/approuver/&lt;empreinte&gt;?jeton=&lt;jeton&gt;</code>. Le jeton est le secret ; l'empreinte seule ne suffit pas.</li><li><b>Le bloc d'action</b> : trois cas, testés dans l'ordre. Une action valide donne le bouton vert. Une action refusée par <code>valider</code> affiche la raison du refus. L'action <code>aucune</code> annonce qu'une intervention humaine est nécessaire.</li><li><b>Le corps</b> : cause, explication, confiance, commande manuelle, puis les <i>faits</i> (conteneurs, événements, logs). La liste des conteneurs est une compréhension qui produit des <code>&lt;li&gt;</code> ; <code>chr(10)</code> est le caractère « retour à la ligne », qu'on ne peut pas écrire <code>\n</code> dans une f-string avant Python 3.12.</li></ol><p>Tout ce qui vient du cluster ou du modèle passe par <code>_e()</code>.</p></div></div><div class="morceau"><div class="lignes">lignes 76 à 101</div><div class="bloc"><pre><code>def analyse_impossible(inc: Incident, erreur: str) -&gt; None:
+    )</code></pre></div><div class="explication"><p>L'email principal, construit en trois parties :</p><ol><li><b>Le lien d'approbation</b> : <code>URL_PUBLIQUE/approuver/&lt;empreinte&gt;?jeton=&lt;jeton&gt;</code>. Le jeton est le secret ; l'empreinte seule ne suffit pas.</li><li><b>Le bloc d'action</b> : trois cas, testés dans l'ordre. Une action valide donne le bouton vert. Une action refusée par <code>valider</code> affiche la raison du refus. L'action <code>aucune</code> annonce qu'une intervention humaine est nécessaire.</li><li><b>Le corps</b> : cause, explication, confiance, commande manuelle, puis les <i>faits</i> (conteneurs, événements, logs). La liste des conteneurs est une compréhension qui produit des <code>&lt;li&gt;</code> ; <code>chr(10)</code> est le caractère « retour à la ligne », qu'on ne peut pas écrire <code>\n</code> dans une f-string avant Python 3.12.</li></ol><p>Tout ce qui vient du cluster ou du modèle passe par <code>_e()</code>.</p></div></div><div class="morceau"><div class="lignes">lignes 80 à 105</div><div class="bloc"><pre><code>def analyse_impossible(inc: Incident, erreur: str) -&gt; None:
     _envoyer(
         f&quot;[INCIDENT] {inc.alerte} — {inc.namespace}/{inc.pod} (analyse IA indisponible)&quot;,
         f&quot;&lt;h2 style=&#x27;color:#b42318&#x27;&gt;Incident détecté : {_e(inc.alerte)}&lt;/h2&gt;&quot;
@@ -889,7 +1051,7 @@ def incident_resolu(inc: Incident) -&gt; None:
         f&quot;&lt;p&gt;&lt;b&gt;Cause retenue :&lt;/b&gt; {_e(inc.diagnostic.get(&#x27;cause&#x27;, &#x27;?&#x27;))}&lt;/p&gt;&quot;
         f&quot;&lt;p&gt;&lt;b&gt;Action :&lt;/b&gt; {_e(action)}&lt;/p&gt;&quot;,
     )</code></pre></div><div class="explication">Les trois autres emails. <code>analyse_impossible</code> garantit que l'astreinte est prévenue même si Ollama est en panne : l'IA est une aide, pas un point de défaillance de l'alerte. <code>incident_resolu</code> calcule la durée entre <code>debut</code> et <code>fin</code>, et rappelle la cause et l'action. <code>inc.action_appliquee or "aucune action de l'agent"</code> utilise le fait qu'une chaîne vide vaut « faux » en Python.</div></div></div></details>
-<details class="fichier"><summary>agent/app/main.py <span>— 308 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Le chef d'orchestre : l'application web FastAPI. Elle reçoit les alertes, enchaîne collecte → diagnostic → vérification → email, gère le clic « Appliquer » et la résolution. Les autres fichiers font le travail ; celui-ci décide de l'ordre.</p><div class="morceau"><div class="lignes">lignes 1 à 17</div><div class="bloc"><pre><code>&quot;&quot;&quot;Agent IA d&#x27;incidents Kubernetes : webhook Alertmanager → diagnostic → email → validation → résolution.&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/main.py <span>— 367 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Le chef d'orchestre : l'application web FastAPI. Elle reçoit les alertes, enchaîne collecte → diagnostic → vérification → email, gère le clic « Appliquer » et la résolution. Les autres fichiers font le travail ; celui-ci décide de l'ordre.</p><div class="morceau"><div class="lignes">lignes 1 à 17</div><div class="bloc"><pre><code>&quot;&quot;&quot;Agent IA d&#x27;incidents Kubernetes : webhook Alertmanager → diagnostic → email → validation → résolution.&quot;&quot;&quot;
 import hmac
 import html
 import logging
@@ -902,7 +1064,7 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import config, k8s, llm, mail, runbooks, store
+from . import config, enquete, k8s, llm, mail, runbooks, store
 
 logging.basicConfig(level=logging.INFO, format=&quot;%(asctime)s %(levelname)s %(message)s&quot;)
 log = logging.getLogger(&quot;agent&quot;)</code></pre></div><div class="explication"><code>logging.basicConfig</code> règle le format des journaux (date, niveau, message), visibles avec <code>kubectl logs</code>. <code>%s</code> dans <code>log.info("... %s", valeur)</code> est remplacé par la valeur : on préfère cette forme aux f-strings dans les logs, car le texte n'est fabriqué que si le message est effectivement écrit.</div></div><div class="morceau"><div class="lignes">lignes 20 à 28</div><div class="bloc"><pre><code>@asynccontextmanager
@@ -947,7 +1109,36 @@ def _envoyer(inc: store.Incident, fonction, *args) -&gt; None:
         inc.noter(&quot;email_envoye&quot;, f&quot;{LIBELLES_EMAILS.get(fonction.__name__, fonction.__name__)} → {config.reglages()[&#x27;mail_destinataire&#x27;]}&quot;)
     except Exception as e:
         log.error(&quot;email non envoyé : %s&quot;, e)
-        inc.noter(&quot;email_echec&quot;, f&quot;{fonction.__name__} : {e}&quot;)</code></pre></div><div class="explication">Partie 9. Un email qui ne part pas (serveur SMTP mal réglé) ne doit pas arrêter l'analyse : <code>_envoyer</code> attrape l'erreur et la note dans la chronologie (« Email non envoyé »), visible dans la fiche de la console. Sinon, il note « Email envoyé » avec un libellé lisible et le destinataire.</div></div><div class="morceau"><div class="lignes">lignes 78 à 91</div><div class="bloc"><pre><code>def _chercher_runbooks(inc: store.Incident, faits: dict) -&gt; list[dict]:
+        inc.noter(&quot;email_echec&quot;, f&quot;{fonction.__name__} : {e}&quot;)</code></pre></div><div class="explication">Partie 9. Un email qui ne part pas (serveur SMTP mal réglé) ne doit pas arrêter l'analyse : <code>_envoyer</code> attrape l'erreur et la note dans la chronologie (« Email non envoyé »), visible dans la fiche de la console. Sinon, il note « Email envoyé » avec un libellé lisible et le destinataire.</div></div><div class="morceau"><div class="lignes">lignes 94 à 123</div><div class="bloc"><pre><code>def _enqueter(inc: store.Incident, alerte: dict) -&gt; dict | None:
+    &quot;&quot;&quot;TP2 : le modèle cherche lui-même les faits avec les outils MCP. En cas d&#x27;échec, on garde ceux du code (TP1).&quot;&quot;&quot;
+    r = config.reglages()
+    if not r[&quot;mcp_actif&quot;]:
+        return None
+
+    def suivre(evenements: list[dict]) -&gt; None:
+        &quot;&quot;&quot;À chaque étape : la fiche de la console se met à jour pendant l&#x27;enquête.&quot;&quot;&quot;
+        inc.trace[&quot;enquete&quot;] = {&quot;evenements&quot;: evenements, &quot;debut&quot;: evenements[0][&quot;t&quot;]}
+        if evenements[-1][&quot;type&quot;] == &quot;resultat&quot;:
+            appels = [e[&quot;outil&quot;] for e in evenements if e[&quot;type&quot;] == &quot;appel&quot;]
+            if len(appels) == sum(e[&quot;type&quot;] == &quot;resultat&quot; for e in evenements):     # le tour est complet
+                n = enquete.compter_tours(evenements)
+                du_tour = appels[inc.trace.get(&quot;appels_vus&quot;, 0):]
+                inc.trace[&quot;appels_vus&quot;] = len(appels)
+                inc.noter(&quot;enquete_tour&quot;, f&quot;tour {n} : {&#x27;, &#x27;.join(du_tour)}&quot;)
+        _progresser(inc)
+    try:
+        res = enquete.mener({&quot;nom&quot;: inc.alerte, &quot;namespace&quot;: inc.namespace, &quot;pod&quot;: inc.pod, **alerte.get(&quot;annotations&quot;, {})}, r, suivre)
+    except Exception as e:
+        log.warning(&quot;enquête MCP impossible : %s&quot;, e)
+        inc.noter(&quot;enquete_impossible&quot;, f&quot;{str(e)[:200]} — diagnostic avec les faits collectés par le code&quot;)
+        inc.trace.setdefault(&quot;enquete&quot;, {})[&quot;erreur&quot;] = str(e)[:300]
+        return None
+    finally:
+        inc.trace.pop(&quot;appels_vus&quot;, None)
+    inc.trace[&quot;enquete&quot;].update({k: v for k, v in res.items() if k != &quot;observations&quot;}, fin=time.time())
+    inc.noter(&quot;enquete_terminee&quot;, f&quot;{res[&#x27;tours&#x27;]} tour(s), {len(res[&#x27;observations&#x27;])} appel(s) d&#x27;outils en {res[&#x27;duree_s&#x27;]} s&quot;
+              + (f&quot; — {res[&#x27;erreur&#x27;]}&quot; if res[&quot;erreur&quot;] else &quot;&quot;))
+    return res</code></pre></div><div class="explication">Module MCP (TP2). Désactivé, la fonction renvoie <code>None</code> et l'agent suit le chemin du TP1. Activé, elle lance l'enquête et enregistre chaque étape : c'est ce qui permet à la console de la montrer en direct. Si l'enquête échoue (serveur MCP arrêté, modèle qui n'appelle aucun outil), on note pourquoi et le diagnostic se fait avec les faits collectés par le code.</div></div><div class="morceau"><div class="lignes">lignes 78 à 91</div><div class="bloc"><pre><code>def _chercher_runbooks(inc: store.Incident, faits: dict) -&gt; list[dict]:
     &quot;&quot;&quot;TP3 : les extraits de runbooks pour cet incident. Une base en panne ne doit jamais empêcher le diagnostic.&quot;&quot;&quot;
     r = config.reglages()
     if not r[&quot;rag_actif&quot;]:
@@ -960,7 +1151,25 @@ def _envoyer(inc: store.Incident, fonction, *args) -&gt; None:
         return []
     sources = &quot;, &quot;.join(dict.fromkeys(x[&quot;source&quot;] for x in extraits)) or &quot;aucun extrait&quot;
     inc.noter(&quot;runbooks_cherches&quot;, sources + (f&quot; — {remarque}&quot; if remarque else &quot;&quot;))
-    return extraits</code></pre></div><div class="explication">9.12, après le TP3. Si la recherche est désactivée, la fonction renvoie une liste vide et rien ne change. Sinon, elle cherche et note le résultat dans la chronologie. Le <code>except Exception</code> large est voulu : base arrêtée, mauvais mot de passe, table absente… une aide au diagnostic en panne ne doit jamais empêcher le diagnostic lui-même.</div></div><div class="morceau"><div class="lignes">lignes 94 à 130</div><div class="bloc"><pre><code>def analyser(empreinte: str, alerte: dict) -&gt; None:
+    return extraits</code></pre></div><div class="explication">9.12, après le TP3. Si la recherche est désactivée, la fonction renvoie une liste vide et rien ne change. Sinon, elle cherche et note le résultat dans la chronologie. Le <code>except Exception</code> large est voulu : base arrêtée, mauvais mot de passe, table absente… une aide au diagnostic en panne ne doit jamais empêcher le diagnostic lui-même.</div></div><div class="morceau"><div class="lignes">lignes 126 à 144</div><div class="bloc"><pre><code>def _progresser(inc: store.Incident) -&gt; None:
+    &quot;&quot;&quot;Enregistre l&#x27;analyse en cours, sauf si l&#x27;alerte s&#x27;est résolue entre-temps (ne pas rouvrir l&#x27;incident).&quot;&quot;&quot;
+    en_base = store.lire(inc.empreinte)
+    if not en_base or en_base.etat != &quot;resolu&quot;:
+        store.sauver(inc)
+
+
+def _resolu_entre_temps(inc: store.Incident) -&gt; bool:
+    &quot;&quot;&quot;L&#x27;alerte s&#x27;est résolue pendant l&#x27;analyse : garder le diagnostic pour l&#x27;historique, sans proposer d&#x27;action.&quot;&quot;&quot;
+    en_base = store.lire(inc.empreinte)
+    if not en_base or en_base.etat != &quot;resolu&quot;:
+        return False
+    en_base.diagnostic, en_base.trace = inc.diagnostic, inc.trace
+    connues = {(e[&quot;t&quot;], e[&quot;etape&quot;]) for e in inc.chronologie}
+    en_base.chronologie = sorted(inc.chronologie + [e for e in en_base.chronologie if (e[&quot;t&quot;], e[&quot;etape&quot;]) not in connues],
+                                 key=lambda e: e[&quot;t&quot;])
+    store.sauver(en_base)
+    log.info(&quot;alerte résolue pendant l&#x27;analyse %s/%s&quot;, inc.namespace, inc.pod)
+    return True</code></pre></div><div class="explication">Une enquête peut durer plusieurs minutes, et l'alerte peut se résoudre entre-temps. Sans précaution, l'agent écraserait l'état « résolu » avec sa copie plus ancienne : l'incident serait rouvert pour toujours. <code>_progresser</code> n'écrit rien dans ce cas. <code>_resolu_entre_temps</code> garde le diagnostic pour l'historique, sans email ni bouton « Appliquer ».</div></div><div class="morceau"><div class="lignes">lignes 147 à 189</div><div class="bloc"><pre><code>def analyser(empreinte: str, alerte: dict) -&gt; None:
     inc = store.lire(empreinte)
     try:
         faits = k8s.faits_du_pod(inc.namespace, inc.pod, int(config.reglages()[&quot;lignes_logs&quot;]))
@@ -970,16 +1179,20 @@ def _envoyer(inc: store.Incident, fonction, *args) -&gt; None:
         log.warning(&quot;contexte illisible : %s&quot;, e)
         faits = {&quot;namespace&quot;: inc.namespace, &quot;pod&quot;: inc.pod, &quot;erreur&quot;: str(e), &quot;conteneurs&quot;: [], &quot;limites&quot;: {}}
         inc.noter(&quot;faits_incomplets&quot;, str(e))
-    trace = {&quot;faits&quot;: faits, &quot;runbooks&quot;: _chercher_runbooks(inc, faits)}
-    inc.trace = trace
+    trace = inc.trace = {&quot;faits&quot;: faits}
+    res = _enqueter(inc, alerte)                              # module MCP (TP2) : les faits que le modèle a cherchés
+    vus = enquete.faits_pour_diagnostic(res, faits) if res else faits
+    trace[&quot;runbooks&quot;] = _chercher_runbooks(inc, faits)        # module RAG (TP3) : les règles de l&#x27;équipe
     try:
-        d = llm.diagnostiquer({&quot;nom&quot;: inc.alerte, **alerte.get(&quot;annotations&quot;, {})}, faits, trace=trace,
+        d = llm.diagnostiquer({&quot;nom&quot;: inc.alerte, **alerte.get(&quot;annotations&quot;, {})}, vus, trace=trace,
                               runbooks=trace[&quot;runbooks&quot;])
         inc.noter(&quot;diagnostic&quot;, f&quot;{d.get(&#x27;cause&#x27;, &#x27;?&#x27;)} → {d.get(&#x27;action&#x27;, &#x27;?&#x27;)} &quot;
                                 f&quot;({trace.get(&#x27;duree_s&#x27;, &#x27;?&#x27;)} s, {len(trace.get(&#x27;reponses&#x27;, []))} appel(s) au modèle)&quot;)
     except Exception as e:
         log.error(&quot;diagnostic impossible : %s&quot;, e)
         inc.noter(&quot;diagnostic_impossible&quot;, str(e))
+        if _resolu_entre_temps(inc):
+            return
         inc.etat = &quot;ouvert&quot;
         _envoyer(inc, mail.analyse_impossible, str(e))
         store.sauver(inc)
@@ -993,10 +1206,12 @@ def _envoyer(inc: store.Incident, fonction, *args) -&gt; None:
         inc.noter(&quot;garde_fous&quot;, f&quot;refusée : {e}&quot;)
     d[&quot;deployment&quot;] = faits.get(&quot;deployment&quot;)
     inc.diagnostic = d
+    if _resolu_entre_temps(inc):
+        return
     inc.etat = &quot;ouvert&quot;
     _envoyer(inc, mail.incident_ouvert, faits)
     store.sauver(inc)
-    log.info(&quot;diagnostic envoyé : %s → %s&quot;, d.get(&quot;cause&quot;), d.get(&quot;action&quot;))</code></pre></div><div class="explication"><p>L'enchaînement complet, avec un <code>try</code> par étape qui peut échouer :</p><ol><li><b>Collecte des faits.</b> Si elle échoue (pod déjà supprimé, droits manquants), on continue avec des faits minimaux contenant l'erreur. Le modèle et l'humain sauront pourquoi le contexte est pauvre.</li><li><b>Diagnostic.</b> En cas d'échec (Ollama injoignable, JSON invalide deux fois), on envoie l'email de secours puis <code>return</code> : l'alerte n'est jamais perdue.</li><li><b>Vérification.</b> <code>k8s.valider</code> remplace les paramètres du modèle par les paramètres nettoyés, ou bien on note le refus dans <code>d["refus"]</code>. On attrape aussi <code>ValueError</code> et <code>TypeError</code> : le modèle peut renvoyer <code>"replicas": "deux"</code> ou une liste à la place d'un dictionnaire.</li><li>On ajoute le Deployment au diagnostic (il servira au clic), on passe l'incident à <code>ouvert</code>, on envoie l'email, on enregistre.</li></ol><p>À chaque étape, <code>inc.noter(...)</code> ajoute une ligne horodatée à la chronologie, et <code>trace</code> garde ce que le modèle a reçu et répondu.</p></div></div><div class="morceau"><div class="lignes">lignes 135 à 145</div><div class="bloc"><pre><code>@app.get(&quot;/approuver/{empreinte}&quot;, response_class=HTMLResponse)
+    log.info(&quot;diagnostic envoyé : %s → %s&quot;, d.get(&quot;cause&quot;), d.get(&quot;action&quot;))</code></pre></div><div class="explication"><p>L'enchaînement complet, avec un <code>try</code> par étape qui peut échouer :</p><ol><li><b>Collecte des faits.</b> Si elle échoue (pod déjà supprimé, droits manquants), on continue avec des faits minimaux contenant l'erreur. Le modèle et l'humain sauront pourquoi le contexte est pauvre.</li><li><b>Diagnostic.</b> En cas d'échec (Ollama injoignable, JSON invalide deux fois), on envoie l'email de secours puis <code>return</code> : l'alerte n'est jamais perdue.</li><li><b>Vérification.</b> <code>k8s.valider</code> remplace les paramètres du modèle par les paramètres nettoyés, ou bien on note le refus dans <code>d["refus"]</code>. On attrape aussi <code>ValueError</code> et <code>TypeError</code> : le modèle peut renvoyer <code>"replicas": "deux"</code> ou une liste à la place d'un dictionnaire.</li><li>On ajoute le Deployment au diagnostic (il servira au clic), on passe l'incident à <code>ouvert</code>, on envoie l'email, on enregistre.</li></ol><p>À chaque étape, <code>inc.noter(...)</code> ajoute une ligne horodatée à la chronologie, et <code>trace</code> garde ce que le modèle a reçu et répondu.</p></div></div><div class="morceau"><div class="lignes">lignes 194 à 204</div><div class="bloc"><pre><code>@app.get(&quot;/approuver/{empreinte}&quot;, response_class=HTMLResponse)
 def approuver(empreinte: str, jeton: str) -&gt; str:
     inc = store.lire(empreinte)
     if not inc or jeton != inc.jeton:
@@ -1006,7 +1221,7 @@ def approuver(empreinte: str, jeton: str) -&gt; str:
     if time.time() - inc.debut &gt; config.VALIDITE_APPROBATION_S:
         raise HTTPException(410, &quot;lien expiré&quot;)
     resultat = _executer(inc, par=&quot;lien de l&#x27;email&quot;)
-    return f&quot;&lt;h2&gt;Action appliquée&lt;/h2&gt;&lt;p&gt;{html.escape(resultat)}&lt;/p&gt;&lt;p&gt;Un email suivra quand l&#x27;alerte sera résolue.&lt;/p&gt;&quot;</code></pre></div><div class="explication"><p>Appelée quand vous cliquez sur le bouton de l'email (une requête GET dans votre navigateur). Les vérifications se font dans un ordre précis :</p><ol><li>Incident inconnu ou jeton faux → <b>403</b>. On ne dit pas lequel des deux, pour ne rien apprendre à un attaquant.</li><li>Incident plus dans l'état <code>ouvert</code> (déjà appliqué, résolu) → message neutre. C'est ce qui rend le lien <b>utilisable une seule fois</b>.</li><li>Plus d'une heure depuis le début → <b>410</b> (« plus disponible »). Le cluster a pu changer entre-temps.</li><li>Pas d'action applicable → <b>400</b>.</li><li>On applique l'action. En cas d'erreur de l'API (droits RBAC, Deployment supprimé), on renvoie <b>500</b> avec le message.</li><li>On passe à <code>action_appliquee</code>, on enregistre, on envoie l'email [ACTION] et on affiche une page de confirmation.</li></ol><p><code>HTTPException(code, message)</code> arrête la fonction et renvoie ce code HTTP au navigateur.</p></div></div><div class="morceau"><div class="lignes">lignes 148 à 167</div><div class="bloc"><pre><code>def _executer(inc: store.Incident, par: str) -&gt; str:
+    return f&quot;&lt;h2&gt;Action appliquée&lt;/h2&gt;&lt;p&gt;{html.escape(resultat)}&lt;/p&gt;&lt;p&gt;Un email suivra quand l&#x27;alerte sera résolue.&lt;/p&gt;&quot;</code></pre></div><div class="explication"><p>Appelée quand vous cliquez sur le bouton de l'email (une requête GET dans votre navigateur). Les vérifications se font dans un ordre précis :</p><ol><li>Incident inconnu ou jeton faux → <b>403</b>. On ne dit pas lequel des deux, pour ne rien apprendre à un attaquant.</li><li>Incident plus dans l'état <code>ouvert</code> (déjà appliqué, résolu) → message neutre. C'est ce qui rend le lien <b>utilisable une seule fois</b>.</li><li>Plus d'une heure depuis le début → <b>410</b> (« plus disponible »). Le cluster a pu changer entre-temps.</li><li>Pas d'action applicable → <b>400</b>.</li><li>On applique l'action. En cas d'erreur de l'API (droits RBAC, Deployment supprimé), on renvoie <b>500</b> avec le message.</li><li>On passe à <code>action_appliquee</code>, on enregistre, on envoie l'email [ACTION] et on affiche une page de confirmation.</li></ol><p><code>HTTPException(code, message)</code> arrête la fonction et renvoie ce code HTTP au navigateur.</p></div></div><div class="morceau"><div class="lignes">lignes 207 à 226</div><div class="bloc"><pre><code>def _executer(inc: store.Incident, par: str) -&gt; str:
     &quot;&quot;&quot;Applique l&#x27;action proposée, après approbation humaine (email ou console).&quot;&quot;&quot;
     d = inc.diagnostic
     if d.get(&quot;refus&quot;) or d.get(&quot;action&quot;) in (None, &quot;aucune&quot;):
@@ -1025,7 +1240,7 @@ def approuver(empreinte: str, jeton: str) -&gt; str:
     _envoyer(inc, mail.action_appliquee, resultat)
     store.sauver(inc)
     log.info(&quot;action appliquée : %s&quot;, resultat)
-    return resultat</code></pre></div><div class="explication">L'action elle-même, partagée par le lien de l'email et par la console : une seule fonction, donc les mêmes vérifications et la même trace (« Approuvée par … », « Action appliquée »), quel que soit le chemin.</div></div><div class="morceau"><div class="lignes">lignes 172 à 257</div><div class="bloc"><pre><code>def _verifier_jeton(jeton: str | None) -&gt; None:
+    return resultat</code></pre></div><div class="explication">L'action elle-même, partagée par le lien de l'email et par la console : une seule fonction, donc les mêmes vérifications et la même trace (« Approuvée par … », « Action appliquée »), quel que soit le chemin.</div></div><div class="morceau"><div class="lignes">lignes 231 à 316</div><div class="bloc"><pre><code>def _verifier_jeton(jeton: str | None) -&gt; None:
     &quot;&quot;&quot;Les appels d&#x27;écriture de la console portent un jeton partagé (Secret agent-ia-console-jeton).&quot;&quot;&quot;
     if not config.JETON_CONSOLE:
         raise HTTPException(403, &quot;décisions depuis la console désactivées : CONSOLE_JETON absent dans l&#x27;agent&quot;)
@@ -1110,7 +1325,7 @@ def email_test(x_jeton_console: str | None = Header(default=None)) -&gt; dict:
                       f&quot;&lt;p&gt;Email de test envoyé par l&#x27;agent via {html.escape(r[&#x27;smtp_hote&#x27;])}:{r[&#x27;smtp_port&#x27;]}.&lt;/p&gt;&quot;)
     except Exception as e:
         raise HTTPException(502, f&quot;échec de l&#x27;envoi : {e}&quot;)
-    return {&quot;envoye&quot;: True, &quot;destinataire&quot;: r[&quot;mail_destinataire&quot;]}</code></pre></div><div class="explication"><p>Partie 9 : ce que la console peut demander à l'agent.</p><ul><li>Toutes les écritures exigent l'en-tête <code>X-Jeton-Console</code>, comparé avec <code>hmac.compare_digest</code> (comparaison en temps constant : on ne peut pas deviner le jeton caractère par caractère en mesurant le temps de réponse). Sans <code>CONSOLE_JETON</code>, ces routes sont désactivées.</li><li><code>decider</code> : approuver (même chemin que l'email) ou refuser, avec une raison obligatoire. Un incident qui n'est plus <code>ouvert</code> répond <b>409</b> : une seule décision, par l'email ou par la console.</li><li><code>noter_diagnostic</code> enregistre l'avis d'un humain (👍 ou 👎, vraie cause, action attendue). Les classes <code>Decision</code> et <code>Avis</code> (pydantic) refusent toute valeur hors bornes avant même la fonction.</li><li><code>evaluation</code> transforme les incidents notés en jeu d'évaluation : si le diagnostic était juste, la réponse attendue est la sienne ; sinon, celle donnée par l'humain.</li><li><code>email_test</code> envoie un email avec les réglages en vigueur (bouton de la page Paramètres).</li></ul></div></div><div class="morceau"><div class="lignes">lignes 262 à 271</div><div class="bloc"><pre><code>def resoudre(empreinte: str) -&gt; None:
+    return {&quot;envoye&quot;: True, &quot;destinataire&quot;: r[&quot;mail_destinataire&quot;]}</code></pre></div><div class="explication"><p>Partie 9 : ce que la console peut demander à l'agent.</p><ul><li>Toutes les écritures exigent l'en-tête <code>X-Jeton-Console</code>, comparé avec <code>hmac.compare_digest</code> (comparaison en temps constant : on ne peut pas deviner le jeton caractère par caractère en mesurant le temps de réponse). Sans <code>CONSOLE_JETON</code>, ces routes sont désactivées.</li><li><code>decider</code> : approuver (même chemin que l'email) ou refuser, avec une raison obligatoire. Un incident qui n'est plus <code>ouvert</code> répond <b>409</b> : une seule décision, par l'email ou par la console.</li><li><code>noter_diagnostic</code> enregistre l'avis d'un humain (👍 ou 👎, vraie cause, action attendue). Les classes <code>Decision</code> et <code>Avis</code> (pydantic) refusent toute valeur hors bornes avant même la fonction.</li><li><code>evaluation</code> transforme les incidents notés en jeu d'évaluation : si le diagnostic était juste, la réponse attendue est la sienne ; sinon, celle donnée par l'humain.</li><li><code>email_test</code> envoie un email avec les réglages en vigueur (bouton de la page Paramètres).</li></ul></div></div><div class="morceau"><div class="lignes">lignes 321 à 330</div><div class="bloc"><pre><code>def resoudre(empreinte: str) -&gt; None:
     inc = store.lire(empreinte)
     if not inc or inc.etat == &quot;resolu&quot;:
         return
@@ -1119,7 +1334,7 @@ def email_test(x_jeton_console: str | None = Header(default=None)) -&gt; dict:
     inc.noter(&quot;resolue&quot;, &quot;alerte résolue dans Prometheus&quot;)
     _envoyer(inc, mail.incident_resolu)
     store.sauver(inc)
-    log.info(&quot;incident résolu %s/%s&quot;, inc.namespace, inc.pod)</code></pre></div><div class="explication">Appelée quand Alertmanager signale que l'alerte a disparu. On ignore une résolution inconnue ou déjà traitée : Alertmanager peut envoyer la même plusieurs fois. Sinon, on note l'heure de fin, on envoie l'email [RÉSOLU] et on enregistre.</div></div><div class="morceau"><div class="lignes">lignes 276 à 294</div><div class="bloc"><pre><code>@app.get(&quot;/api/incidents&quot;)
+    log.info(&quot;incident résolu %s/%s&quot;, inc.namespace, inc.pod)</code></pre></div><div class="explication">Appelée quand Alertmanager signale que l'alerte a disparu. On ignore une résolution inconnue ou déjà traitée : Alertmanager peut envoyer la même plusieurs fois. Sinon, on note l'heure de fin, on envoie l'email [RÉSOLU] et on enregistre.</div></div><div class="morceau"><div class="lignes">lignes 335 à 353</div><div class="bloc"><pre><code>@app.get(&quot;/api/incidents&quot;)
 def api_incidents() -&gt; list[dict]:
     &quot;&quot;&quot;Tous les incidents, sans le jeton d&#x27;approbation (secret) ni la trace (volumineuse : voir la fiche).&quot;&quot;&quot;
     return [{k: v for k, v in asdict(i).items() if k not in (&quot;jeton&quot;, &quot;trace&quot;)} for i in store.tous()]
@@ -1137,7 +1352,7 @@ def api_etat() -&gt; dict:
     r = config.reglages()
     return {&quot;reglages&quot;: r, &quot;ollama&quot;: r[&quot;llm_url&quot;], &quot;fichier_reglages&quot;: config.FICHIER_REGLAGES,
             &quot;secrets&quot;: {nom: bool(config.secret(nom)) for nom in config.SECRETS},   # présents ou non, jamais leur valeur
-            &quot;decisions_console&quot;: bool(config.JETON_CONSOLE)}</code></pre></div><div class="explication">Deux routes JSON lues par la console de la partie 9. <code>api_incidents</code> renvoie tous les incidents <b>sans le jeton</b> : la console n'a pas besoin du secret qui autorise une action, donc on ne le lui donne pas. La compréhension de dictionnaire <code>{k: v for k, v in ... if k != "jeton"}</code> recopie toutes les clés sauf celle-là. <code>api_incident</code> renvoie la fiche complète d'un incident, avec sa trace (volumineuse, donc absente de la liste). <code>api_etat</code> montre les réglages que l'agent lit <i>en ce moment</i> : la console s'en sert pour savoir si une modification enregistrée est déjà prise en compte. Pour les secrets, seulement s'ils sont présents, jamais leur valeur.</div></div><div class="morceau"><div class="lignes">lignes 297 à 308</div><div class="bloc"><pre><code>@app.get(&quot;/&quot;, response_class=HTMLResponse)
+            &quot;decisions_console&quot;: bool(config.JETON_CONSOLE)}</code></pre></div><div class="explication">Deux routes JSON lues par la console de la partie 9. <code>api_incidents</code> renvoie tous les incidents <b>sans le jeton</b> : la console n'a pas besoin du secret qui autorise une action, donc on ne le lui donne pas. La compréhension de dictionnaire <code>{k: v for k, v in ... if k != "jeton"}</code> recopie toutes les clés sauf celle-là. <code>api_incident</code> renvoie la fiche complète d'un incident, avec sa trace (volumineuse, donc absente de la liste). <code>api_etat</code> montre les réglages que l'agent lit <i>en ce moment</i> : la console s'en sert pour savoir si une modification enregistrée est déjà prise en compte. Pour les secrets, seulement s'ils sont présents, jamais leur valeur.</div></div><div class="morceau"><div class="lignes">lignes 356 à 367</div><div class="bloc"><pre><code>@app.get(&quot;/&quot;, response_class=HTMLResponse)
 def tableau() -&gt; str:
     lignes = &quot;&quot;.join(
         f&quot;&lt;tr&gt;&lt;td&gt;{time.strftime(&#x27;%d/%m %H:%M&#x27;, time.localtime(i.debut))}&lt;/td&gt;&lt;td&gt;{html.escape(i.alerte)}&lt;/td&gt;&quot;
@@ -1875,7 +2090,7 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <figure class="schema"><a href="assets/console-integrations.png" target="_blank" rel="noopener"><img src="assets/console-integrations.png" alt="Page Intégrations : serveur MCP avec la liste de ses outils lecture et écriture, RAG des runbooks, Langfuse, MLflow avec le modèle champion, service d'anomalies, Argo Workflows avec ses derniers workflows, n8n" width="1440" height="1573" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Les outils des TP 2 à 5, vus depuis la console.</figcaption></figure>
 <table>
 <tr><th>Outil</th><th>Adresse par défaut</th><th>Ce que la console en fait</th></tr>
-<tr><td>Serveur MCP (TP2)</td><td><code>http://mcp-k8s.agent-ia.svc:8080/mcp</code></td><td>Liste des outils (lecture ou écriture, d'après <code>readOnlyHint</code>) ; appel d'un outil en lecture, par exemple <code>lister_pods_en_erreur</code></td></tr>
+<tr><td>Serveur MCP (TP2)</td><td><code>http://mcp-k8s.agent-ia.svc:8080/mcp</code></td><td><b>Les outils de l'agent</b> quand le module MCP est activé (page Agent et prompt ; TP2, partie 3.2). Liste des outils (lecture ou écriture, d'après <code>readOnlyHint</code>) ; appel d'un outil en lecture, par exemple <code>lister_pods_en_erreur</code></td></tr>
 <tr><td>Agent enquêteur (TP2, partie 8.5)</td><td><code>http://enqueteur.agent-ia.svc:8080</code></td><td>Page <b>Enquête MCP</b> : question libre au cluster, agent ReAct ou code mode suivi en direct, comparaison des coûts ; dans la fiche d'un incident, bouton « Enquêter avec MCP »</td></tr>
 <tr><td>RAG des runbooks (TP3)</td><td><code>pgvector.agent-ia.svc:5432</code>, base et utilisateur <code>rag</code></td><td>Nombre de morceaux indexés ; recherche hybride (mots + vecteurs) ; dans la fiche d'un incident, bouton « Runbooks pertinents » ; <b>recherche automatique avant chaque diagnostic (9.12)</b></td></tr>
 <tr><td>Langfuse (TP3)</td><td><code>http://IP_VM_OUTILS:3000</code> + clés du projet</td><td>Export des diagnostics notés (9.7) dans un dataset : entrée = alerte et faits, sortie attendue = cause et action</td></tr>
@@ -1888,7 +2103,7 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <details class="reponse"><summary>Réponse</summary><p>Ce serait une seconde porte pour agir sur le cluster, qui contournerait les garde-fous et la validation humaine de l'agent (9.7). Et le serveur MCP demande une confirmation par élicitation (TP2) que la console ne sait pas présenter. Une règle simple : un seul chemin d'écriture, audité.</p></details>
 
 <h3>9.12 Après le TP3 : un agent qui lit vos runbooks</h3>
-<p>À faire une fois la base du TP3 remplie (partie 3 du TP3). Jusqu'ici, l'agent diagnostique avec les faits du pod et ce que le modèle sait de Kubernetes. En activant les runbooks, il cherche d'abord dans la documentation de l'équipe, ajoute les passages trouvés au message, et cite celui qu'il a suivi.</p>
+<p>À faire une fois la base du TP3 remplie (partie 3 du TP3). C'est toujours le même agent : on lui ajoute un module. Jusqu'ici, il diagnostique avec les faits du pod (ou, si le module MCP du TP2 est activé, avec ceux qu'il est allé chercher) et ce que le modèle sait de Kubernetes. En activant les runbooks, il cherche d'abord dans la documentation de l'équipe, ajoute les passages trouvés au message, et cite celui qu'il a suivi.</p>
 <table>
 <tr><th>Étape</th><th>Sans runbooks</th><th>Avec runbooks</th></tr>
 <tr><td>1</td><td>Faits du pod (API Kubernetes)</td><td>Faits du pod (API Kubernetes) : <b>inchangé</b></td></tr>
@@ -1908,7 +2123,7 @@ kubectl get crd configurationagents.agent-ia.efi-academy.com -o yaml | grep -c "
 <figure class="schema"><a href="assets/console-runbooks.png" target="_blank" rel="noopener"><img src="assets/console-runbooks.png" alt="Bac à sable : à gauche sans runbook, mémoire proposée 64Mi ; à droite avec runbooks, 128Mi, avec le runbook suivi rb-02-oomkilled.md et la liste des extraits ; en dessous, l'écart entre les deux réponses" width="1174" height="960" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Même panne, même modèle, même prompt : seule la documentation de l'équipe change la réponse (données d'exemple).</figcaption></figure>
 <p>Le runbook <code>rb-02-oomkilled.md</code> impose « le double de la limite actuelle + 64Mi de marge ». Résultat attendu : <code>64Mi</code> à gauche, <code>128Mi</code> à droite. Confirmez avec le <b>banc de test</b> : deux variantes identiques, « Runbooks » sur <i>sans</i> puis <i>avec</i>, pannes 32Mi et 128Mi.</p>
 <label class="etape"><input type="checkbox"><span>Activer pour les vrais incidents</span></label>
-<p>Page <b>Agent et prompt</b>, « Recherche avant chaque diagnostic » : <b>activée</b>, 3 extraits, <b>Enregistrer</b>. Attendez que la synchronisation indique « à jour » (jusqu'à 2 min), puis cassez « Mémoire insuffisante » depuis la page <b>Démo : pannes</b>.</p>
+<p>Page <b>Agent et prompt</b>, « TP3 · Recherche dans les runbooks » : <b>activée</b>, 3 extraits, <b>Enregistrer</b>. Attendez que la synchronisation indique « à jour » (jusqu'à 2 min), puis cassez « Mémoire insuffisante » depuis la page <b>Démo : pannes</b>.</p>
 <div class="bloc"><pre><code>kubectl -n agent-ia get confagent                    # colonne RUNBOOKS = true
 kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json | grep -o '"rag[^,}]*'</code></pre></div>
 <ul>

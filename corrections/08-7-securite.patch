@@ -118,7 +118,7 @@ index 12d5eaa..2ccec09 100644
 +            d["refus"] = "contenu suspect dans les faits (injection de prompt possible) : action bloquée, vérification humaine"
      d["deployment"] = faits.get("deployment")
      inc.diagnostic = d
-     inc.etat = "ouvert"
+     if _resolu_entre_temps(inc):
 diff --git a/agent/tests/test_securite.py b/agent/tests/test_securite.py
 new file mode 100644
 index 0000000..882add2

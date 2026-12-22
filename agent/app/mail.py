@@ -52,6 +52,10 @@ def incident_ouvert(inc: Incident, faits: dict) -> None:
         f"{' — dernier arrêt : ' + _e(c['dernier_arret']['raison']) if c.get('dernier_arret') else ''}</li>"
         for c in faits.get("conteneurs", [])
     )
+    # TP2 : le chemin suivi par l'agent, seulement si l'enquête MCP est activée
+    appels = [x for x in inc.trace.get("enquete", {}).get("evenements", []) if x["type"] == "appel"]
+    enquete = ("<h3>Enquête de l'agent (outils MCP)</h3><ol>" + "".join(
+        f"<li>{_e(x['outil'])}({_e(', '.join(f'{k}={v}' for k, v in x['arguments'].items()))})</li>" for x in appels) + "</ol>") if appels else ""
     extraits = inc.trace.get("runbooks") or []   # TP3 : seulement si le RAG est activé
     consultes = ""
     if extraits:
@@ -65,7 +69,7 @@ def incident_ouvert(inc: Incident, faits: dict) -> None:
         f"<h3>Diagnostic de l'agent</h3><p><b>Cause probable :</b> {_e(d.get('cause', '?'))}</p>"
         f"<p>{_e(d.get('explication', ''))}</p>"
         f"<p><b>Confiance :</b> {_e(d.get('confiance', '?'))}</p>"
-        f"{bouton}{consultes}"
+        f"{bouton}{enquete}{consultes}"
         f"<h3>Commande manuelle</h3><pre style='background:#f0f4f8;padding:8px'>{_e(d.get('commande_manuelle', ''))}</pre>"
         f"<h3>Faits observés</h3><ul>{conteneurs}</ul>"
         f"<pre style='background:#f0f4f8;padding:8px;white-space:pre-wrap'>{_e(chr(10).join(faits.get('evenements', [])))}</pre>"

@@ -127,6 +127,12 @@ kubectl delete pod test-ollama</code></pre></div>
 export CANDIDAT=prenom-nom          # votre identifiant, en minuscules
 echo "$IP_NOEUD $CANDIDAT"</code></pre></div>
 
+<div class="note"><b>Un seul agent, du premier au dernier TP.</b> L'agent que vous construisez ici est celui que vous garderez. Chaque TP lui ajoute une capacité, qu'on active dans la console (page Agent et prompt, « Modules de l'agent ») :
+<br>· <b>TP1</b> : l'alerte arrive, le code collecte les faits, le modèle propose, vous approuvez ;
+<br>· <b>TP2</b> : l'agent cherche lui-même les faits, avec les outils d'un serveur MCP ;
+<br>· <b>TP3</b> : il lit aussi les runbooks de l'équipe (RAG), et on mesure s'il progresse.
+<br>Le principe ne change jamais : le modèle propose, le code vérifie, un humain décide.</div>
+
 <h2 id="s1"><span class="n">1</span>Installer Mailpit, la boîte mail du TP</h2>
 <p>Mailpit est un faux serveur mail : il accepte tout ce qu'on lui envoie en SMTP et l'affiche dans une interface web. Aucun compte, aucun email ne sort du cluster.</p>
 <label class="etape"><input type="checkbox"><span>Déployer Mailpit</span></label>
@@ -207,7 +213,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 <p>Dans Alertmanager, l'onglet Status montre aussi une erreur d'envoi vers <code>agent-ia</code> : c'est normal, l'agent n'est pas encore déployé.</p>
 
 <h2 id="s4"><span class="n">4</span>Développer l'agent</h2>
-<p>L'agent est une petite application Python (FastAPI) de sept fichiers, un par responsabilité. Lisez chaque fichier dans l'ordre, puis répondez à la question de l'étape. Le principe de conception est le suivant :</p>
+<p>L'agent est une petite application Python (FastAPI) de huit fichiers, un par responsabilité. Lisez chaque fichier dans l'ordre, puis répondez à la question de l'étape. Le principe de conception est le suivant :</p>
 <div class="note"><b>Le code collecte les faits, le modèle les interprète, le code vérifie la proposition, l'humain décide.</b> Le modèle de langage ne touche jamais au cluster : il propose une action parmi une liste fermée, et c'est le code qui valide ses paramètres avant de proposer le bouton.</div>
 <div class="bloc"><pre><code>agent/
 ├── app/
@@ -215,6 +221,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 │   ├── main.py     # l'API : webhook, approbation, résolution, page d'accueil
 │   ├── k8s.py      # lecture du contexte d'un pod + actions de la liste blanche
 │   ├── llm.py      # appel à Ollama, réponse JSON
+│   ├── enquete.py  # enquête avec les outils MCP (désactivée ; TP2)
 │   ├── runbooks.py # recherche dans les runbooks (désactivée ; partie 9.12, après le TP3)
 │   ├── mail.py     # les 4 emails : INCIDENT, ACTION, RÉSOLU, analyse impossible
 │   └── store.py    # mémoire des incidents (SQLite)
@@ -279,7 +286,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 <div class="bloc"><pre><code>cd agent
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt pytest aiosmtpd
-python -m pytest -q tests          # 4 passed
+python -m pytest -q tests          # 30 passed
 cd ..</code></pre></div>
 
 <h3 id="lecture">4.7 Lecture guidée du code, fichier par fichier</h3>
@@ -1011,7 +1018,7 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <figure class="schema"><a href="assets/console-integrations.png" target="_blank" rel="noopener"><img src="assets/console-integrations.png" alt="Page Intégrations : serveur MCP avec la liste de ses outils lecture et écriture, RAG des runbooks, Langfuse, MLflow avec le modèle champion, service d'anomalies, Argo Workflows avec ses derniers workflows, n8n" width="1440" height="1573" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Les outils des TP 2 à 5, vus depuis la console.</figcaption></figure>
 <table>
 <tr><th>Outil</th><th>Adresse par défaut</th><th>Ce que la console en fait</th></tr>
-<tr><td>Serveur MCP (TP2)</td><td><code>http://mcp-k8s.agent-ia.svc:8080/mcp</code></td><td>Liste des outils (lecture ou écriture, d'après <code>readOnlyHint</code>) ; appel d'un outil en lecture, par exemple <code>lister_pods_en_erreur</code></td></tr>
+<tr><td>Serveur MCP (TP2)</td><td><code>http://mcp-k8s.agent-ia.svc:8080/mcp</code></td><td><b>Les outils de l'agent</b> quand le module MCP est activé (page Agent et prompt ; TP2, partie 3.2). Liste des outils (lecture ou écriture, d'après <code>readOnlyHint</code>) ; appel d'un outil en lecture, par exemple <code>lister_pods_en_erreur</code></td></tr>
 <tr><td>Agent enquêteur (TP2, partie 8.5)</td><td><code>http://enqueteur.agent-ia.svc:8080</code></td><td>Page <b>Enquête MCP</b> : question libre au cluster, agent ReAct ou code mode suivi en direct, comparaison des coûts ; dans la fiche d'un incident, bouton « Enquêter avec MCP »</td></tr>
 <tr><td>RAG des runbooks (TP3)</td><td><code>pgvector.agent-ia.svc:5432</code>, base et utilisateur <code>rag</code></td><td>Nombre de morceaux indexés ; recherche hybride (mots + vecteurs) ; dans la fiche d'un incident, bouton « Runbooks pertinents » ; <b>recherche automatique avant chaque diagnostic (9.12)</b></td></tr>
 <tr><td>Langfuse (TP3)</td><td><code>http://IP_VM_OUTILS:3000</code> + clés du projet</td><td>Export des diagnostics notés (9.7) dans un dataset : entrée = alerte et faits, sortie attendue = cause et action</td></tr>
@@ -1024,7 +1031,7 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <details class="reponse"><summary>Réponse</summary><p>Ce serait une seconde porte pour agir sur le cluster, qui contournerait les garde-fous et la validation humaine de l'agent (9.7). Et le serveur MCP demande une confirmation par élicitation (TP2) que la console ne sait pas présenter. Une règle simple : un seul chemin d'écriture, audité.</p></details>
 
 <h3>9.12 Après le TP3 : un agent qui lit vos runbooks</h3>
-<p>À faire une fois la base du TP3 remplie (partie 3 du TP3). Jusqu'ici, l'agent diagnostique avec les faits du pod et ce que le modèle sait de Kubernetes. En activant les runbooks, il cherche d'abord dans la documentation de l'équipe, ajoute les passages trouvés au message, et cite celui qu'il a suivi.</p>
+<p>À faire une fois la base du TP3 remplie (partie 3 du TP3). C'est toujours le même agent : on lui ajoute un module. Jusqu'ici, il diagnostique avec les faits du pod (ou, si le module MCP du TP2 est activé, avec ceux qu'il est allé chercher) et ce que le modèle sait de Kubernetes. En activant les runbooks, il cherche d'abord dans la documentation de l'équipe, ajoute les passages trouvés au message, et cite celui qu'il a suivi.</p>
 <table>
 <tr><th>Étape</th><th>Sans runbooks</th><th>Avec runbooks</th></tr>
 <tr><td>1</td><td>Faits du pod (API Kubernetes)</td><td>Faits du pod (API Kubernetes) : <b>inchangé</b></td></tr>
@@ -1044,7 +1051,7 @@ kubectl get crd configurationagents.agent-ia.efi-academy.com -o yaml | grep -c "
 <figure class="schema"><a href="assets/console-runbooks.png" target="_blank" rel="noopener"><img src="assets/console-runbooks.png" alt="Bac à sable : à gauche sans runbook, mémoire proposée 64Mi ; à droite avec runbooks, 128Mi, avec le runbook suivi rb-02-oomkilled.md et la liste des extraits ; en dessous, l'écart entre les deux réponses" width="1174" height="960" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Même panne, même modèle, même prompt : seule la documentation de l'équipe change la réponse (données d'exemple).</figcaption></figure>
 <p>Le runbook <code>rb-02-oomkilled.md</code> impose « le double de la limite actuelle + 64Mi de marge ». Résultat attendu : <code>64Mi</code> à gauche, <code>128Mi</code> à droite. Confirmez avec le <b>banc de test</b> : deux variantes identiques, « Runbooks » sur <i>sans</i> puis <i>avec</i>, pannes 32Mi et 128Mi.</p>
 <label class="etape"><input type="checkbox"><span>Activer pour les vrais incidents</span></label>
-<p>Page <b>Agent et prompt</b>, « Recherche avant chaque diagnostic » : <b>activée</b>, 3 extraits, <b>Enregistrer</b>. Attendez que la synchronisation indique « à jour » (jusqu'à 2 min), puis cassez « Mémoire insuffisante » depuis la page <b>Démo : pannes</b>.</p>
+<p>Page <b>Agent et prompt</b>, « TP3 · Recherche dans les runbooks » : <b>activée</b>, 3 extraits, <b>Enregistrer</b>. Attendez que la synchronisation indique « à jour » (jusqu'à 2 min), puis cassez « Mémoire insuffisante » depuis la page <b>Démo : pannes</b>.</p>
 <div class="bloc"><pre><code>kubectl -n agent-ia get confagent                    # colonne RUNBOOKS = true
 kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json | grep -o '"rag[^,}]*'</code></pre></div>
 <ul>

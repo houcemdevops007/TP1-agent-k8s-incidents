@@ -11,7 +11,7 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import config, k8s, llm, mail, runbooks, store
+from . import config, enquete, k8s, llm, mail, runbooks, store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("agent")
@@ -91,6 +91,59 @@ def _chercher_runbooks(inc: store.Incident, faits: dict) -> list[dict]:
     return extraits
 
 
+def _enqueter(inc: store.Incident, alerte: dict) -> dict | None:
+    """TP2 : le modèle cherche lui-même les faits avec les outils MCP. En cas d'échec, on garde ceux du code (TP1)."""
+    r = config.reglages()
+    if not r["mcp_actif"]:
+        return None
+
+    def suivre(evenements: list[dict]) -> None:
+        """À chaque étape : la fiche de la console se met à jour pendant l'enquête."""
+        inc.trace["enquete"] = {"evenements": evenements, "debut": evenements[0]["t"]}
+        if evenements[-1]["type"] == "resultat":
+            appels = [e["outil"] for e in evenements if e["type"] == "appel"]
+            if len(appels) == sum(e["type"] == "resultat" for e in evenements):     # le tour est complet
+                n = enquete.compter_tours(evenements)
+                du_tour = appels[inc.trace.get("appels_vus", 0):]
+                inc.trace["appels_vus"] = len(appels)
+                inc.noter("enquete_tour", f"tour {n} : {', '.join(du_tour)}")
+        _progresser(inc)
+    try:
+        res = enquete.mener({"nom": inc.alerte, "namespace": inc.namespace, "pod": inc.pod, **alerte.get("annotations", {})}, r, suivre)
+    except Exception as e:
+        log.warning("enquête MCP impossible : %s", e)
+        inc.noter("enquete_impossible", f"{str(e)[:200]} — diagnostic avec les faits collectés par le code")
+        inc.trace.setdefault("enquete", {})["erreur"] = str(e)[:300]
+        return None
+    finally:
+        inc.trace.pop("appels_vus", None)
+    inc.trace["enquete"].update({k: v for k, v in res.items() if k != "observations"}, fin=time.time())
+    inc.noter("enquete_terminee", f"{res['tours']} tour(s), {len(res['observations'])} appel(s) d'outils en {res['duree_s']} s"
+              + (f" — {res['erreur']}" if res["erreur"] else ""))
+    return res
+
+
+def _progresser(inc: store.Incident) -> None:
+    """Enregistre l'analyse en cours, sauf si l'alerte s'est résolue entre-temps (ne pas rouvrir l'incident)."""
+    en_base = store.lire(inc.empreinte)
+    if not en_base or en_base.etat != "resolu":
+        store.sauver(inc)
+
+
+def _resolu_entre_temps(inc: store.Incident) -> bool:
+    """L'alerte s'est résolue pendant l'analyse : garder le diagnostic pour l'historique, sans proposer d'action."""
+    en_base = store.lire(inc.empreinte)
+    if not en_base or en_base.etat != "resolu":
+        return False
+    en_base.diagnostic, en_base.trace = inc.diagnostic, inc.trace
+    connues = {(e["t"], e["etape"]) for e in inc.chronologie}
+    en_base.chronologie = sorted(inc.chronologie + [e for e in en_base.chronologie if (e["t"], e["etape"]) not in connues],
+                                 key=lambda e: e["t"])
+    store.sauver(en_base)
+    log.info("alerte résolue pendant l'analyse %s/%s", inc.namespace, inc.pod)
+    return True
+
+
 def analyser(empreinte: str, alerte: dict) -> None:
     inc = store.lire(empreinte)
     try:
@@ -101,16 +154,20 @@ def analyser(empreinte: str, alerte: dict) -> None:
         log.warning("contexte illisible : %s", e)
         faits = {"namespace": inc.namespace, "pod": inc.pod, "erreur": str(e), "conteneurs": [], "limites": {}}
         inc.noter("faits_incomplets", str(e))
-    trace = {"faits": faits, "runbooks": _chercher_runbooks(inc, faits)}
-    inc.trace = trace
+    trace = inc.trace = {"faits": faits}
+    res = _enqueter(inc, alerte)                              # module MCP (TP2) : les faits que le modèle a cherchés
+    vus = enquete.faits_pour_diagnostic(res, faits) if res else faits
+    trace["runbooks"] = _chercher_runbooks(inc, faits)        # module RAG (TP3) : les règles de l'équipe
     try:
-        d = llm.diagnostiquer({"nom": inc.alerte, **alerte.get("annotations", {})}, faits, trace=trace,
+        d = llm.diagnostiquer({"nom": inc.alerte, **alerte.get("annotations", {})}, vus, trace=trace,
                               runbooks=trace["runbooks"])
         inc.noter("diagnostic", f"{d.get('cause', '?')} → {d.get('action', '?')} "
                                 f"({trace.get('duree_s', '?')} s, {len(trace.get('reponses', []))} appel(s) au modèle)")
     except Exception as e:
         log.error("diagnostic impossible : %s", e)
         inc.noter("diagnostic_impossible", str(e))
+        if _resolu_entre_temps(inc):
+            return
         inc.etat = "ouvert"
         _envoyer(inc, mail.analyse_impossible, str(e))
         store.sauver(inc)
@@ -124,6 +181,8 @@ def analyser(empreinte: str, alerte: dict) -> None:
         inc.noter("garde_fous", f"refusée : {e}")
     d["deployment"] = faits.get("deployment")
     inc.diagnostic = d
+    if _resolu_entre_temps(inc):
+        return
     inc.etat = "ouvert"
     _envoyer(inc, mail.incident_ouvert, faits)
     store.sauver(inc)

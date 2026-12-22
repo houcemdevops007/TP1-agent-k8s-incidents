@@ -403,10 +403,12 @@ def test_comparer_sans_et_avec_runbooks(plus, monkeypatch):
     """L'interrupteur arrive dans la ConfigurationAgent ; bac à sable et banc ajoutent les runbooks sur demande."""
     client, crd, core = plus
     monkeypatch.setattr(securite, "MOT_DE_PASSE", "")
-    conf = {"modele": "m", "temperature": 0.1, "rag": {"actif": True, "nombre": 2}}
+    conf = {"modele": "m", "temperature": 0.1, "mcp": {"actif": True, "tours": 4}, "rag": {"actif": True, "nombre": 2}}
     assert client.put("/api/configuration", json=conf).status_code == 200
     assert crd.objets[("configurationagents", "agent")]["spec"]["rag"] == {"actif": True, "nombre": 2}
-    assert operateur.reglages_depuis_spec(conf) == {"modele": "m", "temperature": 0.1, "rag_actif": True, "rag_nombre": 2}
+    assert crd.objets[("configurationagents", "agent")]["spec"]["mcp"] == {"actif": True, "tours": 4}
+    assert operateur.reglages_depuis_spec(conf) == {"modele": "m", "temperature": 0.1, "mcp_actif": True, "mcp_tours": 4,
+                                                        "rag_actif": True, "rag_nombre": 2}
 
     extrait = {"source": "rb-02-oomkilled.md", "titre": "OOM", "section": "Correction", "extrait": "double + 64Mi", "score": 1}
     monkeypatch.setattr(web.agent_runbooks, "chercher", lambda q, n, r, c, mdp: ([extrait], ""))
