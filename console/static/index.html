@@ -902,9 +902,9 @@ async function ouvrirIncident(id, silencieux) {
     <h3>Outils des autres TP</h3>
     <div class="boutons"><button class="bouton petit" type="button" id="f-rag">Runbooks pertinents (RAG)</button><button class="bouton petit" type="button" id="f-comparer">Comparer sans et avec runbooks</button><button class="bouton petit" type="button" id="f-enquete">Poser une question libre (Enquête MCP)</button>${t.enquete && t.faits ? `<button class="bouton petit" type="button" id="f-sansmcp">Refaire le diagnostic sans MCP</button>` : ""}<button class="bouton petit" type="button" id="f-anomalies">Score d'anomalie du namespace (TP4)</button></div>
     <div id="f-outils"></div>
-    <details class="repli"><summary>Faits collectés envoyés au modèle</summary><pre class="prompt">${esc(JSON.stringify(t.faits || {}, null, 2))}</pre></details>
+    <details class="repli"><summary>${/"enquete":/.test(t.message || "") ? "Faits collectés par le code (garde-fous et repli, non envoyés au modèle)" : "Faits collectés envoyés au modèle"}</summary><pre class="prompt">${esc(JSON.stringify(t.faits || {}, null, 2))}</pre></details>
     <details class="repli"><summary>Prompt système (${esc(t.modele || "?")}, température ${esc(t.temperature ?? "?")})</summary><pre class="prompt">${esc(t.prompt_systeme || "–")}</pre></details>
-    <details class="repli"><summary>Message envoyé (alerte + faits)</summary><pre class="prompt">${esc(t.message || "–")}</pre></details>
+    <details class="repli"><summary>Message envoyé (alerte + ${/"enquete":/.test(t.message || "") ? "résultats de l'enquête MCP" : "faits"})</summary><pre class="prompt">${esc(t.message || "–")}</pre></details>
     <details class="repli"><summary>Réponses brutes du modèle (${(t.reponses || []).length}) · ${esc(t.duree_s ?? "?")} s</summary>${(t.reponses || []).map((x, k) => `<p class="maj">Essai ${k + 1}${k ? " (après « Réponse invalide »)" : ""}</p><pre class="prompt">${esc(x)}</pre>`).join("") || "<p>–</p>"}</details>
     <h3>Empreinte</h3><p class="mono">${esc(i.empreinte)}</p>`;
   if (silencieux && i.etat === "en_analyse") { $$("#t-corps details").forEach((x, k) => { if (k in ouverts) x.open = ouverts[k]; }); $("#t-corps").scrollTop = haut; }
