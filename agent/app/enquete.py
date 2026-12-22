@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 
-from . import config
+from . import config, llm
 
 # Les bibliothèques du TP2 (langgraph, langchain, mcp) sont importées dans les fonctions :
 # tant que le module est désactivé, l'agent du TP1 ne les charge pas.
@@ -24,7 +24,9 @@ def modele(r: dict):
     if r["llm_api"] == "openai":
         from langchain_openai import ChatOpenAI
         return ChatOpenAI(model=r["modele"], temperature=float(r["temperature"]), base_url=f"{r['llm_url'].rstrip('/')}/v1",
-                          api_key=config.secret("llm_cle") or "aucune", timeout=config.OLLAMA_TIMEOUT_S, max_retries=1)
+                          api_key=config.secret("llm_cle") or "aucune", timeout=config.OLLAMA_TIMEOUT_S, max_retries=1,
+                          use_responses_api=False,      # la même API que le diagnostic, comprise par tous les moteurs
+                          **llm.options_raisonnement(r["modele"]))
     from langchain_ollama import ChatOllama
     return ChatOllama(model=r["modele"], temperature=float(r["temperature"]), base_url=r["llm_url"], num_ctx=8192,
                       client_kwargs={"timeout": config.OLLAMA_TIMEOUT_S})
@@ -46,11 +48,11 @@ def recuperer_appels(message, noms: set[str]):
     return AIMessage("", tool_calls=appels) if appels else message
 
 
-def construire_graphe(llm, outils):
+def construire_graphe(moteur, outils):
     """La boucle ReAct : START → modele ⇄ outils → END."""
     from langgraph.graph import END, START, MessagesState, StateGraph
     from langgraph.prebuilt import ToolNode
-    llm_outille, noms = llm.bind_tools(outils), {t.name for t in outils}
+    llm_outille, noms = moteur.bind_tools(outils), {t.name for t in outils}
 
     async def appeler_modele(etat: MessagesState) -> dict:
         return {"messages": [recuperer_appels(await llm_outille.ainvoke(etat["messages"]), noms)]}

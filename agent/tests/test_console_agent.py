@@ -229,3 +229,13 @@ def test_consignes_rappelees_en_fin_de_message(monkeypatch):
     vus.clear()
     llm.diagnostiquer({"nom": "X"}, {}, {"modele": "m", "temperature": 0.1, "consignes": ""})
     assert "CONSIGNES" not in vus[0][1]["content"]
+
+
+def test_gpt6_sans_raisonnement(monkeypatch):
+    """GPT-6 refuse température et outils quand il raisonne : l'agent coupe le raisonnement, pour ces modèles seulement."""
+    from app import config, enquete
+    assert llm.options_raisonnement("gpt-6-luna") == llm.options_raisonnement("openai/gpt-5.6-luna") == {"reasoning_effort": "none"}
+    assert llm.options_raisonnement("gpt-5.4-mini") == llm.options_raisonnement("openai.gpt-oss-20b-1:0") == {}
+    monkeypatch.setattr(config, "secret", lambda nom: "cle")
+    m = enquete.modele({"llm_api": "openai", "modele": "gpt-6-luna", "temperature": 0.1, "llm_url": "https://api.openai.com"})
+    assert m.reasoning_effort == "none" and m.temperature == 0.1 and m.use_responses_api is False

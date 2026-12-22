@@ -587,28 +587,30 @@ def verifier_namespace(namespace: str) -&gt; None:
         apps.patch_namespaced_deployment_scale(deployment, namespace, {&quot;spec&quot;: {&quot;replicas&quot;: parametres[&quot;replicas&quot;]}})
         return f&quot;Deployment {namespace}/{deployment} passé à {parametres[&#x27;replicas&#x27;]} réplicas&quot;
     raise ActionRefusee(f&quot;rien à appliquer pour {action}&quot;)</code></pre></div><div class="explication"><p>Applique une action <b>déjà validée</b> avec des <i>patchs</i> : on n'envoie que la partie à changer du Deployment, et Kubernetes fusionne avec le reste.</p><ul><li><code>redemarrer</code> : on change l'annotation <code>kubectl.kubernetes.io/restartedAt</code> du modèle de pod. Le modèle ayant changé, Kubernetes remplace les pods un par un. C'est exactement ce que fait <code>kubectl rollout restart</code>.</li><li><code>revenir_version_precedente</code> et <code>augmenter_memoire</code> : patch de la liste <code>containers</code>. Kubernetes fusionne les conteneurs <b>par leur nom</b> (<code>name</code>), donc on ne réécrit que le champ visé.</li><li><code>ajuster_replicas</code> passe par la sous-ressource <code>scale</code>, comme <code>kubectl scale</code>.</li></ul><p>On revérifie le namespace : une fonction qui modifie le cluster ne doit pas supposer que l'appelant a déjà tout vérifié. Chaque branche renvoie une phrase lisible, reprise dans l'email [ACTION].</p></div></div></div></details>
-<details class="fichier"><summary>agent/app/enquete.py <span>— 173 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Laisser le modèle chercher lui-même les faits, avec les outils du serveur MCP, dans une boucle LangGraph. C'est le module du TP2 : désactivé par défaut, vous pouvez sauter ce fichier jusque-là.</p><div class="morceau"><div class="lignes">lignes 1 à 7</div><div class="bloc"><pre><code>&quot;&quot;&quot;TP2 dans l&#x27;agent — le modèle enquête lui-même avec les outils MCP avant de conclure. Désactivé par défaut.&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/enquete.py <span>— 175 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Laisser le modèle chercher lui-même les faits, avec les outils du serveur MCP, dans une boucle LangGraph. C'est le module du TP2 : désactivé par défaut, vous pouvez sauter ce fichier jusque-là.</p><div class="morceau"><div class="lignes">lignes 1 à 7</div><div class="bloc"><pre><code>&quot;&quot;&quot;TP2 dans l&#x27;agent — le modèle enquête lui-même avec les outils MCP avant de conclure. Désactivé par défaut.&quot;&quot;&quot;
 import asyncio
 import json
 import time
 import uuid
 
-from . import config</code></pre></div><div class="explication">Les bibliothèques du TP2 (<code>langgraph</code>, <code>langchain</code>, <code>mcp</code>) sont importées dans les fonctions, pas ici : tant que le module est désactivé, l'agent ne les charge pas et consomme moins de mémoire.</div></div><div class="morceau"><div class="lignes">lignes 12 à 19</div><div class="bloc"><pre><code>METHODE = &quot;&quot;&quot;Tu es un ingénieur SRE d&#x27;astreinte. Une alerte vient de se déclencher sur un cluster Kubernetes.
+from . import config, llm</code></pre></div><div class="explication">Les bibliothèques du TP2 (<code>langgraph</code>, <code>langchain</code>, <code>mcp</code>) sont importées dans les fonctions, pas ici : tant que le module est désactivé, l'agent ne les charge pas et consomme moins de mémoire.</div></div><div class="morceau"><div class="lignes">lignes 12 à 19</div><div class="bloc"><pre><code>METHODE = &quot;&quot;&quot;Tu es un ingénieur SRE d&#x27;astreinte. Une alerte vient de se déclencher sur un cluster Kubernetes.
 Tu ne connais que l&#x27;alerte : va chercher les faits avec tes outils, en lecture seule. Méthode :
 1. Commence par le pod de l&#x27;alerte, puis suis les indices : dernier arrêt, événements, logs, historique du Deployment.
 2. Demande un ou plusieurs outils à la fois. N&#x27;appelle pas deux fois le même outil avec les mêmes arguments.
 3. Arrête-toi dès que la cause est prouvée. Réponds alors sans appeler d&#x27;outil, en deux phrases : la cause et la preuve.&quot;&quot;&quot;
 
 TEXTE_MAX = 3000      # caractères gardés par résultat d&#x27;outil
-TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagnostic</code></pre></div><div class="explication">Le prompt de l'enquête. Il ne demande pas de JSON ni d'action : à ce stade, le modèle cherche. Le diagnostic, lui, garde le prompt du TP1. Séparer les deux aide un petit modèle : une seule consigne à la fois. <code>TEXTE_MAX</code> et <code>TOTAL_MAX</code> limitent ce qui sera transmis au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 22 à 30</div><div class="bloc"><pre><code>def modele(r: dict):
+TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagnostic</code></pre></div><div class="explication">Le prompt de l'enquête. Il ne demande pas de JSON ni d'action : à ce stade, le modèle cherche. Le diagnostic, lui, garde le prompt du TP1. Séparer les deux aide un petit modèle : une seule consigne à la fois. <code>TEXTE_MAX</code> et <code>TOTAL_MAX</code> limitent ce qui sera transmis au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 22 à 32</div><div class="bloc"><pre><code>def modele(r: dict):
     &quot;&quot;&quot;Le même moteur que le diagnostic (page Paramètres), dans une version qui sait demander des outils.&quot;&quot;&quot;
     if r[&quot;llm_api&quot;] == &quot;openai&quot;:
         from langchain_openai import ChatOpenAI
         return ChatOpenAI(model=r[&quot;modele&quot;], temperature=float(r[&quot;temperature&quot;]), base_url=f&quot;{r[&#x27;llm_url&#x27;].rstrip(&#x27;/&#x27;)}/v1&quot;,
-                          api_key=config.secret(&quot;llm_cle&quot;) or &quot;aucune&quot;, timeout=config.OLLAMA_TIMEOUT_S, max_retries=1)
+                          api_key=config.secret(&quot;llm_cle&quot;) or &quot;aucune&quot;, timeout=config.OLLAMA_TIMEOUT_S, max_retries=1,
+                          use_responses_api=False,      # la même API que le diagnostic, comprise par tous les moteurs
+                          **llm.options_raisonnement(r[&quot;modele&quot;]))
     from langchain_ollama import ChatOllama
     return ChatOllama(model=r[&quot;modele&quot;], temperature=float(r[&quot;temperature&quot;]), base_url=r[&quot;llm_url&quot;], num_ctx=8192,
-                      client_kwargs={&quot;timeout&quot;: config.OLLAMA_TIMEOUT_S})</code></pre></div><div class="explication">Le même moteur que le diagnostic (Ollama, OpenAI, OpenRouter, Bedrock…), avec les réglages de la page Paramètres, mais par LangChain : ses classes savent demander des outils et LangGraph les attend. Le modèle choisi doit gérer l'appel d'outils.</div></div><div class="morceau"><div class="lignes">lignes 33 à 46</div><div class="bloc"><pre><code>def recuperer_appels(message, noms: set[str]):
+                      client_kwargs={&quot;timeout&quot;: config.OLLAMA_TIMEOUT_S})</code></pre></div><div class="explication">Le même moteur que le diagnostic (Ollama, OpenAI, OpenRouter, Bedrock…), avec les réglages de la page Paramètres, mais par LangChain : ses classes savent demander des outils et LangGraph les attend. Le modèle choisi doit gérer l'appel d'outils.</div></div><div class="morceau"><div class="lignes">lignes 35 à 48</div><div class="bloc"><pre><code>def recuperer_appels(message, noms: set[str]):
     &quot;&quot;&quot;Certains modèles écrivent l&#x27;appel d&#x27;outil en texte, {&quot;name&quot;: …, &quot;arguments&quot;: …} : on en refait un vrai appel.&quot;&quot;&quot;
     from langchain_core.messages import AIMessage
     texte, appels, i = texte_de(message.content), [], 0
@@ -621,11 +623,11 @@ TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagno
         if objet.get(&quot;name&quot;) in noms and isinstance(objet.get(&quot;arguments&quot;), dict):
             appels.append({&quot;name&quot;: objet[&quot;name&quot;], &quot;args&quot;: objet[&quot;arguments&quot;], &quot;id&quot;: f&quot;texte-{uuid.uuid4().hex[:8]}&quot;})
         i += fin
-    return AIMessage(&quot;&quot;, tool_calls=appels) if appels else message</code></pre></div><div class="explication">Certains modèles écrivent l'appel d'outil en texte au lieu de le déclencher. On le reconnaît et on en refait un vrai appel, seulement si le nom correspond à un outil proposé.</div></div><div class="morceau"><div class="lignes">lignes 49 à 67</div><div class="bloc"><pre><code>def construire_graphe(llm, outils):
+    return AIMessage(&quot;&quot;, tool_calls=appels) if appels else message</code></pre></div><div class="explication">Certains modèles écrivent l'appel d'outil en texte au lieu de le déclencher. On le reconnaît et on en refait un vrai appel, seulement si le nom correspond à un outil proposé.</div></div><div class="morceau"><div class="lignes">lignes 51 à 69</div><div class="bloc"><pre><code>def construire_graphe(moteur, outils):
     &quot;&quot;&quot;La boucle ReAct : START → modele ⇄ outils → END.&quot;&quot;&quot;
     from langgraph.graph import END, START, MessagesState, StateGraph
     from langgraph.prebuilt import ToolNode
-    llm_outille, noms = llm.bind_tools(outils), {t.name for t in outils}
+    llm_outille, noms = moteur.bind_tools(outils), {t.name for t in outils}
 
     async def appeler_modele(etat: MessagesState) -&gt; dict:
         return {&quot;messages&quot;: [recuperer_appels(await llm_outille.ainvoke(etat[&quot;messages&quot;]), noms)]}
@@ -639,11 +641,11 @@ TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagno
     graphe.add_edge(START, &quot;modele&quot;)
     graphe.add_conditional_edges(&quot;modele&quot;, suite, [&quot;outils&quot;, END])
     graphe.add_edge(&quot;outils&quot;, &quot;modele&quot;)
-    return graphe.compile()</code></pre></div><div class="explication"><p>La boucle <b>ReAct</b>, la même qu'au TP2 : deux nœuds et trois arêtes.</p><ul><li><code>modele</code> : le modèle lit la conversation et décide.</li><li><code>outils</code> : <code>ToolNode</code> exécute les appels demandés sur le serveur MCP.</li><li><code>suite</code> : des outils demandés → <code>outils</code> ; sinon → <code>END</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 70 à 74</div><div class="bloc"><pre><code>def texte_de(contenu) -&gt; str:
+    return graphe.compile()</code></pre></div><div class="explication"><p>La boucle <b>ReAct</b>, la même qu'au TP2 : deux nœuds et trois arêtes.</p><ul><li><code>modele</code> : le modèle lit la conversation et décide.</li><li><code>outils</code> : <code>ToolNode</code> exécute les appels demandés sur le serveur MCP.</li><li><code>suite</code> : des outils demandés → <code>outils</code> ; sinon → <code>END</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 72 à 76</div><div class="bloc"><pre><code>def texte_de(contenu) -&gt; str:
     &quot;&quot;&quot;Le texte d&#x27;un message : une chaîne, ou une liste de blocs {&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: …} (format MCP).&quot;&quot;&quot;
     if isinstance(contenu, str):
         return contenu
-    return &quot;\n&quot;.join(b.get(&quot;text&quot;, &quot;&quot;) if isinstance(b, dict) else str(b) for b in contenu or [])</code></pre></div><div class="explication">Les résultats MCP arrivent en liste de blocs ; on en tire le texte.</div></div><div class="morceau"><div class="lignes">lignes 77 à 87</div><div class="bloc"><pre><code>async def _outils_mcp(session) -&gt; list:
+    return &quot;\n&quot;.join(b.get(&quot;text&quot;, &quot;&quot;) if isinstance(b, dict) else str(b) for b in contenu or [])</code></pre></div><div class="explication">Les résultats MCP arrivent en liste de blocs ; on en tire le texte.</div></div><div class="morceau"><div class="lignes">lignes 79 à 89</div><div class="bloc"><pre><code>async def _outils_mcp(session) -&gt; list:
     &quot;&quot;&quot;Les outils que le serveur MCP annonce en lecture seule : l&#x27;enquête ne peut rien modifier.&quot;&quot;&quot;
     from langchain_mcp_adapters.tools import load_mcp_tools
     lecture = {t.name for t in (await session.list_tools()).tools if t.annotations and t.annotations.readOnlyHint}
@@ -653,7 +655,7 @@ TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagno
 def session_mcp():
     &quot;&quot;&quot;La connexion au serveur MCP du TP2 (adresse : page Intégrations de la console).&quot;&quot;&quot;
     from langchain_mcp_adapters.client import MultiServerMCPClient
-    return MultiServerMCPClient({&quot;k8s&quot;: {&quot;transport&quot;: &quot;streamable_http&quot;, &quot;url&quot;: config.adresse_mcp()}}).session(&quot;k8s&quot;)</code></pre></div><div class="explication">Demande au serveur la liste de ses outils (<code>tools/list</code>) et ne garde que ceux marqués en lecture seule. L'agent <b>enquête</b> par MCP, mais il <b>agit</b> toujours par le chemin du TP1 : garde-fous, puis accord humain.</div></div><div class="morceau"><div class="lignes">lignes 90 à 114</div><div class="bloc"><pre><code>async def _boucle(alerte: dict, r: dict, noter) -&gt; None:
+    return MultiServerMCPClient({&quot;k8s&quot;: {&quot;transport&quot;: &quot;streamable_http&quot;, &quot;url&quot;: config.adresse_mcp()}}).session(&quot;k8s&quot;)</code></pre></div><div class="explication">Demande au serveur la liste de ses outils (<code>tools/list</code>) et ne garde que ceux marqués en lecture seule. L'agent <b>enquête</b> par MCP, mais il <b>agit</b> toujours par le chemin du TP1 : garde-fous, puis accord humain.</div></div><div class="morceau"><div class="lignes">lignes 92 à 116</div><div class="bloc"><pre><code>async def _boucle(alerte: dict, r: dict, noter) -&gt; None:
     &quot;&quot;&quot;Fait tourner le graphe et transmet chaque étape à noter(dict).&quot;&quot;&quot;
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
     from langgraph.errors import GraphRecursionError
@@ -677,7 +679,7 @@ def session_mcp():
                                &quot;texte&quot;: texte[:TEXTE_MAX]})
                 vus = len(etat[&quot;messages&quot;])
         except GraphRecursionError:
-            noter({&quot;type&quot;: &quot;limite&quot;, &quot;etapes&quot;: tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni</code></pre></div><div class="explication">Ouvre la session MCP, fait tourner le graphe et transmet chaque étape à <code>noter</code>. <code>recursion_limit</code> est le garde-fou de la boucle : au bout du nombre de tours réglé dans la console, on arrête et le diagnostic se fait avec ce qui a été trouvé.</div></div><div class="morceau"><div class="lignes">lignes 117 à 149</div><div class="bloc"><pre><code>def mener(alerte: dict, r: dict, suivre=lambda evenements: None) -&gt; dict:
+            noter({&quot;type&quot;: &quot;limite&quot;, &quot;etapes&quot;: tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni</code></pre></div><div class="explication">Ouvre la session MCP, fait tourner le graphe et transmet chaque étape à <code>noter</code>. <code>recursion_limit</code> est le garde-fou de la boucle : au bout du nombre de tours réglé dans la console, on arrête et le diagnostic se fait avec ce qui a été trouvé.</div></div><div class="morceau"><div class="lignes">lignes 119 à 151</div><div class="bloc"><pre><code>def mener(alerte: dict, r: dict, suivre=lambda evenements: None) -&gt; dict:
     &quot;&quot;&quot;L&#x27;enquête complète. suivre(evenements) est appelée à chaque étape (la console l&#x27;affiche en direct).
 
     Retour : {&quot;evenements&quot;, &quot;observations&quot;, &quot;resume&quot;, &quot;tours&quot;, &quot;duree_s&quot;, &quot;erreur&quot;}. Lève une exception si l&#x27;enquête
@@ -709,10 +711,10 @@ def cause(e: BaseException) -&gt; str:
         e = e.exceptions[0]
     if isinstance(e, TimeoutError):
         return f&quot;enquête arrêtée après {config.MCP_DUREE_MAX_S} s&quot;
-    return f&quot;{type(e).__name__} : {str(e)[:200]}&quot;</code></pre></div><div class="explication">L'enquête complète, avec une durée maximale. <code>asyncio.run</code> fait le lien entre <code>main.py</code> (code classique) et les bibliothèques MCP (asynchrones). Si aucun outil n'a rien rapporté, la fonction lève une exception et <code>main.py</code> revient aux faits du TP1.</div></div><div class="morceau"><div class="lignes">lignes 152 à 155</div><div class="bloc"><pre><code>def compter_tours(evenements: list[dict]) -&gt; int:
+    return f&quot;{type(e).__name__} : {str(e)[:200]}&quot;</code></pre></div><div class="explication">L'enquête complète, avec une durée maximale. <code>asyncio.run</code> fait le lien entre <code>main.py</code> (code classique) et les bibliothèques MCP (asynchrones). Si aucun outil n'a rien rapporté, la fonction lève une exception et <code>main.py</code> revient aux faits du TP1.</div></div><div class="morceau"><div class="lignes">lignes 154 à 157</div><div class="bloc"><pre><code>def compter_tours(evenements: list[dict]) -&gt; int:
     &quot;&quot;&quot;Un tour commence quand un appel d&#x27;outil ne suit pas un autre appel.&quot;&quot;&quot;
     types = [e[&quot;type&quot;] for e in evenements]
-    return sum(t == &quot;appel&quot; and (i == 0 or types[i - 1] != &quot;appel&quot;) for i, t in enumerate(types))</code></pre></div><div class="explication">Un tour = une demande d'outils (un ou plusieurs) et ses résultats.</div></div><div class="morceau"><div class="lignes">lignes 158 à 166</div><div class="bloc"><pre><code>def observations(evenements: list[dict]) -&gt; list[dict]:
+    return sum(t == &quot;appel&quot; and (i == 0 or types[i - 1] != &quot;appel&quot;) for i, t in enumerate(types))</code></pre></div><div class="explication">Un tour = une demande d'outils (un ou plusieurs) et ses résultats.</div></div><div class="morceau"><div class="lignes">lignes 160 à 168</div><div class="bloc"><pre><code>def observations(evenements: list[dict]) -&gt; list[dict]:
     &quot;&quot;&quot;Chaque appel avec son résultat : ce que le diagnostic lira. Les plus anciens sont coupés si l&#x27;ensemble est trop long.&quot;&quot;&quot;
     appels = {e[&quot;id&quot;]: e for e in evenements if e[&quot;type&quot;] == &quot;appel&quot;}
     obs, reste = [], TOTAL_MAX
@@ -720,7 +722,7 @@ def cause(e: BaseException) -&gt; str:
         texte = e[&quot;texte&quot;][:max(reste, 200)]
         reste -= len(texte)
         obs.append({&quot;outil&quot;: e[&quot;outil&quot;], &quot;arguments&quot;: appels.get(e[&quot;id&quot;], {}).get(&quot;arguments&quot;, {}), &quot;resultat&quot;: texte})
-    return obs[::-1]</code></pre></div><div class="explication">Chaque appel d'outil avec son résultat. Si l'ensemble est trop long, ce sont les premiers résultats, les moins précis, qui sont raccourcis.</div></div><div class="morceau"><div class="lignes">lignes 169 à 173</div><div class="bloc"><pre><code>def faits_pour_diagnostic(enquete: dict, faits: dict) -&gt; dict:
+    return obs[::-1]</code></pre></div><div class="explication">Chaque appel d'outil avec son résultat. Si l'ensemble est trop long, ce sont les premiers résultats, les moins précis, qui sont raccourcis.</div></div><div class="morceau"><div class="lignes">lignes 171 à 175</div><div class="bloc"><pre><code>def faits_pour_diagnostic(enquete: dict, faits: dict) -&gt; dict:
     &quot;&quot;&quot;Ce que reçoit le diagnostic du TP1 : les observations de l&#x27;enquête à la place des faits choisis par le code.
     Le Deployment et les limites viennent toujours du code : les garde-fous s&#x27;en servent.&quot;&quot;&quot;
     return {&quot;namespace&quot;: faits.get(&quot;namespace&quot;), &quot;pod&quot;: faits.get(&quot;pod&quot;), &quot;deployment&quot;: faits.get(&quot;deployment&quot;),
@@ -814,7 +816,7 @@ def ajouter_correction(cnx, extraits: list[dict]) -&gt; list[dict]:
     &quot;&quot;&quot;Le runbook cité, seulement s&#x27;il fait partie de ceux fournis : un modèle peut inventer une source.&quot;&quot;&quot;
     texte = str(valeur or &quot;&quot;)
     return next((x[&quot;source&quot;] for x in extraits if x[&quot;source&quot;] in texte), None)</code></pre></div><div class="explication">Vérifie la source citée. Un modèle peut inventer un nom de fichier plausible ; on ne garde que les noms réellement fournis, sinon <code>None</code>.</div></div></div></details>
-<details class="fichier"><summary>agent/app/llm.py <span>— 161 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Demander un diagnostic au modèle et obtenir une réponse que le programme peut exploiter (du JSON), pas un texte libre.</p><div class="morceau"><div class="lignes">lignes 1 à 9</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.3 — demander un diagnostic structuré au modèle (Ollama).&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/llm.py <span>— 167 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Demander un diagnostic au modèle et obtenir une réponse que le programme peut exploiter (du JSON), pas un texte libre.</p><div class="morceau"><div class="lignes">lignes 1 à 9</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.3 — demander un diagnostic structuré au modèle (Ollama).&quot;&quot;&quot;
 import json
 import re
 import time
@@ -845,7 +847,7 @@ Règles :
     &quot;&quot;&quot;Le prompt de base, suivi des consignes de l&#x27;équipe saisies dans la console.&quot;&quot;&quot;
     if not consignes.strip():
         return SYSTEME
-    return SYSTEME + &quot;\nConsignes de l&#x27;équipe (à appliquer en priorité : elles précisent les règles ci-dessus ; les garde-fous du code restent appliqués) :\n&quot; + consignes.strip()</code></pre></div><div class="explication">Assemble le prompt final : le prompt de base, puis les <b>consignes de l'équipe</b> saisies dans la console (partie 9). Sans consigne, le prompt de base est renvoyé tel quel. Les consignes sont ajoutées à la fin et non mélangées au texte de base : on peut ainsi les tester, les comparer et les retirer sans toucher au code. <code>strip()</code> retire les espaces et retours à la ligne en trop.</div></div><div class="morceau"><div class="lignes">lignes 40 à 87</div><div class="bloc"><pre><code>def _demande(messages: list[dict], modele: str, temperature: float) -&gt; str:
+    return SYSTEME + &quot;\nConsignes de l&#x27;équipe (à appliquer en priorité : elles précisent les règles ci-dessus ; les garde-fous du code restent appliqués) :\n&quot; + consignes.strip()</code></pre></div><div class="explication">Assemble le prompt final : le prompt de base, puis les <b>consignes de l'équipe</b> saisies dans la console (partie 9). Sans consigne, le prompt de base est renvoyé tel quel. Les consignes sont ajoutées à la fin et non mélangées au texte de base : on peut ainsi les tester, les comparer et les retirer sans toucher au code. <code>strip()</code> retire les espaces et retours à la ligne en trop.</div></div><div class="morceau"><div class="lignes">lignes 40 à 93</div><div class="bloc"><pre><code>def _demande(messages: list[dict], modele: str, temperature: float) -&gt; str:
     &quot;&quot;&quot;Un appel au moteur configuré (réglages en vigueur : format d&#x27;API, adresse, clé).&quot;&quot;&quot;
     r = config.reglages()
     if r[&quot;llm_api&quot;] == &quot;openai&quot;:
@@ -868,12 +870,18 @@ def demande_ollama(messages: list[dict], modele: str, temperature: float, url: s
     return r.json()[&quot;message&quot;][&quot;content&quot;]
 
 
+def options_raisonnement(modele: str) -&gt; dict:
+    &quot;&quot;&quot;OpenAI, familles GPT-5.6 et GPT-6 : elles raisonnent par défaut, et refusent alors la température et les outils
+    sur /v1/chat/completions (erreur 400). On coupe le raisonnement, l&#x27;agent garde ainsi les mêmes réglages partout.&quot;&quot;&quot;
+    return {&quot;reasoning_effort&quot;: &quot;none&quot;} if re.search(r&quot;(^|/)gpt-(5\.6|6)&quot;, modele) else {}
+
+
 def demande_openai(messages: list[dict], modele: str, temperature: float, url: str, cle: str = &quot;&quot;) -&gt; str:
     &quot;&quot;&quot;Même demande au format OpenAI : quatre différences seulement (adresse, format JSON, température, réponse).&quot;&quot;&quot;
     entetes = {&quot;Authorization&quot;: f&quot;Bearer {cle}&quot;} if cle else {}
 
     def appel(mode_json: bool):
-        corps = {&quot;model&quot;: modele, &quot;messages&quot;: messages, &quot;temperature&quot;: temperature}
+        corps = {&quot;model&quot;: modele, &quot;messages&quot;: messages, &quot;temperature&quot;: temperature, **options_raisonnement(modele)}
         if mode_json:
             corps[&quot;response_format&quot;] = {&quot;type&quot;: &quot;json_object&quot;}
         return httpx.post(f&quot;{url.rstrip(&#x27;/&#x27;)}/v1/chat/completions&quot;, headers=entetes, json=corps,
@@ -892,12 +900,12 @@ def demande_openai(messages: list[dict], modele: str, temperature: float, url: s
         r = appel(False)
         r.raise_for_status()
         texte = sans_raisonnement(r.json()[&quot;choices&quot;][0][&quot;message&quot;][&quot;content&quot;] or &quot;&quot;)
-    return texte</code></pre></div><div class="explication"><p><code>_demande</code> choisit le format d'après les réglages en vigueur, puis appelle <code>demande_ollama</code> ou <code>demande_openai</code> (comparées à l'exercice 8.6). L'appel à l'API <code>/api/chat</code> d'Ollama :</p><ul><li><code>"stream": False</code> : on veut la réponse entière d'un coup, pas mot par mot.</li><li><code>"format": "json"</code> : Ollama contraint la génération pour que la sortie soit du JSON valide.</li><li>Le modèle et la température sont des paramètres de la fonction : ils viennent des réglages en vigueur, ou du bac à sable de la console qui teste un brouillon.</li><li><code>"temperature": 0.1</code> (valeur par défaut) : presque pas de hasard. Pour un diagnostic, on veut la réponse la plus probable et la même à chaque fois.</li><li><code>raise_for_status()</code> lève une erreur si Ollama répond 404 (modèle absent) ou 500.</li></ul><p>La réponse d'Ollama ressemble à <code>{"message": {"role": "assistant", "content": "{...}"}}</code> : le JSON du diagnostic est une chaîne dans <code>content</code>.</p></div></div><div class="morceau"><div class="lignes">lignes 90 à 95</div><div class="bloc"><pre><code>def _json_valide(texte: str) -&gt; bool:
+    return texte</code></pre></div><div class="explication"><p><code>_demande</code> choisit le format d'après les réglages en vigueur, puis appelle <code>demande_ollama</code> ou <code>demande_openai</code> (comparées à l'exercice 8.6). L'appel à l'API <code>/api/chat</code> d'Ollama :</p><ul><li><code>"stream": False</code> : on veut la réponse entière d'un coup, pas mot par mot.</li><li><code>"format": "json"</code> : Ollama contraint la génération pour que la sortie soit du JSON valide.</li><li>Le modèle et la température sont des paramètres de la fonction : ils viennent des réglages en vigueur, ou du bac à sable de la console qui teste un brouillon.</li><li><code>"temperature": 0.1</code> (valeur par défaut) : presque pas de hasard. Pour un diagnostic, on veut la réponse la plus probable et la même à chaque fois.</li><li><code>raise_for_status()</code> lève une erreur si Ollama répond 404 (modèle absent) ou 500.</li></ul><p>La réponse d'Ollama ressemble à <code>{"message": {"role": "assistant", "content": "{...}"}}</code> : le JSON du diagnostic est une chaîne dans <code>content</code>. <code>options_raisonnement</code> règle un cas propre à OpenAI : GPT-5.6 et GPT-6 raisonnent par défaut et refusent alors la température et les outils sur cette API.</p></div></div><div class="morceau"><div class="lignes">lignes 96 à 101</div><div class="bloc"><pre><code>def _json_valide(texte: str) -&gt; bool:
     try:
         d = json.loads(texte)
     except ValueError:
         return False
-    return isinstance(d, dict) and &quot;cause&quot; in d and &quot;action&quot; in d</code></pre></div><div class="explication"><p>Petit test utilisé par <code>demande_openai</code> : la réponse est-elle un objet JSON avec <code>cause</code> et <code>action</code> ? Avec le mode JSON (<code>response_format</code>), le modèle gpt-oss de Bedrock raisonne puis rend parfois un objet cassé comme <code>{"{"}</code> ; dans ce cas, <code>demande_openai</code> relance une fois sans l'option. La variable <code>LLM_FORMAT_JSON=non</code> supprime d'emblée l'option et économise cet appel.</p></div></div><div class="morceau"><div class="lignes">lignes 98 à 112</div><div class="bloc"><pre><code>def sans_raisonnement(texte: str) -&gt; str:
+    return isinstance(d, dict) and &quot;cause&quot; in d and &quot;action&quot; in d</code></pre></div><div class="explication"><p>Petit test utilisé par <code>demande_openai</code> : la réponse est-elle un objet JSON avec <code>cause</code> et <code>action</code> ? Avec le mode JSON (<code>response_format</code>), le modèle gpt-oss de Bedrock raisonne puis rend parfois un objet cassé comme <code>{"{"}</code> ; dans ce cas, <code>demande_openai</code> relance une fois sans l'option. La variable <code>LLM_FORMAT_JSON=non</code> supprime d'emblée l'option et économise cet appel.</p></div></div><div class="morceau"><div class="lignes">lignes 104 à 118</div><div class="bloc"><pre><code>def sans_raisonnement(texte: str) -&gt; str:
     &quot;&quot;&quot;Les modèles qui « raisonnent » (gpt-oss sur Bedrock, DeepSeek…) placent leur réflexion dans le contenu,
     entre balises &lt;reasoning&gt; ou &lt;think&gt;. On la retire, puis on garde le dernier objet JSON s&#x27;il reste du texte autour.&quot;&quot;&quot;
     texte = re.sub(r&quot;&lt;(reasoning|think)&gt;.*?&lt;/\1&gt;&quot;, &quot;&quot;, texte, flags=re.S).strip()
@@ -911,7 +919,7 @@ def demande_openai(messages: list[dict], modele: str, temperature: float, url: s
         profondeur += {&quot;}&quot;: 1, &quot;{&quot;: -1}.get(texte[i], 0)
         if profondeur == 0:
             return texte[i:fin + 1]
-    return texte</code></pre></div><div class="explication"><p>Certains modèles « raisonnent » avant de répondre et renvoient cette réflexion dans le contenu, entre balises <code>&lt;reasoning&gt;</code> (gpt-oss sur Amazon Bedrock) ou <code>&lt;think&gt;</code> (DeepSeek). Sans traitement, <code>json.loads</code> échouerait et l'agent enverrait « analyse impossible ».</p><ol><li><code>re.sub</code> supprime chaque bloc ; <code>\1</code> exige la même balise à la fermeture, et <code>re.S</code> laisse <code>.</code> traverser les retours à la ligne.</li><li>Si le texte restant est déjà un objet JSON, on le rend tel quel.</li><li>Sinon, on part de la dernière accolade fermante et on remonte en comptant les accolades jusqu'à l'ouvrante qui l'équilibre : on garde ainsi le dernier objet JSON complet, même s'il en contient d'autres (<code>parametres</code>).</li></ol><p>La vérification reste celle de <code>diagnostiquer</code> : ce nettoyage ne transforme jamais une mauvaise réponse en bonne.</p></div></div><div class="morceau"><div class="lignes">lignes 115 à 161</div><div class="bloc"><pre><code>def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
+    return texte</code></pre></div><div class="explication"><p>Certains modèles « raisonnent » avant de répondre et renvoient cette réflexion dans le contenu, entre balises <code>&lt;reasoning&gt;</code> (gpt-oss sur Amazon Bedrock) ou <code>&lt;think&gt;</code> (DeepSeek). Sans traitement, <code>json.loads</code> échouerait et l'agent enverrait « analyse impossible ».</p><ol><li><code>re.sub</code> supprime chaque bloc ; <code>\1</code> exige la même balise à la fermeture, et <code>re.S</code> laisse <code>.</code> traverser les retours à la ligne.</li><li>Si le texte restant est déjà un objet JSON, on le rend tel quel.</li><li>Sinon, on part de la dernière accolade fermante et on remonte en comptant les accolades jusqu'à l'ouvrante qui l'équilibre : on garde ainsi le dernier objet JSON complet, même s'il en contient d'autres (<code>parametres</code>).</li></ol><p>La vérification reste celle de <code>diagnostiquer</code> : ce nettoyage ne transforme jamais une mauvaise réponse en bonne.</p></div></div><div class="morceau"><div class="lignes">lignes 121 à 167</div><div class="bloc"><pre><code>def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
                   demande=None, runbooks: list[dict] | None = None) -&gt; dict:
     &quot;&quot;&quot;Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n&#x27;est pas exploitable.
 

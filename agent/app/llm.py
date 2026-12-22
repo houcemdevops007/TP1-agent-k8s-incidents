@@ -60,12 +60,18 @@ def demande_ollama(messages: list[dict], modele: str, temperature: float, url: s
     return r.json()["message"]["content"]
 
 
+def options_raisonnement(modele: str) -> dict:
+    """OpenAI, familles GPT-5.6 et GPT-6 : elles raisonnent par défaut, et refusent alors la température et les outils
+    sur /v1/chat/completions (erreur 400). On coupe le raisonnement, l'agent garde ainsi les mêmes réglages partout."""
+    return {"reasoning_effort": "none"} if re.search(r"(^|/)gpt-(5\.6|6)", modele) else {}
+
+
 def demande_openai(messages: list[dict], modele: str, temperature: float, url: str, cle: str = "") -> str:
     """Même demande au format OpenAI : quatre différences seulement (adresse, format JSON, température, réponse)."""
     entetes = {"Authorization": f"Bearer {cle}"} if cle else {}
 
     def appel(mode_json: bool):
-        corps = {"model": modele, "messages": messages, "temperature": temperature}
+        corps = {"model": modele, "messages": messages, "temperature": temperature, **options_raisonnement(modele)}
         if mode_json:
             corps["response_format"] = {"type": "json_object"}
         return httpx.post(f"{url.rstrip('/')}/v1/chat/completions", headers=entetes, json=corps,
