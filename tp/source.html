@@ -286,7 +286,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 <div class="bloc"><pre><code>cd agent
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt pytest aiosmtpd
-python -m pytest -q tests          # 30 passed
+python -m pytest -q tests          # 31 passed
 cd ..</code></pre></div>
 
 <h3 id="lecture">4.7 Lecture guidée du code, fichier par fichier</h3>
@@ -1042,7 +1042,7 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <label class="etape"><input type="checkbox"><span>Vérifier la version de l'agent et de la console</span></label>
 <div class="bloc"><pre><code>kubectl -n agent-ia exec deploy/agent-ia -- ls app/runbooks.py
 kubectl get crd configurationagents.agent-ia.efi-academy.com -o yaml | grep -c "rag:"      # 1 ou plus</code></pre></div>
-<p>Si le fichier ou le champ manque, vos images datent d'avant cette partie : <code>git pull</code>, puis refaites l'étape 9.3 avec les tags <code>1.2</code> (images, <code>03-agent.yaml</code>, <code>04-crds.yaml</code>, <code>05-console.yaml</code>). N'appliquez pas à nouveau <code>06-configuration-agent.yaml</code> : il remettrait votre modèle et vos consignes à leur valeur de départ.</p>
+<p>Si le fichier ou le champ manque, vos images datent d'avant cette partie : <code>git pull</code>, puis refaites l'étape 9.3 avec un nouveau tag (images, <code>07-agent-persistant.yaml</code> si vous avez fait le TP2, sinon <code>03-agent.yaml</code>, <code>04-crds.yaml</code>, <code>05-console.yaml</code>). N'appliquez pas à nouveau <code>06-configuration-agent.yaml</code> : il remettrait votre modèle et vos consignes à leur valeur de départ.</p>
 <label class="etape"><input type="checkbox"><span>Donner à la console l'accès à la base</span></label>
 <div class="bloc"><pre><code>kubectl -n agent-ia get secret pgvector -o jsonpath='{.data.mot-de-passe}' | base64 -d; echo</code></pre></div>
 <p>Page <b>Intégrations</b>, carte RAG, « Adresse et clés » : collez ce mot de passe, puis <b>Enregistrer</b>. La carte doit afficher environ 50 morceaux indexés. L'agent reçoit la même adresse et le même mot de passe, rien d'autre à configurer.</p>

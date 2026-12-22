@@ -27,6 +27,7 @@ Prometheus (règles) → Alertmanager → agent IA (Python + Ollama) → emails 
 | `manifests/04-crds.yaml` | CRD `RegleAlerte` et `ConfigurationAgent` (partie 9) |
 | `manifests/05-console.yaml` | Console web + opérateur kopf (un pod, deux conteneurs, NodePort 30881) |
 | `manifests/06-configuration-agent.yaml` | Configuration de départ de l'agent |
+| `manifests/07-agent-persistant.yaml` | À partir du TP2 : PVC et Deployment de l'agent, à la place de celui de `03-agent.yaml` |
 | `bedrock/` | Annexe Amazon Bedrock : vérification, branchement de l'agent, politique IAM, budget, requêtes Logs Insights, nettoyage |
 | `console/` | Opérateur (`operateur.py`), API et page de la console (`web.py`, `static/index.html`), tests |
 | `tp/` | Source de l'énoncé et `build.py` qui régénère `index.html` |

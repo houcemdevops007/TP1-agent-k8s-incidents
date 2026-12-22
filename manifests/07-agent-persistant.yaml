@@ -1,0 +1,73 @@
+# TP2 — l'agent avec un stockage persistant : remplace le Deployment de 03-agent.yaml (tout le reste de 03 est gardé).
+# L'historique des incidents (SQLite, /data) survit au remplacement du pod.
+# À partir du TP2, c'est CE fichier qu'on applique pour changer l'image de l'agent, plus 03-agent.yaml.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agent-ia-data
+  namespace: agent-ia
+spec:
+  accessModes: [ReadWriteOnce]          # un seul nœud à la fois : suffisant, l'agent n'a qu'un pod
+  resources:
+    requests: {storage: 1Gi}
+  # pas de storageClassName : la classe par défaut du cluster (kubectl get storageclass)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-ia
+  namespace: agent-ia
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate      # l'ancien pod libère le volume avant que le nouveau ne le monte
+  selector:
+    matchLabels: {app: agent-ia}
+  template:
+    metadata:
+      labels: {app: agent-ia}
+    spec:
+      serviceAccountName: agent-ia
+      securityContext: {fsGroup: 65534}           # le conteneur (utilisateur 65534) peut écrire sur le volume
+      imagePullSecrets:
+        - name: harbor          # secret créé à l'étape 5 (registre privé registry.efi-academy.com)
+      containers:
+        - name: agent
+          image: IMAGE_AGENT                     # remplacé par sed (TP2, « Pour commencer »)
+          imagePullPolicy: Always
+          envFrom:
+            - configMapRef: {name: agent-ia}
+          env:
+            # partie 9 : jeton partagé avec la console (approuver, refuser, noter depuis la console) ; facultatif
+            - name: CONSOLE_JETON
+              valueFrom: {secretKeyRef: {name: agent-ia-console, key: jeton, optional: true}}
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /sante, port: 8080}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            # partie 9 : réglages écrits par l'opérateur, relus à chaque incident (optional : absent avant la partie 9)
+            - {name: reglages, mountPath: /etc/agent, readOnly: true}
+            # partie 9 : clé d'API du LLM et mot de passe SMTP, écrits par la console (page Paramètres)
+            - {name: secrets, mountPath: /etc/agent-secrets, readOnly: true}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}      # LangGraph (TP2) en demande plus que l'agent du TP1
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: agent-ia-data}      # TP1 : emptyDir, effacé avec le pod
+        - name: reglages
+          projected:
+            sources:
+              - configMap: {name: agent-ia-reglages, optional: true}
+              - configMap: {name: agent-ia-integrations, optional: true}     # TP3 : adresse de la base des runbooks
+        - name: secrets
+          projected:
+            sources:
+              - secret: {name: agent-ia-secrets, optional: true}
+              # TP3 : du Secret des intégrations, l'agent ne reçoit QUE le mot de passe de la base des runbooks
+              - secret:
+                  name: agent-ia-integrations
+                  optional: true
+                  items: [{key: rag.mot_de_passe, path: rag_mot_de_passe}]
