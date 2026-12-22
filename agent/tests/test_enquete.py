@@ -160,3 +160,70 @@ def test_moteurs_et_adresse(monkeypatch, tmp_path):
     f.write_text(json.dumps({"mcp": {"url": "http://autre:8080/mcp"}}))
     monkeypatch.setattr(config, "FICHIER_INTEGRATIONS", str(f))
     assert config.adresse_mcp() == "http://autre:8080/mcp"
+
+
+# ---------------------------------------------------------------- la version précédente : trouvée par le modèle
+
+REVISIONS = [{"revision": 1, "images": {"web": "nginx:1.27"}}, {"revision": 2, "images": {"web": "nginx:9.99"}}]
+serveur_image = FastMCP("faux-k8s-image")
+
+
+@serveur_image.tool(name="decrire_pod", annotations=ToolAnnotations(readOnlyHint=True))
+def decrire_pod_image(namespace: str, pod: str) -> str:
+    return "ImagePullBackOff nginx:9.99"
+
+
+@serveur_image.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def historique_deployment(namespace: str, pod: str) -> str:
+    return json.dumps(REVISIONS)
+
+
+@pytest.fixture()
+def panne_image(env, mcp_actif, monkeypatch):
+    @asynccontextmanager
+    async def session():
+        async with create_connected_server_and_client_session(serveur_image) as s:
+            yield s
+    monkeypatch.setattr(enquete, "session_mcp", session)
+    from app import k8s
+    monkeypatch.setattr(k8s, "revisions", lambda *_: REVISIONS)
+    vus = []
+
+    def lancer(cle, *reponses):
+        mcp_actif(*reponses)
+        monkeypatch.setattr(llm, "_demande", lambda m, *_: vus.append(m[1]["content"]) or json.dumps(
+            {"cause": "image", "action": "revenir_version_precedente", "parametres": {"images": {"web": "nginx:1.27"}}}))
+        env[0].post("/alertmanager", json=alerte("firing", cle))
+        return env[0].get(f"/api/incidents/{cle}").json(), vus[-1]
+    return lancer
+
+
+def test_historique_oublie_puis_rappele(panne_image):
+    f, vu = panne_image("v1", appel("decrire_pod"), AIMessage("Image introuvable."), appel("historique_deployment"),
+                        AIMessage("CONCLUSION : la version nginx:1.27 marchait."))
+    assert [e["outil"] for e in f["trace"]["enquete"]["evenements"] if e["type"] == "appel"] == ["decrire_pod", "historique_deployment"]
+    assert "nginx:1.27" in vu and "refus" not in f["diagnostic"]
+    assert "choisie par le modèle : nginx:1.27" in next(e["detail"] for e in f["chronologie"] if e["etape"] == "garde_fous")
+
+
+def test_version_devinee_refusee(panne_image):
+    """Le modèle ignore même le rappel et donne une version de mémoire : juste ou non, elle n'est pas prouvée."""
+    f, vu = panne_image("v2", appel("decrire_pod"), AIMessage("Image introuvable."))
+    assert "nginx:1.27" not in vu and "sans l'avoir lue" in f["diagnostic"]["refus"]
+
+
+def test_verifications_selon_la_panne():
+    from langchain_core.messages import ToolMessage
+    noms = {"decrire_pod", "historique_deployment", "memoire_pod", "logs_pod"}
+
+    def oublis(constat, *outils, disponibles=noms):
+        return enquete.verifications_oubliees([appel("decrire_pod", *outils), ToolMessage(constat, tool_call_id="1")], disponibles)
+    assert len(oublis("OOMKilled")) == 2 and oublis("OOMKilled", "memoire_pod", "logs_pod") == []
+    assert "logs" in oublis("CrashLoopBackOff")[0] and "version" in oublis("ErrImagePull")[0]
+    assert oublis("Running") == [] == oublis("OOMKilled", disponibles={"decrire_pod"})      # rien d'anormal, ou aucun outil pour vérifier
+
+
+def test_resultats_json_sans_echappement():
+    evts = [{"type": "appel", "id": "1", "outil": "o", "arguments": {}}, {"type": "resultat", "id": "1", "outil": "o", "texte": '{"a": "b"}'},
+            {"type": "resultat", "id": "2", "outil": "logs", "texte": '{"coupé'}]
+    assert [o["resultat"] for o in enquete.observations(evts)] == [{"a": "b"}, '{"coupé']

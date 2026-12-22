@@ -117,6 +117,8 @@ def test_valider():
     with pytest.raises(k8s.ActionRefusee):
         k8s.valider("ajuster_replicas", {"replicas": 50}, FAITS_OOM)
     assert k8s.valider("augmenter_memoire", {"memoire": "1Gi"}, FAITS_OOM)["memoire"] == "1024Mi"
+    with pytest.raises(k8s.ActionRefusee, match="n'augmente pas"):
+        k8s.valider("augmenter_memoire", {"memoire": "32Mi"}, FAITS_OOM)
 
 
 def test_faits_et_rollback(monkeypatch):
@@ -158,7 +160,13 @@ def test_faits_et_rollback(monkeypatch):
     assert f["deployment"] == "web"
     assert f["conteneurs"][0]["en_attente"]["raison"] == "ImagePullBackOff"
     assert f["evenements"][-1].startswith("Warning Failed")
-    assert k8s.valider("revenir_version_precedente", {}, f) == {"images": {"web": "nginx:1.27"}}
+    assert k8s.images_precedentes("demo", "web") == {"web": "nginx:1.27"}
+    # le modèle choisit la version, le code la vérifie : conteneur mal nommé accepté, version absente ou inventée refusée
+    for p in ({"images": {"web": "nginx:1.27"}}, {"images": {"nginx": "nginx:1.27"}}, {"image": "nginx:1.27"}, {"images": ["nginx:1.27"]}):
+        assert k8s.valider("revenir_version_precedente", p, f) == {"images": {"web": "nginx:1.27"}}
+    for p, raison in (({}, "sans dire"), ({"images": {"web": "nginx:1.26"}}, "connues : nginx:1.27"), ({"image": "nginx:9.9"}, "absente")):
+        with pytest.raises(k8s.ActionRefusee, match=raison):
+            k8s.valider("revenir_version_precedente", p, f)
 
 
 def test_reglages_a_chaud(env, monkeypatch):

@@ -182,7 +182,7 @@ def test_banc_valeur_memoire(console, monkeypatch):
     from console import banc
 
     def fausse_demande(messages, modele, temperature, url):
-        double = "marge" in messages[0]["content"]          # la consigne de la variante B
+        double = "64Mi de marge" in messages[0]["content"]          # la consigne de la variante B
         limite = 128 if "128Mi" in messages[1]["content"] else 32
         memoire = f"{limite * 2 + (64 if double else 0)}Mi"
         conteneur = "rapports" if limite == 128 else "stress"

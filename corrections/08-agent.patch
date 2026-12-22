@@ -1,8 +1,8 @@
 diff --git a/agent/app/config.py b/agent/app/config.py
-index f2ae292..fd6c872 100644
+index c20a596..3923278 100644
 --- a/agent/app/config.py
 +++ b/agent/app/config.py
-@@ -32,6 +32,7 @@ LIGNES_LOGS = _int("LIGNES_LOGS", 40)
+@@ -34,6 +34,7 @@ LIGNES_LOGS = _int("LIGNES_LOGS", 40)
  # Garde-fous des actions
  MEMOIRE_MAX_MI = _int("MEMOIRE_MAX_MI", 1024)
  REPLICAS_MAX = _int("REPLICAS_MAX", 5)
@@ -10,7 +10,7 @@ index f2ae292..fd6c872 100644
  # Namespaces où l'agent a le droit d'agir (vide = tous sauf les namespaces système)
  NAMESPACES_AUTORISES = [n for n in os.environ.get("NAMESPACES_AUTORISES", "").split(",") if n]
  NAMESPACES_INTERDITS = ["kube-system", "kube-public", "monitoring", "agent-ia", "mailpit"]
-@@ -69,6 +70,7 @@ def reglages() -> dict:
+@@ -78,6 +79,7 @@ def reglages() -> dict:
          "lignes_logs": LIGNES_LOGS,
          "memoire_max_mi": MEMOIRE_MAX_MI,
          "replicas_max": REPLICAS_MAX,
@@ -19,10 +19,10 @@ index f2ae292..fd6c872 100644
          # moteur LLM et messagerie : modifiables à chaud depuis la page Paramètres de la console
          "llm_api": LLM_API,
 diff --git a/agent/app/k8s.py b/agent/app/k8s.py
-index 6fb0632..3fa71f3 100644
+index 6609af3..e6086a9 100644
 --- a/agent/app/k8s.py
 +++ b/agent/app/k8s.py
-@@ -92,7 +92,7 @@ def images_precedentes(namespace: str, deployment: str) -> dict | None:
+@@ -111,7 +111,7 @@ def verifier_version(parametres: dict, revs: list[dict]) -> dict:
  
  # ---------------------------------------------------------------- actions
  
@@ -31,7 +31,7 @@ index 6fb0632..3fa71f3 100644
  
  
  class ActionRefusee(Exception):
-@@ -114,6 +114,31 @@ def _memoire_mi(valeur: str) -> int:
+@@ -133,6 +133,31 @@ def _memoire_mi(valeur: str) -> int:
      return int(m.group(1)) * (1024 if m.group(2) == "Gi" else 1)
  
  
@@ -63,9 +63,9 @@ index 6fb0632..3fa71f3 100644
  def valider(action: str, parametres: dict, faits: dict) -> dict:
      """Vérifie l'action proposée par le LLM. Retourne les paramètres nettoyés ou lève ActionRefusee."""
      r = config.reglages()
-@@ -132,6 +157,17 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
-         if conteneur not in faits["limites"]:
-             raise ActionRefusee(f"conteneur inconnu : {conteneur}")
+@@ -154,6 +179,17 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
+         if re.fullmatch(r"\d+(Mi|Gi)", actuelle) and mi <= _memoire_mi(actuelle):
+             raise ActionRefusee(f"{mi}Mi n'augmente pas la limite actuelle ({actuelle})")
          return {"memoire": f"{mi}Mi", "conteneur": conteneur}
 +    if action == "augmenter_cpu":
 +        cpu = _cpu_m(parametres.get("cpu", ""))
@@ -81,7 +81,7 @@ index 6fb0632..3fa71f3 100644
      if action == "ajuster_replicas":
          n = int(parametres.get("replicas", -1))
          if not 1 <= n <= r["replicas_max"]:
-@@ -162,6 +198,10 @@ def appliquer(action: str, parametres: dict, namespace: str, deployment: str) ->
+@@ -182,6 +218,10 @@ def appliquer(action: str, parametres: dict, namespace: str, deployment: str) ->
          conteneurs = [{"name": parametres["conteneur"], "resources": {"limits": {"memory": parametres["memoire"]}}}]
          apps.patch_namespaced_deployment(deployment, namespace, {"spec": {"template": {"spec": {"containers": conteneurs}}}})
          return f"Limite mémoire de {parametres['conteneur']} portée à {parametres['memoire']}"
@@ -93,12 +93,11 @@ index 6fb0632..3fa71f3 100644
          apps.patch_namespaced_deployment_scale(deployment, namespace, {"spec": {"replicas": parametres["replicas"]}})
          return f"Deployment {namespace}/{deployment} passé à {parametres['replicas']} réplicas"
 diff --git a/agent/app/llm.py b/agent/app/llm.py
-index 00bf20f..65e3d61 100644
+index 4859a8f..80e1aeb 100644
 --- a/agent/app/llm.py
 +++ b/agent/app/llm.py
-@@ -23,7 +23,10 @@ Règles :
- - augmenter_memoire : seulement si un conteneur s'est arrêté avec la raison OOMKilled ;
-   parametres = {{"conteneur": "...", "memoire": "256Mi"}} (plus que la limite actuelle : la règle des consignes de l'équipe si elles en donnent une, sinon le double ;
+@@ -28,6 +28,9 @@ Règles :
+   sinon le besoin réel lu dans les faits (commande lancée, logs, pic mesuré) plus un quart de marge ; sinon le double ;
    jamais au-delà de la mémoire maximale autorisée).
  - ajuster_replicas : parametres = {{"replicas": 2}}.
 +- augmenter_cpu : seulement si les faits montrent un conteneur trop lent à cause d'une limite CPU basse
@@ -108,10 +107,10 @@ index 00bf20f..65e3d61 100644
  - aucune : erreur de configuration ou de code qu'aucune de ces actions ne corrige ; explique quoi corriger.
  """
 diff --git a/agent/app/main.py b/agent/app/main.py
-index 12d5eaa..b166d62 100644
+index 036e759..10f3e86 100644
 --- a/agent/app/main.py
 +++ b/agent/app/main.py
-@@ -8,7 +8,8 @@ from contextlib import asynccontextmanager
+@@ -9,7 +9,8 @@ from contextlib import asynccontextmanager
  from dataclasses import asdict
  
  from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
@@ -121,7 +120,7 @@ index 12d5eaa..b166d62 100644
  from pydantic import BaseModel, Field
  
  from . import config, enquete, k8s, llm, mail, runbooks, store
-@@ -28,6 +29,18 @@ async def cycle_de_vie(_app):
+@@ -29,6 +30,18 @@ async def cycle_de_vie(_app):
  app = FastAPI(title="Agent IA incidents Kubernetes", lifespan=cycle_de_vie)
  
  
@@ -140,7 +139,7 @@ index 12d5eaa..b166d62 100644
  @app.get("/sante")
  def sante() -> dict:
      return {"ok": True}
-@@ -38,12 +51,25 @@ def sante() -> dict:
+@@ -39,12 +52,25 @@ def sante() -> dict:
  @app.post("/alertmanager")
  def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
      """Alertmanager envoie un paquet d'alertes (status firing ou resolved)."""
@@ -170,7 +169,7 @@ index 12d5eaa..b166d62 100644
          if not etiquettes.get("pod") or not etiquettes.get("namespace"):
              log.info("alerte %s ignorée : pas de pod", etiquettes.get("alertname"))
              continue
-@@ -54,9 +80,18 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
+@@ -55,9 +81,18 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
                               namespace=etiquettes["namespace"], pod=etiquettes["pod"])
          inc.noter("alerte_recue", f"{inc.alerte} sur {inc.namespace}/{inc.pod}")
          store.sauver(inc)
@@ -190,7 +189,7 @@ index 12d5eaa..b166d62 100644
  
  
  # ---------------------------------------------------------------- étapes 4.2 à 4.4 : analyser et prévenir
-@@ -144,6 +179,7 @@ def _executer(inc: store.Incident, par: str) -> str:
+@@ -234,6 +269,7 @@ def _executer(inc: store.Incident, par: str) -> str:
      inc.etat = "action_appliquee"
      inc.action_appliquee = resultat
      inc.noter("action_appliquee", resultat)
@@ -198,7 +197,7 @@ index 12d5eaa..b166d62 100644
      _envoyer(inc, mail.action_appliquee, resultat)
      store.sauver(inc)
      log.info("action appliquée : %s", resultat)
-@@ -249,6 +285,7 @@ def resoudre(empreinte: str) -> None:
+@@ -339,6 +375,7 @@ def resoudre(empreinte: str) -> None:
      inc.etat = "resolu"
      inc.fin = time.time()
      inc.noter("resolue", "alerte résolue dans Prometheus")
@@ -207,10 +206,10 @@ index 12d5eaa..b166d62 100644
      store.sauver(inc)
      log.info("incident résolu %s/%s", inc.namespace, inc.pod)
 diff --git a/agent/requirements.txt b/agent/requirements.txt
-index 4ccc201..312f458 100644
+index bafb9e6..69aaa13 100644
 --- a/agent/requirements.txt
 +++ b/agent/requirements.txt
-@@ -2,3 +2,4 @@ fastapi==0.168.3
+@@ -12,3 +12,4 @@ fastapi==0.168.3
  uvicorn==0.58.0
  kubernetes==37.0.3
  httpx==0.29.0

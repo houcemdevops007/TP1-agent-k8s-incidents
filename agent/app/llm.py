@@ -20,9 +20,12 @@ On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQU
 }}
 Règles :
 - Base-toi seulement sur les faits fournis. Si une information manque, dis-le.
-- revenir_version_precedente : image introuvable ou nouvelle version qui plante.
+- revenir_version_precedente : image introuvable ou nouvelle version qui plante ;
+  parametres = {{"images": {{"nom du conteneur": "image:version"}}}}, une version LUE dans l'historique des révisions, jamais devinée.
+  Si les faits ne montrent aucune version précédente, choisis « aucune » et dis ce qui manque.
 - augmenter_memoire : seulement si un conteneur s'est arrêté avec la raison OOMKilled ;
-  parametres = {{"conteneur": "...", "memoire": "256Mi"}} (plus que la limite actuelle : la règle des consignes de l'équipe si elles en donnent une, sinon le double ;
+  parametres = {{"conteneur": "...", "memoire": "256Mi"}} (plus que la limite actuelle : la règle des consignes de l'équipe si elles en donnent une ;
+  sinon le besoin réel lu dans les faits (commande lancée, logs, pic mesuré) plus un quart de marge ; sinon le double ;
   jamais au-delà de la mémoire maximale autorisée).
 - ajuster_replicas : parametres = {{"replicas": 2}}.
 - redemarrer : blocage temporaire sans changement de version.

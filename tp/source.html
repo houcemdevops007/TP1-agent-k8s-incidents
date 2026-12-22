@@ -336,7 +336,7 @@ kubectl -n demo get pods -w</code></pre></div>
 <p>Résultat attendu au bout de 1 à 2 minutes :</p>
 <ul>
 <li>email brut « [FIRING:1] PodImageIntrouvable » (Alertmanager) ;</li>
-<li>email « [INCIDENT] PodImageIntrouvable — demo/web-… » (agent) : cause « image introuvable », action <code>revenir_version_precedente</code>, bouton « Appliquer » avec l'image <code>nginx:1.27</code>.</li>
+<li>email « [INCIDENT] PodImageIntrouvable — demo/web-… » (agent) : cause « image introuvable », action <code>revenir_version_precedente</code>, bouton « Appliquer » avec l'image <code>nginx:1.27</code>. C'est le modèle qui donne cette version, lue dans l'historique des révisions ; le code vérifie seulement qu'elle a déjà tourné.</li>
 </ul>
 <label class="etape"><input type="checkbox"><span>Cliquer sur « Appliquer » et suivre la résolution</span></label>
 <div class="bloc"><pre><code>kubectl -n demo get pods -w             # les nouveaux pods démarrent en nginx:1.27

@@ -11,12 +11,17 @@ from . import config, llm
 # tant que le module est désactivé, l'agent du TP1 ne les charge pas.
 
 METHODE = """Tu es un ingénieur SRE d'astreinte. Une alerte vient de se déclencher sur un cluster Kubernetes.
-Tu ne connais que l'alerte : va chercher les faits avec tes outils, en lecture seule. Méthode :
-1. Commence par le pod de l'alerte, puis suis les indices : dernier arrêt, événements, logs, historique du Deployment.
-2. Demande un ou plusieurs outils à la fois. N'appelle pas deux fois le même outil avec les mêmes arguments.
-3. Image introuvable (ImagePullBackOff, ErrImagePull) : consulte TOUJOURS l'historique du Deployment (révisions ou ReplicaSets)
-   avant de conclure, pour lire l'image de la version précédente. Ne cite jamais une version que tu n'as pas lue.
-4. Arrête-toi dès que la cause est prouvée. Réponds alors sans appeler d'outil, EN FRANÇAIS, en deux phrases : la cause et la preuve.
+Tu ne connais que l'alerte : va chercher les faits avec tes outils, en lecture seule.
+1. CONSTATER : décris le pod de l'alerte (état, dernier arrêt, événements).
+2. PROUVER, selon ce que tu constates. Demande les outils utiles ensemble, dans le même tour :
+   - image introuvable (ImagePullBackOff, ErrImagePull) → l'historique du Deployment (révisions ou ReplicaSets) : quelle version
+     fonctionnait avant ? Ne cite jamais une version que tu n'as pas lue ;
+   - OOMKilled → la mémoire du conteneur (limite, commande lancée, pic mesuré) ET ses logs : de combien a-t-il vraiment besoin ?
+   - conteneur qui plante (Error, CrashLoopBackOff) → les logs du conteneur arrêté, puis l'historique si une version vient de changer ;
+   - pod Pending → les événements, puis l'objet en cause : volume, quota, nœud.
+3. CONCLURE dès que la cause est prouvée. N'appelle pas deux fois le même outil avec les mêmes arguments.
+   Réponds alors sans appeler d'outil, EN FRANÇAIS, en trois phrases : la cause, la preuve, et la valeur utile pour corriger
+   (version précédente, mémoire nécessaire…) avec le fait dont elle vient.
    Ta réponse commence par « CONCLUSION : » et ne contient pas ta réflexion."""
 
 TEXTE_MAX = 3000      # caractères gardés par résultat d'outil
@@ -52,14 +57,38 @@ def recuperer_appels(message, noms: set[str]):
     return AIMessage("", tool_calls=appels) if appels else message
 
 
+# Les vérifications qu'un ingénieur ne saute pas : (ce que le pod montre, outils qui répondent, trace d'un appel, ce qui manque)
+VERIFICATIONS = [
+    ("ImagePullBackOff|ErrImagePull", {"historique_deployment", "resources_list"}, "historique|ReplicaSet",
+     "l'historique du Deployment, pour connaître la dernière version qui fonctionnait"),
+    ("OOMKilled", {"memoire_pod"}, "memoire_pod", "la mémoire du conteneur : limite, commande lancée, pic mesuré"),
+    ("OOMKilled|CrashLoopBackOff", {"logs_pod", "pods_log"}, "logs_pod|pods_log", "les logs du conteneur qui s'est arrêté"),
+]
+
+
+def verifications_oubliees(messages: list, noms: set[str]) -> list[str]:
+    """Ce que le modèle aurait dû vérifier avant de conclure, si un outil du serveur MCP le permet."""
+    lu = "\n".join(texte_de(m.content) for m in messages if m.type == "tool")
+    demandes = "\n".join(f"{a['name']} {a['args']}" for m in messages for a in getattr(m, "tool_calls", None) or [])
+    return [manque for constat, outils, appel, manque in VERIFICATIONS
+            if re.search(constat, lu) and noms & outils and not re.search(appel, demandes)]
+
+
 def construire_graphe(moteur, outils):
     """La boucle ReAct : START → modele ⇄ outils → END."""
+    from langchain_core.messages import HumanMessage
     from langgraph.graph import END, START, MessagesState, StateGraph
     from langgraph.prebuilt import ToolNode
     llm_outille, noms = moteur.bind_tools(outils), {t.name for t in outils}
 
     async def appeler_modele(etat: MessagesState) -> dict:
-        return {"messages": [recuperer_appels(await llm_outille.ainvoke(etat["messages"]), noms)]}
+        reponse = recuperer_appels(await llm_outille.ainvoke(etat["messages"]), noms)
+        if not reponse.tool_calls and (oublis := verifications_oubliees(etat["messages"], noms)):
+            # une consigne s'oublie : le code la rappelle, le modèle choisit l'outil et lit la réponse lui-même
+            relance = [*etat["messages"], reponse, HumanMessage("Avant de conclure, il te manque : " + " ; ".join(oublis)
+                                                                + ". Appelle les outils qui le donnent, puis conclus.")]
+            reponse = recuperer_appels(await llm_outille.ainvoke(relance), noms)
+        return {"messages": [reponse]}
 
     def suite(etat: MessagesState) -> str:
         return "outils" if etat["messages"][-1].tool_calls else END
@@ -186,6 +215,10 @@ def observations(evenements: list[dict]) -> list[dict]:
     for e in reversed([e for e in evenements if e["type"] == "resultat"]):
         texte = e["texte"][:max(reste, 200)]
         reste -= len(texte)
+        try:
+            texte = json.loads(texte)      # un vrai objet, sans \\n ni \\" : bien moins de texte à lire pour le modèle
+        except ValueError:
+            pass                           # du texte simple (logs), ou un résultat coupé
         obs.append({"outil": e["outil"], "arguments": appels.get(e["id"], {}).get("arguments", {}), "resultat": texte})
     return obs[::-1]
 

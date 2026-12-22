@@ -11,6 +11,8 @@ SCENARIOS = {
                             "en_attente": {"raison": "ImagePullBackOff",
                                            "message": "Back-off pulling image \"nginx:9.99-nexiste-pas\""}}],
             "limites": {"web": {"memory": "64Mi"}},
+            "revisions": [{"revision": 1, "images": {"web": "nginx:1.27"}},
+                          {"revision": 2, "images": {"web": "nginx:9.99-nexiste-pas"}}],
             "evenements": ["Normal Scheduled: Successfully assigned demo/web-6c8d9-q7xkz",
                            "Warning Failed: Failed to pull image \"nginx:9.99-nexiste-pas\": not found",
                            "Warning Failed: Error: ErrImagePull", "Normal BackOff: Back-off pulling image"],

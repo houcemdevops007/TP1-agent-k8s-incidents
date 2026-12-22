@@ -76,18 +76,37 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
     }
 
 
-def images_precedentes(namespace: str, deployment: str) -> dict | None:
-    """Images de la révision précédente du Deployment (pour un retour arrière)."""
+def revisions(namespace: str, deployment: str) -> list[dict]:
+    """Révisions gardées par Kubernetes, de la plus ancienne à l'actuelle (comme kubectl rollout history)."""
     dep = _apps().read_namespaced_deployment(deployment, namespace)
     sel = ",".join(f"{k}={v}" for k, v in (dep.spec.selector.match_labels or {}).items())
     rss = [
         rs for rs in _apps().list_namespaced_replica_set(namespace, label_selector=sel).items
         if any(r.kind == "Deployment" and r.name == deployment for r in rs.metadata.owner_references or [])
     ]
-    rss.sort(key=lambda rs: int((rs.metadata.annotations or {}).get("deployment.kubernetes.io/revision", 0)))
-    if len(rss) < 2:
-        return None
-    return {c.name: c.image for c in rss[-2].spec.template.spec.containers}
+    revs = [{"revision": int((rs.metadata.annotations or {}).get("deployment.kubernetes.io/revision", 0)),
+             "images": {c.name: c.image for c in rs.spec.template.spec.containers}} for rs in rss]
+    return sorted(revs, key=lambda r: r["revision"])
+
+
+def images_precedentes(namespace: str, deployment: str) -> dict | None:
+    """Images de la révision juste avant l'actuelle (outil d'écriture du serveur MCP, TP2)."""
+    revs = revisions(namespace, deployment)
+    return revs[-2]["images"] if len(revs) > 1 else None
+
+
+def verifier_version(parametres: dict, revs: list[dict]) -> dict:
+    """La version est choisie par le MODÈLE ; le code vérifie seulement qu'elle a déjà tourné dans ce Deployment."""
+    images = parametres.get("images") or parametres.get("image") or {}
+    voulues = {str(i).strip() for i in (images.values() if isinstance(images, dict) else images if isinstance(images, list) else [images])}
+    if not voulues:
+        raise ActionRefusee("le modèle propose un retour arrière sans dire vers quelle version")
+    *anciennes, actuelle = revs or [{"images": {}}]
+    for rev in reversed(anciennes):
+        if voulues <= set(rev["images"].values()) and rev["images"] != actuelle["images"]:
+            return rev["images"]
+    connues = sorted({i for r in anciennes for i in r["images"].values()})
+    raise ActionRefusee(f"version {', '.join(sorted(voulues))} absente de l'historique du Deployment (connues : {', '.join(connues) or 'aucune'})")
 
 
 # ---------------------------------------------------------------- actions
@@ -131,6 +150,9 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
         conteneur = parametres.get("conteneur") or faits["conteneurs"][0]["nom"]
         if conteneur not in faits["limites"]:
             raise ActionRefusee(f"conteneur inconnu : {conteneur}")
+        actuelle = (faits["limites"][conteneur] or {}).get("memory", "")
+        if re.fullmatch(r"\d+(Mi|Gi)", actuelle) and mi <= _memoire_mi(actuelle):
+            raise ActionRefusee(f"{mi}Mi n'augmente pas la limite actuelle ({actuelle})")
         return {"memoire": f"{mi}Mi", "conteneur": conteneur}
     if action == "ajuster_replicas":
         n = int(parametres.get("replicas", -1))
@@ -138,10 +160,8 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
             raise ActionRefusee(f"replicas doit être entre 1 et {r['replicas_max']}")
         return {"replicas": n}
     if action == "revenir_version_precedente":
-        images = images_precedentes(faits["namespace"], faits["deployment"])
-        if not images:
-            raise ActionRefusee("aucune révision précédente")
-        return {"images": images}
+        revs = faits.get("revisions") or revisions(faits["namespace"], faits["deployment"])
+        return {"images": verifier_version(parametres, revs)}
     return {}
 
 
