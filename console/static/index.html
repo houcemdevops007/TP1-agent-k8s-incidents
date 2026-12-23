@@ -695,7 +695,7 @@ const COULEURS = {en_analyse:"var(--bleu)", ouvert:"#c27c0e", action_appliquee:"
 const ACTIONS = ["redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune"];
 const ETAPES = {alerte_recue:["Alerte reçue","var(--bleu)"], faits_collectes:["Faits collectés","var(--bleu)"], faits_incomplets:["Faits incomplets","#c27c0e"],
   enquete_tour:["Enquête MCP","var(--violet)"], enquete_terminee:["Enquête terminée","var(--violet)"], enquete_impossible:["Enquête MCP impossible","#c27c0e"],
-  runbooks_cherches:["Runbooks cherchés (RAG)","var(--bleu)"], runbooks_indisponibles:["Runbooks indisponibles","#c27c0e"],
+  suivi_indisponible:["Non envoyé à Langfuse","#c27c0e"], runbooks_cherches:["Runbooks cherchés (RAG)","var(--bleu)"], runbooks_indisponibles:["Runbooks indisponibles","#c27c0e"],
   diagnostic:["Diagnostic du modèle","var(--violet)"], diagnostic_impossible:["Diagnostic impossible","var(--rouge)"], garde_fous:["Garde-fous","var(--ambre)"],
   email_envoye:["Email envoyé","var(--doux)"], email_echec:["Email non envoyé","var(--rouge)"], approuvee:["Approuvée","var(--vert)"],
   refusee:["Refusée par un humain","#7a8791"], action_appliquee:["Action appliquée","var(--violet)"], action_echec:["Échec de l'action","var(--rouge)"],
@@ -991,7 +991,7 @@ async function ouvrirIncident(id, silencieux) {
       <button class="bouton petit" type="button" id="f-avis">Enregistrer l'avis</button> <span class="maj">alimente le jeu d'évaluation (TP3, Langfuse)</span>
       <div class="message" id="f-avis-message" role="status"></div></div>
     <h3>Outils des autres TP</h3>
-    <div class="boutons"><button class="bouton petit" type="button" id="f-rag">Runbooks pertinents (RAG)</button><button class="bouton petit" type="button" id="f-comparer">Comparer sans et avec runbooks</button><button class="bouton petit" type="button" id="f-enquete">Poser une question libre (Enquête MCP)</button>${t.enquete && t.faits ? `<button class="bouton petit" type="button" id="f-sansmcp">Refaire le diagnostic sans MCP</button>` : ""}<button class="bouton petit" type="button" id="f-anomalies">Score d'anomalie du namespace (TP4)</button></div>
+    <div class="boutons">${/^https?:\/\//.test((t.langfuse || {}).url || "") ? `<a class="bouton petit" id="f-langfuse" href="${esc(t.langfuse.url)}" target="_blank" rel="noopener">Ouvrir la trace dans Langfuse</a>` : ""}<button class="bouton petit" type="button" id="f-rag">Runbooks pertinents (RAG)</button><button class="bouton petit" type="button" id="f-comparer">Comparer sans et avec runbooks</button><button class="bouton petit" type="button" id="f-enquete">Poser une question libre (Enquête MCP)</button>${t.enquete && t.faits ? `<button class="bouton petit" type="button" id="f-sansmcp">Refaire le diagnostic sans MCP</button>` : ""}<button class="bouton petit" type="button" id="f-anomalies">Score d'anomalie du namespace (TP4)</button></div>
     <div id="f-outils"></div>
     <details class="repli"><summary>${/"enquete":/.test(t.message || "") ? "Faits collectés par le code (garde-fous et repli, non envoyés au modèle)" : "Faits collectés envoyés au modèle"}</summary><pre class="prompt">${esc(JSON.stringify(t.faits || {}, null, 2))}</pre></details>
     <details class="repli"><summary>Prompt système (${esc(t.modele || "?")}, température ${esc(t.temperature ?? "?")})</summary><pre class="prompt">${esc(t.prompt_systeme || "–")}</pre></details>
@@ -1522,7 +1522,7 @@ const CHAMPS = {
   mcp: [["url", "Adresse du serveur MCP (…/mcp)"]],
   enqueteur: [["url", "Adresse du service enquêteur"]],
   rag: [["hote", "Hôte PostgreSQL"], ["port", "Port"], ["base", "Base"], ["utilisateur", "Utilisateur"], ["modele_embedding", "Modèle d'embedding"], ["ollama_url", "Ollama pour les embeddings (vide = celui de l'agent)"]],
-  langfuse: [["url", "Adresse de Langfuse"], ["dataset", "Nom du dataset"]],
+  langfuse: [["url", "Adresse de Langfuse"], ["candidat", "Votre identifiant (filtre User ID)"], ["incidents", "Envoyer les vrais incidents de l'agent"], ["dataset", "Nom du dataset"]],
   mlflow: [["url", "Adresse de MLflow"], ["experience", "Votre expérience (tp4-<candidat>)"], ["modele", "Modèle enregistré (vide = tous)"]],
   anomalies: [["url", "Adresse du service d'anomalies"]],
   argo: [["url", "Adresse d'Argo Workflows"], ["namespace", "Namespace des workflows"]],
@@ -1597,7 +1597,7 @@ async function chargerIntegrations() {
   const r = await api("/api/integrations");
   $("#integ").innerHTML = r.integrations.map((x) => {
     const st = x.ok === true ? etiquette("Appliquee", "connecté") : x.ok === false ? etiquette("critical", "injoignable") : etiquette("info", "non configuré");
-    const champs = (CHAMPS[x.id] || []).map(([c, l]) => `<label class="champ"><span>${esc(l)}</span><input type="text" data-i="${x.id}" data-c="${c}" value="${esc(x.config[c] ?? "")}"></label>`).join("");
+    const champs = (CHAMPS[x.id] || []).map(([c, l]) => x.id === "langfuse" && c === "incidents" ? `<label class="champ"><span>${esc(l)}</span><select data-i="langfuse" data-c="incidents">${["non", "oui"].map((o) => `<option ${o === x.config[c] ? "selected" : ""}>${o}</option>`).join("")}</select></label>` : `<label class="champ"><span>${esc(l)}</span><input type="text" data-i="${x.id}" data-c="${c}" value="${esc(x.config[c] ?? "")}"></label>`).join("");
     const secrets = (SECRETS_I[x.id] || []).map(([c, l]) => `<label class="champ"><span>${esc(l)} ${x.secrets[c] ? `<span class="secret-ok">enregistrée</span>` : ""}</span><input type="password" data-is="${x.id}" data-c="${c}" autocomplete="new-password" placeholder="laisser vide pour ne pas changer"></label>`).join("");
     let extra = "";
     if (x.id === "mcp" && x.outils) extra = `<div class="cadre-table"><table><thead><tr><th>Outil</th><th>Type</th></tr></thead><tbody>${x.outils.map((o) => `<tr><td><b class="mono">${esc(o.nom)}</b><span class="sous">${esc(o.description)}${o.parametres.length ? ` · (${esc(o.parametres.join(", "))})` : ""}</span></td><td>${o.lecture_seule ? etiquette("info", "lecture") : etiquette("warning", "écriture")}</td></tr>`).join("")}</tbody></table></div>

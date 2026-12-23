@@ -403,7 +403,7 @@ def test_integrations_enregistrement(plus):
                                               "secrets": {"langfuse": {"cle_secrete": "sk"}, "pirate": {"a": "b"}}})
     assert r.status_code == 200
     conf = json.loads(core.cms["agent-ia-integrations"]["integrations.json"])
-    assert conf["langfuse"] == {"url": "http://outils:3000", "dataset": "agent-ia-incidents"} and "pirate" not in conf
+    assert conf["langfuse"] == {"url": "http://outils:3000", "candidat": "", "incidents": "non", "dataset": "agent-ia-incidents"} and "pirate" not in conf
     assert core.secrets["agent-ia-integrations"] == {"langfuse.cle_secrete": "sk"}
     conf2, secrets = web._integrations()
     assert secrets == {"langfuse": {"cle_secrete": "sk"}} and conf2["mcp"]["url"].endswith("/mcp")

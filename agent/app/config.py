@@ -45,7 +45,8 @@ FICHIER_REGLAGES = os.environ.get("FICHIER_REGLAGES", "/etc/agent/reglages.json"
 # Secrets (clé d'API du LLM, mot de passe SMTP) : un fichier par clé, monté depuis le Secret agent-ia-secrets
 # (écrit par la console, page Paramètres). À défaut, variable d'environnement.
 DOSSIER_SECRETS = os.environ.get("DOSSIER_SECRETS", "/etc/agent-secrets")
-SECRETS = {"llm_cle": "LLM_CLE_API", "smtp_mot_de_passe": "SMTP_MOT_DE_PASSE", "rag_mot_de_passe": "RAG_MOT_DE_PASSE"}
+SECRETS = {"llm_cle": "LLM_CLE_API", "smtp_mot_de_passe": "SMTP_MOT_DE_PASSE", "rag_mot_de_passe": "RAG_MOT_DE_PASSE",
+           "langfuse_cle_publique": "LANGFUSE_PUBLIC_KEY", "langfuse_cle_secrete": "LANGFUSE_SECRET_KEY"}
 # RAG du TP3 : la connexion vient de la carte RAG de la console (page Intégrations), montée à côté des réglages
 FICHIER_INTEGRATIONS = os.environ.get("FICHIER_INTEGRATIONS", "/etc/agent/integrations.json")
 RAG_DEFAUTS = {"hote": "pgvector.agent-ia.svc", "port": "5432", "base": "rag", "utilisateur": "rag",
@@ -121,3 +122,8 @@ def integration_rag() -> dict:
     """Connexion à la base des runbooks : valeurs par défaut, remplacées par celles de la carte RAG."""
     carte = _carte("rag")
     return {**RAG_DEFAUTS, **{k: v for k, v in carte.items() if k in RAG_DEFAUTS and v}}
+
+
+def integration_langfuse() -> dict:
+    """Carte Langfuse : adresse, identifiant du candidat, et « incidents » = oui pour envoyer les vrais incidents."""
+    return {"url": "", "candidat": "", "incidents": "non", **{k: str(v) for k, v in _carte("langfuse").items() if v}}

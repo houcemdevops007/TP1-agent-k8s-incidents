@@ -66,8 +66,11 @@ spec:
           projected:
             sources:
               - secret: {name: agent-ia-secrets, optional: true}
-              # TP3 : du Secret des intégrations, l'agent ne reçoit QUE le mot de passe de la base des runbooks
+              # TP3 : du Secret des intégrations, l'agent ne reçoit que le mot de passe des runbooks et les clés Langfuse
               - secret:
                   name: agent-ia-integrations
                   optional: true
-                  items: [{key: rag.mot_de_passe, path: rag_mot_de_passe}]
+                  items:
+                    - {key: rag.mot_de_passe, path: rag_mot_de_passe}
+                    - {key: langfuse.cle_publique, path: langfuse_cle_publique}
+                    - {key: langfuse.cle_secrete, path: langfuse_cle_secrete}

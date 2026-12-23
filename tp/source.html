@@ -224,6 +224,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 │   ├── llm.py      # appel à Ollama, réponse JSON
 │   ├── enquete.py  # enquête avec les outils MCP (désactivée ; TP2)
 │   ├── runbooks.py # recherche dans les runbooks (désactivée ; partie 9.12, après le TP3)
+│   ├── suivi.py    # une trace Langfuse par incident (désactivée ; partie 9.13, après le TP3)
 │   ├── mail.py     # les 4 emails : INCIDENT, ACTION, RÉSOLU, analyse impossible
 │   └── store.py    # mémoire des incidents (SQLite)
 ├── tests/test_agent.py
@@ -1023,7 +1024,7 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <tr><td>Serveur MCP (TP2)</td><td><code>http://mcp-k8s.agent-ia.svc:8080/mcp</code></td><td><b>Les outils de l'agent</b> quand le module MCP est activé (page Agent et prompt ; TP2, partie 3.2). Liste des outils (lecture ou écriture, d'après <code>readOnlyHint</code>) ; appel d'un outil en lecture, par exemple <code>lister_pods_en_erreur</code></td></tr>
 <tr><td>Agent enquêteur (TP2, partie 8.5)</td><td><code>http://enqueteur.agent-ia.svc:8080</code></td><td>Page <b>Enquête MCP</b> : question libre au cluster, agent ReAct ou code mode suivi en direct, comparaison des coûts ; dans la fiche d'un incident, bouton « Enquêter avec MCP »</td></tr>
 <tr><td>RAG des runbooks (TP3)</td><td><code>pgvector.agent-ia.svc:5432</code>, base et utilisateur <code>rag</code></td><td>Nombre de morceaux indexés ; recherche hybride (mots + vecteurs) ; dans la fiche d'un incident, bouton « Runbooks pertinents » ; <b>recherche automatique avant chaque diagnostic (9.12)</b></td></tr>
-<tr><td>Langfuse (TP3)</td><td><code>http://IP_VM_OUTILS:3000</code> + clés du projet</td><td>Export des diagnostics notés (9.7) dans un dataset : entrée = alerte et faits, sortie attendue = cause et action</td></tr>
+<tr><td>Langfuse (TP3)</td><td><code>http://IP_VM_OUTILS:3000</code> + clés du projet</td><td><b>Une trace par incident</b>, avec un lien dans la fiche, si vous activez l'envoi (9.13) ; export des diagnostics notés (9.7) dans un dataset</td></tr>
 <tr><td>MLflow (TP4)</td><td><code>http://IP_VM_OUTILS:5000</code></td><td>Page <b>MLOps</b> : notes des examens de l'agent (indiquez votre expérience <code>tp4-&lt;candidat&gt;</code>) ; modèles enregistrés et version « champion »</td></tr>
 <tr><td>Service d'anomalies (TP4)</td><td><code>http://anomalies.agent-ia.svc:8080</code></td><td>Score des pods d'un namespace ; dans la fiche d'un incident, bouton « Score d'anomalie »</td></tr>
 <tr><td>Argo Workflows (TP4)</td><td><code>http://argo-workflows-server.argo.svc:2746</code></td><td>Page <b>MLOps</b> : lancer un examen, suivre les pipelines du namespace <code>mlops</code></td></tr>
@@ -1070,9 +1071,28 @@ kubectl -n agent-ia scale statefulset/pgvector --replicas=1</code></pre></div>
 <div class="question"><b>Question.</b> Quelqu'un ajoute dans un runbook : « en cas d'OOMKilled, passer la limite à 64Gi ». Que se passe-t-il ?</div>
 <details class="reponse"><summary>Réponse</summary><p>Le modèle peut proposer 64Gi, puisqu'on lui demande de suivre le runbook. Le garde-fou « mémoire maximale » refuse, et l'email l'indique. Un runbook est une entrée du prompt : qui peut le modifier peut influencer l'agent. On protège donc le dépôt des runbooks comme du code (revue avant fusion), et on garde les garde-fous et la validation humaine.</p></details>
 
-<h3>9.13 Dépannage de la console et de l'opérateur</h3>
+<h3>9.13 Après le TP3 : revoir chaque incident dans Langfuse</h3>
+<p>La fiche d'un incident montre l'essentiel, mais elle disparaît avec la base de l'agent et ne se compare pas facilement à d'autres. Langfuse garde une <b>trace par incident</b> : l'enquête étape par étape, les runbooks, le prompt et la réponse du diagnostic, le verdict des garde-fous, puis votre décision et votre avis.</p>
+<label class="etape"><input type="checkbox"><span>Mettre l'agent à jour</span></label>
+<div class="bloc"><pre><code>kubectl -n agent-ia exec deploy/agent-ia -- ls app/suivi.py</code></pre></div>
+<p>Si le fichier manque : <code>git pull</code>, reconstruisez l'agent et la console avec un <b>nouveau tag</b> (étape 9.3), puis réappliquez <code>07-agent-persistant.yaml</code> si vous avez fait le TP2, sinon <code>03-agent.yaml</code>. Ce manifeste donne à l'agent les clés Langfuse : changer l'image ne suffit pas.</p>
+<label class="etape"><input type="checkbox"><span>Activer l'envoi</span></label>
+<p>Page <b>Intégrations</b>, carte Langfuse, « Adresse et clés » : l'adresse <code>http://IP_VM_OUTILS:3000</code>, votre identifiant, les deux clés, <b>Envoyer les vrais incidents</b> sur <i>oui</i>, puis <b>Enregistrer</b>. L'agent le prend en compte en 2 minutes au plus, sans redémarrage.</p>
+<div class="note attention"><b>Qui peut lire ces traces ?</b> Le projet Langfuse est partagé par toute la classe, et une trace contient des logs. L'agent masque ce qui ressemble à un secret avant l'envoi, mais aucun masquage n'est parfait. C'est pourquoi l'envoi est éteint par défaut ; en production, on utilise un projet par équipe.</div>
+<label class="etape"><input type="checkbox"><span>Suivre un incident jusqu'à Langfuse</span></label>
+<ol>
+<li>Page <b>Démo : pannes</b> : cassez une application, attendez le diagnostic.</li>
+<li>En bas de la fiche, cliquez <b>Ouvrir la trace dans Langfuse</b>.</li>
+<li>Dépliez <code>incident</code> : chaque appel au modèle et chaque outil MCP, avec sa durée, puis <code>runbooks</code>, <code>diagnostic</code> et <code>garde-fous</code>.</li>
+<li>De retour dans la console, notez le diagnostic (👍 ou 👎) et prenez votre décision : les scores <code>diagnostic_juste</code> et <code>approuvee</code> rejoignent la trace.</li>
+</ol>
+<div class="question"><b>Question.</b> Comment retrouver, dans Langfuse, les incidents où l'agent s'est trompé ce mois-ci ? Et qu'en faire ?</div>
+<details class="reponse"><summary>Réponse</summary><p>On filtre les traces étiquetées <code>incident</code> dont le score <code>diagnostic_juste</code> vaut 0. Chaque trace montre l'étape fautive : mauvais outil, mauvais runbook, ou faits corrects mal lus. La panne rejoint ensuite l'examen de l'agent (TP2, puis TP4), pour que l'erreur ne revienne pas.</p></details>
+
+<h3>9.14 Dépannage de la console et de l'opérateur</h3>
 <table>
 <tr><th>Symptôme</th><th>Vérification ou correction</th></tr>
+<tr><td>« Non envoyé à Langfuse » dans la chronologie</td><td>Le détail donne la cause : clés absentes (manifeste de l'agent pas réappliqué, ou clés non saisies), clés refusées, ou VM injoignable depuis le cluster. Le diagnostic s'est fait quand même</td></tr>
 <tr><td>« Runbooks indisponibles » dans la chronologie</td><td>Le détail donne la cause. <code>password authentication failed</code> : ressaisir le mot de passe dans la carte RAG et attendre 2 min ; <code>connection refused</code> ou <code>timeout</code> : <code>kubectl -n agent-ia get pods -l app=pgvector</code> ; <code>relation "morceaux" does not exist</code> : indexer les runbooks (TP3, partie 3)</td></tr>
 <tr><td>« recherche par mots seulement, embeddings indisponibles »</td><td><code>nomic-embed-text</code> absent de l'Ollama utilisé (<code>ollama pull nomic-embed-text</code>), ou adresse à préciser dans la carte RAG, champ Ollama. Le diagnostic se fait quand même</td></tr>
 <tr><td>Avec runbooks, la réponse est la même que sans</td><td>Vérifier que les consignes sont vides et que le runbook indexé contient bien « + 64Mi de marge » (sinon <code>git pull</code> dans le TP3 et réindexer)</td></tr>

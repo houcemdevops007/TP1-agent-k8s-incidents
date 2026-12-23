@@ -1,8 +1,8 @@
 diff --git a/agent/app/k8s.py b/agent/app/k8s.py
-index bb59bb7..98d0a4d 100644
+index 4af5871..a2d0511 100644
 --- a/agent/app/k8s.py
 +++ b/agent/app/k8s.py
-@@ -35,6 +35,40 @@ def deployment_du_pod(namespace: str, pod) -> str | None:
+@@ -36,6 +36,40 @@ def deployment_du_pod(namespace: str, pod) -> str | None:
      return None
  
  
@@ -43,7 +43,7 @@ index bb59bb7..98d0a4d 100644
  def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS) -> dict:
      """Faits observés par le code (jamais inventés par le LLM)."""
      pod = _core().read_namespaced_pod(nom, namespace)
-@@ -42,7 +76,7 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
+@@ -43,7 +77,7 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
      for st in pod.status.container_statuses or []:
          c = {"nom": st.name, "image": st.image, "pret": st.ready, "redemarrages": st.restart_count}
          if st.state and st.state.waiting:
@@ -52,7 +52,7 @@ index bb59bb7..98d0a4d 100644
          if st.last_state and st.last_state.terminated:
              t = st.last_state.terminated
              c["dernier_arret"] = {"raison": t.reason, "code_sortie": t.exit_code}
-@@ -71,8 +105,8 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
+@@ -72,8 +106,8 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
          "deployment": deployment_du_pod(namespace, pod),
          "conteneurs": conteneurs,
          "limites": limites,
@@ -64,7 +64,7 @@ index bb59bb7..98d0a4d 100644
  
  
 diff --git a/agent/app/llm.py b/agent/app/llm.py
-index 92101f7..a2440c6 100644
+index 1db09c2..8c5a0ad 100644
 --- a/agent/app/llm.py
 +++ b/agent/app/llm.py
 @@ -21,6 +21,8 @@ On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQU
@@ -101,10 +101,10 @@ index 0b8eb44..76227ba 100644
          f"<li>{_e(c['nom'])} — redémarrages : {c['redemarrages']}"
          f"{' — ' + _e(c['en_attente']['raison']) if c.get('en_attente') else ''}"
 diff --git a/agent/app/main.py b/agent/app/main.py
-index d0b6584..b50ce34 100644
+index 42e07fb..c92e1bd 100644
 --- a/agent/app/main.py
 +++ b/agent/app/main.py
-@@ -209,6 +209,13 @@ def analyser(empreinte: str, alerte: dict) -> None:
+@@ -216,6 +216,13 @@ def _analyser(inc: store.Incident, alerte: dict, s: suivi.Suivi) -> None:
      except (k8s.ActionRefusee, ValueError, TypeError) as e:
          d["refus"] = str(e)
          inc.noter("garde_fous", f"refusée : {e}")
@@ -117,7 +117,7 @@ index d0b6584..b50ce34 100644
 +            d["refus"] = "contenu suspect dans les faits (injection de prompt possible) : action bloquée, vérification humaine"
      d["deployment"] = faits.get("deployment")
      inc.diagnostic = d
-     if _resolu_entre_temps(inc):
+     s.etape("garde-fous", "guardrail", input={"action": d.get("action"), "parametres": d.get("parametres")}, output=d.get("refus") or "acceptée")
 diff --git a/agent/tests/test_securite.py b/agent/tests/test_securite.py
 new file mode 100644
 index 0000000..882add2

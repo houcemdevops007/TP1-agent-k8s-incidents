@@ -11,7 +11,7 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import config, enquete, k8s, llm, mail, runbooks, store
+from . import config, enquete, k8s, llm, mail, runbooks, store, suivi
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("agent")
@@ -23,6 +23,7 @@ async def cycle_de_vie(_app):
     r = config.reglages()
     log.info("agent prêt — modèle %s sur %s (API %s)", r["modele"], r["llm_url"], r["llm_api"])
     yield
+    suivi.fermer()
 
 
 app = FastAPI(title="Agent IA incidents Kubernetes", lifespan=cycle_de_vie)
@@ -104,7 +105,7 @@ def _chercher_runbooks(inc: store.Incident, faits: dict) -> list[dict]:
     return extraits
 
 
-def _enqueter(inc: store.Incident, alerte: dict) -> dict | None:
+def _enqueter(inc: store.Incident, alerte: dict, rappels: list | None = None) -> dict | None:
     """TP2 : le modèle cherche lui-même les faits avec les outils MCP. En cas d'échec, on garde ceux du code (TP1)."""
     r = config.reglages()
     if not r["mcp_actif"]:
@@ -123,7 +124,7 @@ def _enqueter(inc: store.Incident, alerte: dict) -> dict | None:
         _progresser(inc)
     try:
         cible = {"pod": inc.pod} if inc.objet == "Pod" else {"objet": inc.objet, "nom_objet": inc.pod}
-        res = enquete.mener({"nom": inc.alerte, "namespace": inc.namespace, **cible, **alerte.get("annotations", {})}, r, suivre)
+        res = enquete.mener({"nom": inc.alerte, "namespace": inc.namespace, **cible, **alerte.get("annotations", {})}, r, suivre, rappels)
     except Exception as e:
         log.warning("enquête MCP impossible : %s", e)
         inc.noter("enquete_impossible", f"{str(e)[:200]} — diagnostic avec les faits collectés par le code")
@@ -160,6 +161,11 @@ def _resolu_entre_temps(inc: store.Incident) -> bool:
 
 def analyser(empreinte: str, alerte: dict) -> None:
     inc = store.lire(empreinte)
+    with suivi.incident(inc, config.reglages()["modele"]) as s:      # module Langfuse (TP3) : sans effet s'il est éteint
+        _analyser(inc, alerte, s)
+
+
+def _analyser(inc: store.Incident, alerte: dict, s: suivi.Suivi) -> None:
     try:
         faits = (k8s.faits_du_pod(inc.namespace, inc.pod, int(config.reglages()["lignes_logs"])) if inc.objet == "Pod"
                  else k8s.faits_d_un_objet(inc.objet, inc.namespace, inc.pod))
@@ -174,10 +180,12 @@ def analyser(empreinte: str, alerte: dict) -> None:
             faits["revisions"] = k8s.revisions(inc.namespace, faits["deployment"])
         except Exception as e:
             log.warning("historique du Deployment illisible : %s", e)
-    trace = inc.trace = {"faits": faits}
-    res = _enqueter(inc, alerte)                              # module MCP (TP2) : les faits que le modèle a cherchés
+    trace = inc.trace = {"faits": faits, **({"langfuse": s.lien} if s.lien else {})}
+    res = _enqueter(inc, alerte, s.rappels)                              # module MCP (TP2) : les faits que le modèle a cherchés
     vus = enquete.faits_pour_diagnostic(res, faits) if res else faits
     trace["runbooks"] = _chercher_runbooks(inc, faits)        # module RAG (TP3) : les règles de l'équipe
+    if trace["runbooks"]:
+        s.etape("runbooks", "retriever", output=trace["runbooks"])
     try:
         d = llm.diagnostiquer({"nom": inc.alerte, **alerte.get("annotations", {})}, vus, trace=trace,
                               runbooks=trace["runbooks"])
@@ -185,6 +193,7 @@ def analyser(empreinte: str, alerte: dict) -> None:
                                 f"({trace.get('duree_s', '?')} s, {len(trace.get('reponses', []))} appel(s) au modèle)")
     except Exception as e:
         log.error("diagnostic impossible : %s", e)
+        s.etape("diagnostic", "generation", model=trace.get("modele"), input=trace.get("message"), level="ERROR", status_message=str(e)[:300])
         inc.noter("diagnostic_impossible", str(e))
         if _resolu_entre_temps(inc):
             return
@@ -192,6 +201,8 @@ def analyser(empreinte: str, alerte: dict) -> None:
         _envoyer(inc, mail.analyse_impossible, str(e))
         store.sauver(inc)
         return
+    s.etape("diagnostic", "generation", model=trace.get("modele"), output=trace.get("reponses"), metadata={"duree_s": trace.get("duree_s")},
+            input=[{"role": "system", "content": trace.get("prompt_systeme")}, {"role": "user", "content": trace.get("message")}])
     calcul = str((d.get("parametres") or {}).get("calcul") or "")[:200]
     try:  # garde-fous : le code vérifie ce que propose le modèle
         d["parametres"] = k8s.valider(d.get("action", "aucune"), d.get("parametres") or {}, faits)
@@ -207,6 +218,8 @@ def analyser(empreinte: str, alerte: dict) -> None:
         inc.noter("garde_fous", f"refusée : {e}")
     d["deployment"] = faits.get("deployment")
     inc.diagnostic = d
+    s.etape("garde-fous", "guardrail", input={"action": d.get("action"), "parametres": d.get("parametres")}, output=d.get("refus") or "acceptée")
+    s.conclure(d)
     if _resolu_entre_temps(inc):
         return
     inc.etat = "ouvert"
@@ -237,6 +250,7 @@ def _executer(inc: store.Incident, par: str) -> str:
         raise HTTPException(400, "aucune action applicable")
     inc.decision = {"decision": "approuvee", "par": par, "raison": "", "t": time.time()}
     inc.noter("approuvee", f"par {par}")
+    suivi.noter(inc, "approuvee", 1)
     try:
         resultat = k8s.appliquer(d["action"], d["parametres"], inc.namespace, d["deployment"])
     except Exception as e:
@@ -288,6 +302,7 @@ def decider(empreinte: str, d: Decision, x_jeton_console: str | None = Header(de
     inc.etat = "refuse"
     inc.decision = {"decision": "refusee", "par": d.par, "raison": d.raison.strip(), "t": time.time()}
     inc.noter("refusee", f"par {d.par} : {d.raison.strip()}")
+    suivi.noter(inc, "approuvee", 0, d.raison.strip())
     store.sauver(inc)
     return {"etat": "refuse"}
 
@@ -304,6 +319,7 @@ def noter_diagnostic(empreinte: str, a: Avis, x_jeton_console: str | None = Head
     _verifier_jeton(x_jeton_console)
     inc = _incident_ou_404(empreinte)
     inc.avis = {**a.model_dump(), "t": time.time()}
+    suivi.noter(inc, "diagnostic_juste", (a.note + 1) / 2, a.vraie_cause)
     inc.noter("avis", ("👍" if a.note > 0 else "👎" if a.note < 0 else "neutre") + (f" — vraie cause : {a.vraie_cause}" if a.vraie_cause else ""))
     store.sauver(inc)
     return {"enregistre": True}

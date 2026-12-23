@@ -153,7 +153,7 @@ def session_mcp():
     return MultiServerMCPClient({"k8s": {"transport": "streamable_http", "url": config.adresse_mcp()}}).session("k8s")
 
 
-async def _boucle(alerte: dict, r: dict, noter) -> None:
+async def _boucle(alerte: dict, r: dict, noter, rappels: list | None = None) -> None:
     """Fait tourner le graphe et transmet chaque étape à noter(dict)."""
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
     from langgraph.errors import GraphRecursionError
@@ -164,7 +164,7 @@ async def _boucle(alerte: dict, r: dict, noter) -> None:
         depart = {"messages": [SystemMessage(methode(r)), HumanMessage("ALERTE:\n" + json.dumps(alerte, ensure_ascii=False))]}
         try:
             # un tour = un passage dans « modele » et un dans « outils »
-            async for etat in graphe.astream(depart, config={"recursion_limit": 2 * tours}, stream_mode="values"):
+            async for etat in graphe.astream(depart, config={"recursion_limit": 2 * tours, "callbacks": rappels or []}, stream_mode="values"):
                 for m in etat["messages"][vus:]:
                     if isinstance(m, AIMessage) and m.tool_calls:
                         for a in m.tool_calls:
@@ -180,8 +180,9 @@ async def _boucle(alerte: dict, r: dict, noter) -> None:
             noter({"type": "limite", "etapes": tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni
 
 
-def mener(alerte: dict, r: dict, suivre=lambda evenements: None) -> dict:
+def mener(alerte: dict, r: dict, suivre=lambda evenements: None, rappels: list | None = None) -> dict:
     """L'enquête complète. suivre(evenements) est appelée à chaque étape (la console l'affiche en direct).
+    rappels : observateurs LangChain (Langfuse, voir suivi.py).
 
     Retour : {"evenements", "observations", "resume", "tours", "duree_s", "erreur"}. Lève une exception si l'enquête
     n'a rien rapporté : main.py revient alors aux faits collectés par le code, comme au TP1."""
@@ -193,7 +194,7 @@ def mener(alerte: dict, r: dict, suivre=lambda evenements: None) -> dict:
 
     async def limitee():
         async with asyncio.timeout(config.MCP_DUREE_MAX_S):
-            await _boucle(alerte, r, noter)
+            await _boucle(alerte, r, noter, rappels)
     try:
         asyncio.run(limitee())
     except Exception as e:

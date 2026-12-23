@@ -7,6 +7,8 @@ langchain-openai==1.8.11
 mcp==1.30.0
 # TP3 : recherche dans les runbooks
 psycopg[binary]==3.3.10
+# TP3 : une trace par incident
+langfuse==5.3.0
 # TP1
 fastapi==0.168.3
 uvicorn==0.58.0

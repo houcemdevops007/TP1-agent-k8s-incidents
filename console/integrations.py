@@ -25,7 +25,7 @@ DEFAUTS = {
     "enqueteur": {"url": "http://enqueteur.agent-ia.svc:8080"},
     "rag": {"hote": "pgvector.agent-ia.svc", "port": "5432", "base": "rag", "utilisateur": "rag",
             "modele_embedding": "nomic-embed-text", "ollama_url": ""},
-    "langfuse": {"url": "", "dataset": "agent-ia-incidents"},
+    "langfuse": {"url": "", "candidat": "", "incidents": "non", "dataset": "agent-ia-incidents"},
     "mlflow": {"url": "", "experience": "", "modele": ""},
     "anomalies": {"url": "http://anomalies.agent-ia.svc:8080"},
     "argo": {"url": "http://argo-workflows-server.argo.svc:2746", "namespace": "mlops"},
@@ -187,7 +187,8 @@ def _etat_un(nom: str, conf: dict, secrets: dict) -> dict:
             _get_json(f"{c['url'].rstrip('/')}/api/public/health")
             cles = all(base["secrets"].values())
             return {**base, "ok": True, "lien": c["url"],
-                    "detail": "en ligne" + ("" if cles else " — clés API manquantes pour l'export")}
+                    "detail": "en ligne" + ("" if cles else " — clés API manquantes")
+                    + (" ; vrais incidents envoyés par l'agent" if cles and c["incidents"] == "oui" else "")}
         if nom == "mlflow":
             d = _get_json(f"{c['url'].rstrip('/')}/api/2.0/mlflow/registered-models/search",
                           params={"max_results": 20})
