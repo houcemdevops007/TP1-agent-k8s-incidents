@@ -1058,7 +1058,7 @@ kubectl get crd configurationagents.agent-ia.efi-academy.com -o yaml | grep -c "
 <div class="bloc"><pre><code>kubectl -n agent-ia get confagent                    # colonne RUNBOOKS = true
 kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json | grep -o '"rag[^,}]*'</code></pre></div>
 <ul>
-<li><b>Fiche de l'incident</b> : une étape « Runbooks cherchés (RAG) » dans la chronologie, puis « Runbooks utilisés » sous le diagnostic. ✓ marque les extraits du runbook suivi ; dépliez-les pour lire ce que le modèle a lu.</li>
+<li><b>Fiche de l'incident</b> : une étape « Runbooks cherchés (RAG) » dans la chronologie, puis « Extraits de runbooks trouvés » sous le diagnostic. ✓ marque les extraits du runbook suivi ; dépliez-les pour lire ce que le modèle a lu. Les autres sont normaux : la recherche renvoie toujours le nombre d'extraits demandé, même s'il n'y a qu'un ou deux documents pertinents.</li>
 <li><b>Email</b> : la rubrique « Runbooks de l'équipe » donne le runbook suivi et les extraits consultés.</li>
 <li>Bouton <b>Comparer sans et avec runbooks</b>, en bas de la fiche : il rejoue les deux diagnostics sur les faits de <i>cet</i> incident, sans rien appliquer.</li>
 </ul>

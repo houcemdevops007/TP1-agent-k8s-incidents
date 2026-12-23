@@ -980,7 +980,7 @@ async function ouvrirIncident(id, silencieux) {
     <p>Action proposée : <code>${esc(d.action || "–")}</code> ${d.parametres ? `<code>${esc(JSON.stringify(d.parametres))}</code>` : ""} · confiance ${esc(d.confiance ?? "–")}</p>
     ${d.refus ? `<div class="verdict non">Refusée par les garde-fous : ${esc(d.refus)}</div>` : ""}
     ${i.action_appliquee ? `<div class="verdict oui">Action appliquée : ${esc(i.action_appliquee)}</div>` : ""}
-    ${(t.runbooks || []).length ? `<h3>Runbooks utilisés</h3>${blocRunbooks(t.runbooks, d.runbook)}` : ""}
+    ${(t.runbooks || []).length ? `<h3>Extraits de runbooks trouvés</h3><p class="aide-m">La recherche renvoie toujours les plus proches, même hors sujet. ✓ = le runbook que le modèle a suivi.</p>${blocRunbooks(t.runbooks, d.runbook)}` : ""}
     <h3>Commande manuelle proposée</h3><pre class="prompt">${esc(d.commande_manuelle || "–")}</pre>
     <div class="decision ecriture"><h3>Votre avis sur ce diagnostic</h3>
       <div class="boutons"><button class="bouton pouce" type="button" data-note="1" aria-pressed="${a.note === 1}" title="Diagnostic juste">👍</button>
