@@ -567,3 +567,72 @@ def test_mlops_le_verdict_du_pipeline_prime(mlflow_argo, monkeypatch):
     runs[RUN] = run_mlflow(RUN, "prudent", 100, "possible", exp="8")          # le run d'un autre candidat
     assert client.post("/api/mlops/mettre-en-service", json={"run_id": RUN}).status_code == 409
     assert crd.objets[("configurationagents", "agent")]["spec"]["consignes"] == ""
+
+
+# ---------------------------------------------------------------- agents des projets Jenkins et Argo CD
+
+@pytest.fixture()
+def projets(plus, monkeypatch):
+    """Un agent Jenkins qui répond, un agent Argo CD en panne."""
+    client, _, core = plus
+    core.cms["agent-ia-integrations"] = {"integrations.json": json.dumps({"jenkins": {"url": "http://jenkins-agent:8090/"}, "gitops": {"url": "http://absent"}})}
+    core.secrets["agent-ia-integrations"] = {"jenkins.mot_de_passe": "secret-jenkins"}
+    appels, etat = [], {"reglages": {"niveau": 2, "modele": "qwen2.5:7b"}, "niveaux": {"1": "a", "2": "b", "3": "c"}, "actions": {}, "liens": {}, "veille": {"ok": True, "detail": "ok"}}
+
+    def requete(methode, url, json=None, timeout=0, auth=None):
+        if url.startswith("http://absent"):
+            raise httpx.ConnectError("refusé")
+        appels.append((methode, url, json))
+        if auth != ("equipe", "secret-jenkins"):
+            return Reponse(401, {"detail": "non"})
+        if url.endswith("/api/etat"):
+            return Reponse(corps=etat)
+        if url.endswith("/decision"):
+            return Reponse(409, {"detail": "refusé par les garde-fous : job interdit"})
+        if url.endswith("/api/reglages"):
+            return Reponse(corps={"niveau": json["niveau"]})
+        return Reponse(corps=[{"id": "abc1234567", "etat": "ouvert"}])
+    monkeypatch.setattr(httpx, "request", requete)
+    return client, core, appels
+
+
+def test_agents_un_en_panne_n_empeche_pas_l_autre(projets):
+    r = projets[0].get("/api/agents")
+    j, g = r.json()["agents"]
+    assert (j["niveau"], len(j["incidents"]), j["erreur"]) == (2, 1, "") and "injoignable" in g["erreur"]
+    assert "secret-jenkins" not in r.text
+
+
+def test_agents_non_configures(plus):
+    assert [a["configure"] for a in plus[0].get("/api/agents").json()["agents"]] == [False, False]
+
+
+def test_agent_refus_relaye_et_niveau(projets):
+    client, _, appels = projets
+    r = client.post("/api/agents/jenkins/incidents/abc1234567/decision", json={"approuver": True})
+    assert r.status_code == 409 and "job interdit" in r.json()["detail"]
+    assert appels[-1] == ("POST", "http://jenkins-agent:8090/api/incidents/abc1234567/decision", {"approuver": True, "raison": ""})
+    assert client.put("/api/agents/jenkins/niveau", json={"niveau": 3}).json() == {"niveau": 3}
+    assert client.put("/api/agents/jenkins/niveau", json={"niveau": 4}).status_code == 422
+
+
+def test_agent_mauvais_mot_de_passe_et_chemins_invalides(projets):
+    client, core, appels = projets
+    core.secrets["agent-ia-integrations"] = {"jenkins.mot_de_passe": "faux"}
+    r = client.get("/api/agents/jenkins/incidents/abc1234567")
+    assert r.status_code == 502 and "mot de passe" in r.json()["detail"]
+    n = len(appels)
+    assert client.get("/api/agents/jenkins/incidents/..%2Freglages").status_code == 404
+    assert client.get("/api/agents/autre/incidents/abc1234567").status_code == 404
+    assert len(appels) == n
+
+
+def test_agents_candidat_en_lecture_seule(projets, monkeypatch):
+    client, _, appels = projets
+    monkeypatch.setattr(securite, "MOT_DE_PASSE", "formateur-2026")
+    assert client.get("/api/agents").status_code == 200
+    n = len(appels)
+    assert client.post("/api/agents/jenkins/incidents/abc1234567/decision", json={"approuver": True}).status_code == 403
+    assert client.post("/api/agents/jenkins/incidents/abc1234567/comparer").status_code == 403
+    assert client.put("/api/agents/jenkins/niveau", json={"niveau": 1}).status_code == 403
+    assert len(appels) == n

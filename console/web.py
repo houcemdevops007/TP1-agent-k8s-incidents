@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, Field
 
 from app import config as agent_config, k8s as agent_k8s, llm as agent_llm, runbooks as agent_runbooks
-from console import banc, integrations, mlops, pannes, regles, securite
+from console import agents, banc, integrations, mlops, pannes, regles, securite
 from console.scenarios import SCENARIOS
 from console.securite import exiger_formateur
 
@@ -1035,6 +1035,56 @@ def mettre_en_service(m: MiseEnService, role: str = Depends(exiger_formateur)) -
     except (httpx.HTTPError, ValueError):                 # l'agent est déjà modifié : le dire, ne pas annoncer un échec
         suite = " (étiquette champion non posée : MLflow injoignable)"
     return {"message": f"{run['modele']} + {run['variante']} : en service au prochain incident{suite}"}
+
+
+# ---------------------------------------------------------------- projets de synthèse : agents Jenkins et Argo CD
+
+def _relayer(nom: str, methode: str, chemin: str, corps: dict | None = None):
+    try:
+        return agents.appeler(*_integrations(), nom, methode, chemin, corps)
+    except agents.Refus as e:
+        raise HTTPException(e.code, e.detail) from e
+
+
+def _incident_agent(id_: str) -> str:
+    try:
+        return agents.incident(id_)
+    except agents.Refus as e:
+        raise HTTPException(e.code, e.detail) from e
+
+
+@app.get("/api/agents")
+def lire_agents() -> dict:
+    return {"agents": agents.resume(*_integrations())}
+
+
+@app.get("/api/agents/{nom}/incidents/{id_}")
+def incident_agent(nom: str, id_: str) -> dict:
+    return _relayer(nom, "GET", _incident_agent(id_))
+
+
+class DecisionAgent(BaseModel):
+    approuver: bool
+    raison: str = Field(default="", max_length=300)
+
+
+@app.post("/api/agents/{nom}/incidents/{id_}/decision")
+def decision_agent(nom: str, id_: str, d: DecisionAgent, _role: str = Depends(exiger_formateur)) -> dict:
+    return _relayer(nom, "POST", _incident_agent(id_) + "/decision", d.model_dump())
+
+
+@app.post("/api/agents/{nom}/incidents/{id_}/comparer")
+def comparer_agent(nom: str, id_: str, _role: str = Depends(exiger_formateur)) -> dict:
+    return _relayer(nom, "POST", _incident_agent(id_) + "/comparer")
+
+
+class NiveauAgent(BaseModel):
+    niveau: int = Field(ge=1, le=3)
+
+
+@app.put("/api/agents/{nom}/niveau")
+def niveau_agent(nom: str, n: NiveauAgent, _role: str = Depends(exiger_formateur)) -> dict:
+    return {"niveau": _relayer(nom, "PUT", "/api/reglages", {"niveau": n.niveau})["niveau"]}
 
 
 class Recherche(BaseModel):

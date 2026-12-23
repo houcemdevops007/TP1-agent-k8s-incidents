@@ -2430,7 +2430,22 @@ kubectl -n agent-ia scale statefulset/pgvector --replicas=1</code></pre></div>
 <div class="question"><b>Question.</b> Comment retrouver, dans Langfuse, les incidents où l'agent s'est trompé ce mois-ci ? Et qu'en faire ?</div>
 <details class="reponse"><summary>Réponse</summary><p>On filtre les traces étiquetées <code>incident</code> dont le score <code>diagnostic_juste</code> vaut 0. Chaque trace montre l'étape fautive : mauvais outil, mauvais runbook, ou faits corrects mal lus. La panne rejoint ensuite l'examen de l'agent (TP2, puis TP4), pour que l'erreur ne revienne pas.</p></details>
 
-<h3>9.14 Dépannage de la console et de l'opérateur</h3>
+<h3>9.14 Voir aussi les agents Jenkins et Argo CD</h3>
+<p>Deux projets reprennent le même agent pour d'autres outils : <a href="https://github.com/houcemdevops007/TP-agen-ia-jenkins" target="_blank" rel="noopener">Jenkins</a> et <a href="https://github.com/houcemdevops007/TP-agent-ia-Gitops" target="_blank" rel="noopener">Argo CD</a>. Si vous les avez déployés, cette console peut les piloter tous les deux.</p>
+<label class="etape"><input type="checkbox"><span>Brancher les deux agents</span></label>
+<p>Il faut une console à jour, sous un nouveau tag (étape 9.3). Puis, page <b>Intégrations</b> :</p>
+<table>
+<tr><th>Carte</th><th>Adresse</th><th>Mot de passe</th></tr>
+<tr><td>Agent Jenkins (projet)</td><td><code>http://IP_MACHINE_DOCKER:8090</code></td><td>celui de l'utilisateur <code>equipe</code>, affiché par <code>./preparer.sh</code> du projet Jenkins</td></tr>
+<tr><td>Agent Argo CD (projet)</td><td><code>http://agent.agent-gitops.svc:8080</code> si les deux sont dans le même cluster, sinon <code>http://IP_DU_NOEUD:30931</code></td><td>celui de l'utilisateur <code>equipe</code>, affiché par <code>./preparer.sh</code> du projet Argo CD</td></tr>
+</table>
+<p>Enregistrez : les deux cartes passent à « connecté ». Si la carte Jenkins reste « injoignable », la machine Docker bloque sans doute le port 8090 depuis le cluster.</p>
+<label class="etape"><input type="checkbox"><span>Traiter un incident depuis la console</span></label>
+<p>Ouvrez la page <b>Jenkins et Argo CD</b>, puis provoquez une panne avec <code>./pannes.sh</code> dans l'un des projets. Vous pouvez choisir le niveau de chaque agent, lire l'enquête et les runbooks, approuver, refuser, ou rejouer aux trois niveaux.</p>
+<div class="question"><b>Question.</b> La console approuve une action. Qui vérifie les garde-fous : la console ou l'agent ?</div>
+<details class="reponse"><summary>Réponse</summary><p>L'agent. La console ne fait que transmettre l'accord. Chaque agent relit l'état de sa plateforme et revérifie ses propres règles avant d'agir. Une console mal programmée ou piratée ne peut donc pas lui faire lancer un job interdit.</p></details>
+
+<h3>9.15 Dépannage de la console et de l'opérateur</h3>
 <table>
 <tr><th>Symptôme</th><th>Vérification ou correction</th></tr>
 <tr><td>« Non envoyé à Langfuse » dans la chronologie</td><td>Le détail donne la cause : clés absentes (manifeste de l'agent pas réappliqué, ou clés non saisies), clés refusées, ou VM injoignable depuis le cluster. Le diagnostic s'est fait quand même</td></tr>

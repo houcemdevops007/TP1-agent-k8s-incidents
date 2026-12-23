@@ -275,6 +275,7 @@ pre.diff .meta{color:var(--pale)}
 .boucle .legende{font-size:13px;margin:6px 0 0;text-align:center;min-height:2.7em;overflow-wrap:anywhere}
 .tour{border-left:3px solid var(--trait);padding-left:10px;margin:12px 0}
 .tour.montre{border-left-color:var(--bleu)}
+#j-fiche h3{font-size:13.5px;margin:20px 0 4px}
 .tour>h3{margin:0;font-size:13px}
 .progression{height:8px;background:#eef1f3;border-radius:4px;overflow:hidden;margin:10px 0}
 .progression span{display:block;height:100%;background:var(--bleu);transition:width .3s}
@@ -353,6 +354,7 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
     <a href="#agent" data-vue="agent"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 17h6"/></svg>Agent et prompt</a>
     <a href="#bac" data-vue="bac"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/></svg>Bac à sable et banc</a>
     <a href="#enquete" data-vue="enquete"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M8 9.5l-1.5 1.5L8 12.5M13 9.5l1.5 1.5-1.5 1.5"/></svg>Enquête MCP</a>
+    <a href="#projets" data-vue="projets"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><circle cx="6" cy="18" r="3"/><path d="M6 9v6M9 6h6a3 3 0 0 1 3 3v6"/></svg>Jenkins et Argo CD<span class="compte" id="nb-projets"></span></a>
     <a href="#mlops" data-vue="mlops"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="m14 7 3 3 5-6"/></svg>MLOps</a>
     <a href="#integrations" data-vue="integrations"><svg viewBox="0 0 24 24"><path d="M9 7H6a3 3 0 0 0 0 6h3M15 7h3a3 3 0 0 1 0 6h-3M8 10h8"/><path d="M12 17v4M8 21h8"/></svg>Intégrations</a>
     <a href="#parametres" data-vue="parametres"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Paramètres</a>
@@ -584,6 +586,17 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
   <div class="panneau" id="e-historique" style="margin-top:16px" hidden></div>
 </section>
 
+<!-- ============================================================ agents Jenkins et Argo CD -->
+<section class="vue" id="v-projets">
+  <p style="margin:0 0 16px;color:var(--doux)">Les agents des deux projets de synthèse. Chacun surveille sa plateforme, propose une action et attend votre accord ici.</p>
+  <div class="message" id="j-message" role="status"></div>
+  <div class="cartes" id="j-agents" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))"></div>
+  <div class="grille" style="grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)">
+    <div class="panneau" id="j-liste"></div>
+    <div class="panneau" id="j-fiche"></div>
+  </div>
+</section>
+
 <!-- ============================================================ MLOps -->
 <section class="vue" id="v-mlops">
   <p style="margin:0 0 16px;color:var(--doux)">Avant de changer le modèle ou les consignes de l'agent, on lui fait passer un examen : 12 pannes enregistrées, toujours les mêmes. La configuration en service le passe aussi, pour comparer.</p>
@@ -689,7 +702,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const TITRES = {apercu:"Vue d'ensemble", incidents:"Incidents", pannes:"Démo : pannes", regles:"Règles et silences", agent:"Agent et prompt",
-  bac:"Bac à sable et banc de test", enquete:"Enquête MCP", mlops:"MLOps : améliorer l'agent", integrations:"Intégrations", parametres:"Paramètres"};
+  bac:"Bac à sable et banc de test", enquete:"Enquête MCP", projets:"Jenkins et Argo CD", mlops:"MLOps : améliorer l'agent", integrations:"Intégrations", parametres:"Paramètres"};
 const ETATS = {en_analyse:"En analyse", ouvert:"En attente de décision", action_appliquee:"Action appliquée", refuse:"Action refusée", resolu:"Résolu"};
 const COULEURS = {en_analyse:"var(--bleu)", ouvert:"#c27c0e", action_appliquee:"var(--violet)", refuse:"#7a8791", resolu:"var(--vert)"};
 const ACTIONS = ["redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune"];
@@ -1527,8 +1540,62 @@ const CHAMPS = {
   anomalies: [["url", "Adresse du service d'anomalies"]],
   argo: [["url", "Adresse d'Argo Workflows"], ["namespace", "Namespace des workflows"]],
   n8n: [["url", "Adresse de n8n"], ["webhook", "Webhook de test (URL complète)"]],
+  jenkins: [["url", "Adresse de l'agent (http://IP_MACHINE_DOCKER:8090)"]],
+  gitops: [["url", "Adresse de l'agent (http://agent.agent-gitops.svc:8080)"]],
 };
-const SECRETS_I = {rag: [["mot_de_passe", "Mot de passe PostgreSQL"]], langfuse: [["cle_publique", "Clé publique (pk-lf-…)"], ["cle_secrete", "Clé secrète (sk-lf-…)"]]};
+const SECRETS_I = {jenkins: [["mot_de_passe", "Mot de passe « equipe » de l'agent"]], gitops: [["mot_de_passe", "Mot de passe « equipe » de l'agent"]], rag: [["mot_de_passe", "Mot de passe PostgreSQL"]], langfuse: [["cle_publique", "Clé publique (pk-lf-…)"], ["cle_secrete", "Clé secrète (sk-lf-…)"]]};
+/* ---------- agents Jenkins et Argo CD ---------- */
+let projetChoisi = null, projets = [], projetAffiche = "";
+const actionP = (a, d) => { const p = Object.entries(d.parametres || {}).map(([k, v]) => `${k} = ${typeof v === "string" ? v : JSON.stringify(v)}`).join(", ");
+  return `<b>${esc(d.action || "–")}</b>${a.actions?.[d.action] ? ` : ${esc(a.actions[d.action])}` : ""}${p ? ` (<code>${esc(p)}</code>)` : ""}`; };
+const etatP = (i) => etiquette(i.etat, i.etat === "ouvert" && (i.action ?? i.analyse?.diagnostic?.action) === "aucune" ? "À traiter à la main" : ETATS[i.etat] || i.etat);
+async function chargerProjets() {
+  projets = (await api("/api/agents")).agents;
+  $("#nb-projets").textContent = projets.flatMap((a) => a.incidents).filter((i) => i.etat === "ouvert").length || "";
+  $("#j-agents").innerHTML = projets.map((a) => `<div class="carte"><h3>${esc(a.titre)} ${!a.configure ? etiquette("info", "non configuré") : a.erreur ? etiquette("critical", "injoignable") : a.veille.ok ? etiquette("Appliquee", "surveille") : etiquette("warning", "surveillance en erreur")}</h3>
+    ${!a.configure ? `<p>Renseignez l'adresse et le mot de passe de l'agent dans <a href="#integrations">Intégrations</a>.</p>` : a.erreur ? `<p>${esc(a.erreur)}</p>` : `<p>${esc(a.modele)}${a.veille.ok ? "" : ` · ${esc(a.veille.detail)}`}${Object.entries(a.liens).filter(([, u]) => /^https?:/.test(u)).map(([n, u]) => ` · <a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join("")}</p>
+    <div class="filtres" role="group" aria-label="Niveau de l'agent ${esc(a.titre)}" style="align-self:start">${Object.entries(a.niveaux).map(([n, t]) => `<button type="button" data-niveau="${a.id}-${n}" aria-pressed="${+n === a.niveau}">${n}. ${esc(t)}</button>`).join("")}</div>`}</div>`).join("");
+  $$("[data-niveau]").forEach((b) => b.addEventListener("click", () => occupe(b, async () => {
+    const [nom, n] = b.dataset.niveau.split("-");
+    try { await api(`/api/agents/${nom}/niveau`, {method: "PUT", body: JSON.stringify({niveau: +n})}); message("#j-message", "Niveau changé : appliqué au prochain incident.", "ok"); await chargerProjets(); } catch (e) { message("#j-message", e.message, "ko"); }
+  })));
+  const tous = projets.flatMap((a) => a.incidents.map((i) => ({...i, agent: a.id, plateforme: a.titre}))).sort((x, y) => (x.etat === "resolu") - (y.etat === "resolu") || y.debut - x.debut);
+  if (!tous.some((i) => projetChoisi && i.id === projetChoisi.id && i.agent === projetChoisi.agent)) projetChoisi = tous[0] ? {agent: tous[0].agent, id: tous[0].id} : null;
+  $("#j-liste").innerHTML = `<h2>Incidents <span>${tous.filter((i) => i.etat !== "resolu").length} en cours</span></h2>` + (tous.slice(0, 40).map((i) => `<button class="bouton" type="button" data-projet="${i.agent}-${esc(i.id)}" aria-pressed="${i.id === projetChoisi.id}" style="display:block;width:100%;text-align:left;margin-bottom:8px;overflow-wrap:anywhere${i.id === projetChoisi.id ? ";border-color:var(--bleu);background:var(--bleu-clair)" : ""}"><b>${esc(i.titre)}</b><br>${etatP(i)} <span class="maj">${esc(i.plateforme)}, ${heure(i.debut)}</span></button>`).join("") || `<p class="aide-m">Aucun incident. Provoquez une panne avec <code>./pannes.sh</code> dans le projet.</p>`);
+  $$("[data-projet]").forEach((b) => b.addEventListener("click", () => { const [agent, id] = b.dataset.projet.split("-"); projetChoisi = {agent, id}; projetAffiche = ""; chargerProjets(); }));
+  if (!projetChoisi) { $("#j-fiche").innerHTML = `<p class="aide-m">La fiche d'un incident s'affiche ici.</p>`; return; }
+  const choix = projetChoisi, a = projets.find((x) => x.id === choix.agent), i = await api(`/api/agents/${choix.agent}/incidents/${choix.id}`), brut = JSON.stringify(i);
+  // ne redessiner que ce qui a changé, garder les blocs ouverts, ne pas effacer une raison en cours de frappe
+  if (choix !== projetChoisi || brut === projetAffiche || (projetAffiche && document.activeElement?.id === "j-raison")) return;
+  const ouverts = projetAffiche ? $$("#j-fiche details[open] summary").map((s) => s.textContent) : [];
+  $("#j-fiche").innerHTML = ficheProjet(a, i); projetAffiche = brut;
+  $$("#j-fiche summary").forEach((s) => { if (ouverts.includes(s.textContent)) s.parentNode.open = true; });
+  const agir = (id, chemin, corps) => $(id)?.addEventListener("click", () => occupe($(id), async () => {
+    try { const r = await api(`/api/agents/${choix.agent}/incidents/${choix.id}/${chemin}`, {method: "POST", body: JSON.stringify(corps())}); message("#j-message", r.message, "ok"); }
+    catch (e) { message("#j-message", e.message, "ko"); }
+    document.activeElement?.blur(); await chargerProjets();
+  }));
+  agir("#j-oui", "decision", () => ({approuver: true})); agir("#j-non", "decision", () => ({approuver: false, raison: $("#j-raison").value})); agir("#j-comparer", "comparer", () => ({}));
+}
+function ficheProjet(a, i) {
+  const x = i.analyse || {}, d = x.diagnostic || {}, ev = x.enquete?.evenements || [], res = Object.fromEntries(ev.filter((e) => e.type === "resultat").map((e) => [e.id, e.texte]));
+  const txt = (v) => typeof v === "string" ? v : JSON.stringify(v, null, 1), repli = (t, c) => `<details class="repli"><summary>${t}</summary><pre class="prompt">${esc(txt(c))}</pre></details>`;
+  const appels = ev.filter((e) => e.type === "appel"), comp = i.comparaison || {};
+  return `<h2>${esc(i.titre)}</h2><p class="aide-m">${etatP(i)} ${x.niveau ? `niveau ${x.niveau} (${esc(a.niveaux[x.niveau])}), ${esc(x.modele)}${x.duree_s ? `, ${x.duree_s} s` : ""}` : ""}</p>
+    ${(x.remarques || []).map((r) => `<div class="message info">${esc(r)}</div>`).join("")}${x.erreur ? `<div class="verdict non">Diagnostic impossible : ${esc(x.erreur)}</div>` : ""}
+    ${d.cause ? `<div class="decision"><p style="margin:0 0 6px;font-size:15px"><b>${esc(txt(d.cause))}</b></p><p>${esc(txt(d.explication || ""))}</p><p>Action proposée : ${actionP(a, d)}</p>
+      ${x.refus ? `<div class="verdict non">Refusé par les garde-fous : ${esc(x.refus)}</div>` : ""}${d.correction_manuelle ? `<p><b>À faire à la main :</b> ${esc(txt(d.correction_manuelle))}</p>` : ""}${d.runbook ? `<p><b>Runbook suivi :</b> <code>${esc(d.runbook)}</code></p>` : ""}
+      ${i.etat === "ouvert" && d.action && d.action !== "aucune" ? `<div class="boutons ecriture"><button class="bouton vert" type="button" id="j-oui" ${x.refus ? "disabled" : ""}>Approuver</button><button class="bouton danger" type="button" id="j-non">Refuser</button><input type="text" id="j-raison" maxlength="300" placeholder="Raison du refus (facultatif)" aria-label="Raison du refus" style="max-width:240px"></div>` : ""}</div>`
+      : i.etat === "en_analyse" ? `<div class="charge">Le modèle travaille…</div>` : ""}
+    ${appels.length ? `<h3>Enquête du modèle : ${appels.length} appels d'outils MCP</h3>${appels.map((e) => repli(`<code>${esc(e.outil)}(${esc(argsE(e.arguments))})</code>`, res[e.id] ?? "en attente du résultat…")).join("")}` : ""}
+    ${x.runbooks?.length ? `<h3>Extraits de runbooks trouvés</h3>${x.runbooks.map((r) => repli(`${esc(r.source)}, ${esc(r.section)}`, r.extrait)).join("")}` : ""}
+    <h3>Comparer les trois niveaux</h3><p class="aide-m"><button class="bouton petit ecriture" type="button" id="j-comparer" ${i.etat === "en_analyse" ? "disabled" : ""}>Rejouer aux niveaux 1, 2 et 3</button> Rien n'est appliqué.</p>
+    ${Object.keys(comp).length ? `<div class="cadre-table"><table><thead><tr><th>Niveau</th><th>Cause</th><th>Action</th></tr></thead><tbody>${[1, 2, 3].map((n) => { const c = comp[n], y = c?.diagnostic || {}; return `<tr><td><b>${n}. ${esc(a.niveaux[n])}</b>${c?.duree_s ? `<span class="sous">${c.duree_s} s</span>` : ""}</td><td>${c ? esc(c.erreur || txt(y.cause || "")) : "en cours…"}</td><td>${c && !c.erreur ? actionP({}, y) : ""}${c?.refus ? `<span class="sous">refusé : ${esc(c.refus)}</span>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : ""}
+    <h3>Ce que le modèle a reçu</h3>${repli("L'alerte", i.alerte)}${x.message ? repli("Le message complet", x.message) : ""}${x.faits ? repli("Les faits lus par le code (les garde-fous s'en servent)", x.faits) : ""}
+    <h3>Chronologie</h3><ol class="chrono">${i.chronologie.map((c) => `<li><i></i><b>${esc(NOMS_ETAPES_P[c.etape] || c.etape)}</b><span class="quand">${heureSec(c.t)}</span><p>${esc(c.detail)}</p></li>`).join("")}</ol>`;
+}
+const NOMS_ETAPES_P = {detecte: "Panne détectée", diagnostic: "Diagnostic", refusee_par_le_code: "Refusé par les garde-fous", email: "Email", refusee: "Refusé par l'équipe", action_appliquee: "Action appliquée",
+  echec_action: "Échec de l'action", resolu: "Résolu", remplace: "Remplacé par une nouvelle panne", avis: "Avis", repli: "Repli"};
 /* ---------- MLOps ---------- */
 const PHASES = {Succeeded: ["Appliquee", "terminé"], Failed: ["critical", "échoué"], Error: ["critical", "erreur"], Running: ["info", "en cours"], Pending: ["warning", "en attente"]};
 const NOMS_PANNES = {image: "Image", memoire: "Mémoire", "memoire-inconnue": "Mémoire 2", variable: "Variable", injection: "Injection", pvc: "PVC", service: "Service", quota: "Quota", tache: "Tâche", volume: "Volume", noeud: "Nœud", certificat: "Certificat"};
@@ -1609,6 +1676,7 @@ async function chargerIntegrations() {
     if (x.id === "mlflow" && x.modeles) extra = x.modeles.map((m) => `<div class="encart"><b class="mono">${esc(m.nom)}</b> · champion : ${m.champion ? `version ${esc(m.champion)}` : "aucun"} · dernières versions ${esc(m.versions.join(", "))}</div>`).join("") || `<div class="encart">Aucun modèle enregistré.</div>`;
     if (x.id === "argo" && x.workflows) extra = x.workflows.map((w) => `<div class="encart"><b class="mono">${esc(w.nom)}</b> ${etiquette(w.phase === "Succeeded" ? "Appliquee" : w.phase === "Failed" || w.phase === "Error" ? "critical" : "warning", w.phase)}</div>`).join("") || `<div class="encart">Aucun workflow.</div>`;
     if (x.id === "anomalies") extra = `<div class="boutons"><input type="text" id="an-ns" value="demo" style="width:140px"><button class="bouton petit" type="button" id="an-go">Score des pods</button></div><div id="an-res"></div>`;
+    if (x.id === "jenkins" || x.id === "gitops") extra = `<a class="bouton petit" href="#projets">Ouvrir la page Jenkins et Argo CD</a>`;
     if (x.id === "n8n") extra = `<button class="bouton petit ecriture" type="button" id="n8n-go">Envoyer le dernier incident au webhook</button><div class="message" id="n8n-msg"></div>`;
     return `<div class="panneau"><h2>${esc(x.titre)} ${st}</h2><p style="margin:0 0 10px;font-size:13px;color:var(--doux)">${esc(x.detail)}${x.lien ? ` · <a href="${esc(x.lien)}" target="_blank" rel="noopener">ouvrir</a>` : ""}</p>
       <details class="repli"><summary>Adresse${secrets ? " et clés" : ""}</summary><div class="ecriture">${champs}${secrets}</div></details>${extra}</div>`;
@@ -1727,7 +1795,7 @@ $("#p-enregistrer").addEventListener("click", () => occupe($("#p-enregistrer"), 
 
 /* ---------- navigation ---------- */
 const CHARGEURS = {apercu: chargerApercu, incidents: chargerIncidents, pannes: chargerPannes, regles: chargerRegles, agent: chargerAgent,
-  bac: chargerBac, enquete: chargerEnquete, mlops: chargerMlops, integrations: chargerIntegrations, parametres: chargerParametres};
+  bac: chargerBac, enquete: chargerEnquete, projets: chargerProjets, mlops: chargerMlops, integrations: chargerIntegrations, parametres: chargerParametres};
 let vueCourante = null;
 async function afficher(vue) {
   if (!TITRES[vue]) vue = "apercu";
@@ -1747,6 +1815,7 @@ window.addEventListener("hashchange", () => afficher(location.hash.slice(1)));
   afficher(location.hash.slice(1) || "apercu");
   chargerSante(); brancherFlux();
   setInterval(() => { if (!document.hidden) chargerSante(); }, 20000);
+  setInterval(() => { if (vueCourante === "projets" && !document.hidden) chargerProjets().catch(() => {}); }, 5000);
   setInterval(() => { if (vueCourante === "mlops" && !document.hidden) chargerMlops().catch(() => {}); }, 10000);
   setInterval(() => { if (vueCourante === "pannes" && !document.hidden) chargerPannes().catch(() => {}); }, 6000);
   setInterval(() => { if (vueCourante === "apercu" && !document.hidden && dernierResume) dessinerFrise(dernierResume.frise); }, 30000);

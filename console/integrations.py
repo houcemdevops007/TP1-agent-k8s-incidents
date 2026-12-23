@@ -8,6 +8,7 @@ TP4  MLflow                     : modèles enregistrés et version « champion �
 TP4  service d'anomalies        : score des pods d'un namespace
 TP4  Argo Workflows             : derniers workflows
 TP5  n8n                        : état, et envoi d'un incident de test au webhook
+Projets  agents Jenkins et Argo CD : leurs incidents et leurs décisions (page Jenkins et Argo CD, agents.py)
 
 Les adresses sont dans la ConfigMap agent-ia-integrations, les mots de passe et clés dans le Secret du même nom.
 Chaque outil est facultatif : non configuré, il est simplement affiché comme tel.
@@ -19,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 
 from app import runbooks
+from console import agents
 
 DEFAUTS = {
     "mcp": {"url": "http://mcp-k8s.agent-ia.svc:8080/mcp"},
@@ -30,11 +32,13 @@ DEFAUTS = {
     "anomalies": {"url": "http://anomalies.agent-ia.svc:8080"},
     "argo": {"url": "http://argo-workflows-server.argo.svc:2746", "namespace": "mlops"},
     "n8n": {"url": "", "webhook": ""},
+    "jenkins": {"url": ""},
+    "gitops": {"url": ""},
 }
-SECRETS = {"rag": ["mot_de_passe"], "langfuse": ["cle_publique", "cle_secrete"]}
+SECRETS = {"rag": ["mot_de_passe"], "langfuse": ["cle_publique", "cle_secrete"], "jenkins": ["mot_de_passe"], "gitops": ["mot_de_passe"]}
 TITRES = {"mcp": "Serveur MCP (TP2)", "enqueteur": "Agent enquêteur (TP2)", "rag": "RAG des runbooks (TP3)", "langfuse": "Langfuse (TP3)",
           "mlflow": "MLflow (TP4)", "anomalies": "Service d'anomalies (TP4)", "argo": "Argo Workflows (TP4)",
-          "n8n": "n8n (TP5)"}
+          "n8n": "n8n (TP5)", "jenkins": "Agent Jenkins (projet)", "gitops": "Agent Argo CD (projet)"}
 TIMEOUT = 6
 
 
@@ -171,7 +175,7 @@ def _etat_un(nom: str, conf: dict, secrets: dict) -> dict:
     c = conf[nom]
     base = {"id": nom, "titre": TITRES[nom], "config": c,
             "secrets": {s: bool(secrets.get(nom, {}).get(s)) for s in SECRETS.get(nom, [])}}
-    if nom in ("langfuse", "mlflow", "n8n") and not c["url"]:
+    if nom in ("langfuse", "mlflow", "n8n", "jenkins", "gitops") and not c["url"]:
         return {**base, "ok": None, "detail": "non configuré"}
     try:
         if nom == "mcp":
@@ -210,6 +214,9 @@ def _etat_un(nom: str, conf: dict, secrets: dict) -> dict:
             wf = [{"nom": w["metadata"]["name"], "phase": (w.get("status") or {}).get("phase", "?"),
                    "debut": (w.get("status") or {}).get("startedAt")} for w in (d.get("items") or [])]
             return {**base, "ok": True, "workflows": wf, "detail": f"{len(wf)} workflow(s) récent(s)"}
+        if nom in agents.AGENTS:
+            d = agents.appeler(conf, secrets, nom, "GET", "/api/etat")
+            return {**base, "ok": True, "detail": f"en ligne, niveau {d['reglages']['niveau']}, modèle {d['reglages']['modele']}"}
         if nom == "n8n":
             _get_json(f"{c['url'].rstrip('/')}/healthz")
             return {**base, "ok": True, "lien": c["url"],
