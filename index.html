@@ -2441,7 +2441,7 @@ kubectl -n agent-ia scale statefulset/pgvector --replicas=1</code></pre></div>
 </table>
 <p>Enregistrez : les deux cartes passent à « connecté ». Si la carte Jenkins reste « injoignable », la machine Docker bloque sans doute le port 8090 depuis le cluster.</p>
 <label class="etape"><input type="checkbox"><span>Traiter un incident depuis la console</span></label>
-<p>Ouvrez la page <b>Jenkins et Argo CD</b>, puis provoquez une panne avec <code>./pannes.sh</code> dans l'un des projets. Vous pouvez choisir le niveau de chaque agent, lire l'enquête et les runbooks, approuver, refuser, ou rejouer aux trois niveaux.</p>
+<p>Le menu a un onglet par agent : <b>Jenkins</b> et <b>Argo CD</b>. Provoquez une panne avec <code>./pannes.sh</code> dans l'un des projets, puis ouvrez son onglet. Vous y retrouvez les mêmes écrans que pour l'agent Kubernetes : chiffres, frise, tableau, et la fiche avec la chronologie et la boucle LangGraph. Vous pouvez aussi changer le niveau et les réglages de l'agent, approuver, refuser, ou rejouer la panne aux trois niveaux.</p>
 <div class="question"><b>Question.</b> La console approuve une action. Qui vérifie les garde-fous : la console ou l'agent ?</div>
 <details class="reponse"><summary>Réponse</summary><p>L'agent. La console ne fait que transmettre l'accord. Chaque agent relit l'état de sa plateforme et revérifie ses propres règles avant d'agir. Une console mal programmée ou piratée ne peut donc pas lui faire lancer un job interdit.</p></details>
 

@@ -275,7 +275,9 @@ pre.diff .meta{color:var(--pale)}
 .boucle .legende{font-size:13px;margin:6px 0 0;text-align:center;min-height:2.7em;overflow-wrap:anywhere}
 .tour{border-left:3px solid var(--trait);padding-left:10px;margin:12px 0}
 .tour.montre{border-left-color:var(--bleu)}
-#j-fiche h3{font-size:13.5px;margin:20px 0 4px}
+.tete-agent{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;margin-bottom:16px}
+.tete-agent .filtres{margin-left:auto}
+@media (max-width:760px){.tete-agent .filtres{margin-left:0}}
 .tour>h3{margin:0;font-size:13px}
 .progression{height:8px;background:#eef1f3;border-radius:4px;overflow:hidden;margin:10px 0}
 .progression span{display:block;height:100%;background:var(--bleu);transition:width .3s}
@@ -354,7 +356,8 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
     <a href="#agent" data-vue="agent"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 17h6"/></svg>Agent et prompt</a>
     <a href="#bac" data-vue="bac"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/></svg>Bac à sable et banc</a>
     <a href="#enquete" data-vue="enquete"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M8 9.5l-1.5 1.5L8 12.5M13 9.5l1.5 1.5-1.5 1.5"/></svg>Enquête MCP</a>
-    <a href="#projets" data-vue="projets"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><circle cx="6" cy="18" r="3"/><path d="M6 9v6M9 6h6a3 3 0 0 1 3 3v6"/></svg>Jenkins et Argo CD<span class="compte" id="nb-projets"></span></a>
+    <a href="#jenkins" data-vue="jenkins"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.5"/><circle cx="12" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h2M14.5 12h2"/></svg>Jenkins<span class="compte" id="nb-jenkins"></span></a>
+    <a href="#gitops" data-vue="gitops"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><circle cx="6" cy="18" r="3"/><path d="M6 9v6M9 6h6a3 3 0 0 1 3 3v6"/></svg>Argo CD<span class="compte" id="nb-gitops"></span></a>
     <a href="#mlops" data-vue="mlops"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="m14 7 3 3 5-6"/></svg>MLOps</a>
     <a href="#integrations" data-vue="integrations"><svg viewBox="0 0 24 24"><path d="M9 7H6a3 3 0 0 0 0 6h3M15 7h3a3 3 0 0 1 0 6h-3M8 10h8"/><path d="M12 17v4M8 21h8"/></svg>Intégrations</a>
     <a href="#parametres" data-vue="parametres"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Paramètres</a>
@@ -586,16 +589,9 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
   <div class="panneau" id="e-historique" style="margin-top:16px" hidden></div>
 </section>
 
-<!-- ============================================================ agents Jenkins et Argo CD -->
-<section class="vue" id="v-projets">
-  <p style="margin:0 0 16px;color:var(--doux)">Les agents des deux projets de synthèse. Chacun surveille sa plateforme, propose une action et attend votre accord ici.</p>
-  <div class="message" id="j-message" role="status"></div>
-  <div class="cartes" id="j-agents" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))"></div>
-  <div class="grille" style="grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)">
-    <div class="panneau" id="j-liste"></div>
-    <div class="panneau" id="j-fiche"></div>
-  </div>
-</section>
+<!-- ============================================================ agents Jenkins et Argo CD (même page, remplie par squeletteAgent) -->
+<section class="vue" id="v-jenkins"></section>
+<section class="vue" id="v-gitops"></section>
 
 <!-- ============================================================ MLOps -->
 <section class="vue" id="v-mlops">
@@ -702,7 +698,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const TITRES = {apercu:"Vue d'ensemble", incidents:"Incidents", pannes:"Démo : pannes", regles:"Règles et silences", agent:"Agent et prompt",
-  bac:"Bac à sable et banc de test", enquete:"Enquête MCP", projets:"Jenkins et Argo CD", mlops:"MLOps : améliorer l'agent", integrations:"Intégrations", parametres:"Paramètres"};
+  bac:"Bac à sable et banc de test", enquete:"Enquête MCP", jenkins:"Jenkins : les builds en échec", gitops:"Argo CD : les applications", mlops:"MLOps : améliorer l'agent", integrations:"Intégrations", parametres:"Paramètres"};
 const ETATS = {en_analyse:"En analyse", ouvert:"En attente de décision", action_appliquee:"Action appliquée", refuse:"Action refusée", resolu:"Résolu"};
 const COULEURS = {en_analyse:"var(--bleu)", ouvert:"#c27c0e", action_appliquee:"var(--violet)", refuse:"#7a8791", resolu:"var(--vert)"};
 const ACTIONS = ["redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune"];
@@ -712,7 +708,8 @@ const ETAPES = {alerte_recue:["Alerte reçue","var(--bleu)"], faits_collectes:["
   diagnostic:["Diagnostic du modèle","var(--violet)"], diagnostic_impossible:["Diagnostic impossible","var(--rouge)"], garde_fous:["Garde-fous","var(--ambre)"],
   email_envoye:["Email envoyé","var(--doux)"], email_echec:["Email non envoyé","var(--rouge)"], approuvee:["Approuvée","var(--vert)"],
   refusee:["Refusée par un humain","#7a8791"], action_appliquee:["Action appliquée","var(--violet)"], action_echec:["Échec de l'action","var(--rouge)"],
-  avis:["Avis sur le diagnostic","var(--bleu)"], resolue:["Résolue","var(--vert)"], injection_suspectee:["Injection de prompt suspectée","var(--rouge)"]};
+  avis:["Avis sur le diagnostic","var(--bleu)"], resolue:["Résolue","var(--vert)"], injection_suspectee:["Injection de prompt suspectée","var(--rouge)"],
+  detecte:["Panne détectée","var(--bleu)"], repli:["Repli sur un niveau plus simple","#c27c0e"], remplace:["Remplacé par une nouvelle panne","#7a8791"]};
 let incidentsCache = [], filtre = "tous", configEnregistree = null, scenarios = {}, scenarioChoisi = "oom", promptBase = "";
 let ROLE = "formateur", PROTEGE = false, periode = 6, ficheOuverte = null, dernierResume = null;
 
@@ -855,9 +852,9 @@ function cycle(i) {
   const lien = (fait) => `<div class="lien ${fait ? "fait" : ""}"></div>`;
   return `<div class="cycle" style="--c:${couleur}" title="${esc(ETATS[i.etat] || i.etat)}">${pas("Détecté", true)}${lien(diag)}${pas("Analysé", diag)}${lien(action)}${pas(i.etat === "refuse" ? "Refusé" : "Action", action || i.etat === "refuse", fin && !action)}${lien(fin)}${pas("Résolu", fin)}</div>`;
 }
-function brancherLignes(tbody) {
+function brancherLignes(tbody, ouvrirFiche = ouvrirIncident) {
   tbody.querySelectorAll("tr[data-id]").forEach((tr) => {
-    const ouvrir = () => ouvrirIncident(tr.dataset.id);
+    const ouvrir = () => ouvrirFiche(tr.dataset.id);
     tr.addEventListener("click", ouvrir);
     tr.addEventListener("keydown", (e) => { if (e.key === "Enter") ouvrir(); });
   });
@@ -867,8 +864,8 @@ function brancherLignes(tbody) {
 function tuile(titre, valeur, sous, pourcentage) {
   return `<div class="tuile"><small>${esc(titre)}</small><b>${esc(valeur)}</b><em>${esc(sous)}</em>${pourcentage != null ? `<div class="jauge"><span style="width:${pourcentage}%"></span></div>` : ""}</div>`;
 }
-function dessinerFrise(liste) {
-  const maintenant = Date.now() / 1000, debut = maintenant - periode * 3600, larg = periode * 3600;
+function dessinerFrise(liste, {frise = "#frise", heures = periode, ouvrir = ouvrirIncident, vide = "Cassez une application (Démo : pannes) pour en voir un."} = {}) {
+  const maintenant = Date.now() / 1000, debut = maintenant - heures * 3600, larg = heures * 3600;
   const visibles = liste.filter((i) => (i.fin || maintenant) >= debut).sort((a, b) => a.debut - b.debut);
   const couloirs = [];   // fin du dernier incident de chaque couloir
   const barres = visibles.map((i) => {
@@ -880,10 +877,10 @@ function dessinerFrise(liste) {
     return `<button type="button" class="barre" data-id="${esc(i.empreinte)}" style="left:${gauche}%;width:${largeur}%;top:${8 + c * 28}px;--c:${COULEURS[i.etat] || "var(--bleu)"}"
       title="${esc(i.alerte)} — ${esc(cible(i))} — ${esc(ETATS[i.etat] || i.etat)} — début ${heure(i.debut)}${i.fin ? ", durée " + duree(i.fin - i.debut) : ""}">${esc(i.alerte)} · ${esc(i.pod)}</button>`;
   });
-  $("#frise").style.height = `${Math.max(64, 16 + couloirs.length * 28)}px`;
-  $("#frise").innerHTML = barres.join("") + `<div class="maintenant" title="maintenant"></div>` + (barres.length ? "" : `<div class="vide">Aucun incident sur ${periode} h. Cassez une application (Démo : pannes) pour en voir un.</div>`);
-  $("#frise").querySelectorAll(".barre").forEach((b) => b.addEventListener("click", () => ouvrirIncident(b.dataset.id)));
-  $("#frise-axe").innerHTML = [0, 1, 2, 3, 4, 5, 6].map((k) => `<span>${k === 6 ? "maintenant" : new Date((debut + (k * larg) / 6) * 1000).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"})}</span>`).join("");
+  $(frise).style.height = `${Math.max(64, 16 + couloirs.length * 28)}px`;
+  $(frise).innerHTML = barres.join("") + `<div class="maintenant" title="maintenant"></div>` + (barres.length ? "" : `<div class="vide">Aucun incident sur ${heures} h. ${vide}</div>`);
+  $(frise).querySelectorAll(".barre").forEach((b) => b.addEventListener("click", () => ouvrir(b.dataset.id)));
+  $(`${frise}-axe`).innerHTML = [0, 1, 2, 3, 4, 5, 6].map((k) => `<span>${k === 6 ? "maintenant" : new Date((debut + (k * larg) / 6) * 1000).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"})}</span>`).join("");
 }
 $$("[data-periode]").forEach((b) => b.addEventListener("click", () => {
   periode = Number(b.dataset.periode);
@@ -920,21 +917,24 @@ async function chargerApercu() {
 }
 
 /* ---------- incidents ---------- */
-async function chargerIncidents() { incidentsCache = await api("/api/incidents"); afficherIncidents(); }
-function afficherIncidents() {
-  const garde = {tous: () => true, encours: (i) => i.etat !== "resolu", decision: (i) => i.etat === "ouvert" && (i.diagnostic || {}).action && (i.diagnostic || {}).action !== "aucune" && !(i.diagnostic || {}).refus, resolu: (i) => i.etat === "resolu"}[filtre];
-  const liste = incidentsCache.filter(garde);
-  $("#nb-incidents").textContent = `${liste.length} incident(s)`;
-  $("#t-incidents").innerHTML = liste.length ? liste.map((i) => {
-    const d = i.diagnostic || {};
-    return `<tr class="cliquable" data-id="${esc(i.empreinte)}" tabindex="0">
+const FILTRES = {tous: () => true, encours: (i) => i.etat !== "resolu", resolu: (i) => i.etat === "resolu",
+  decision: (i) => i.etat === "ouvert" && (i.diagnostic || {}).action && (i.diagnostic || {}).action !== "aucune" && !(i.diagnostic || {}).refus};
+const nomEtat = (i) => i.etat === "ouvert" && ((i.diagnostic || {}).action === "aucune" || (i.diagnostic || {}).refus) ? "À traiter à la main" : ETATS[i.etat] || i.etat;
+function ligneIncident(i, colonne = "") {
+  const d = i.diagnostic || {};
+  return `<tr class="cliquable" data-id="${esc(i.empreinte)}" tabindex="0">
       <td class="mono">${heure(i.debut)}</td>
-      <td><b>${esc(i.alerte)}</b><span class="sous mono">${esc(cible(i))}</span><span class="sous">${etiquette(i.etat, ETATS[i.etat] || i.etat)}</span></td>
-      <td class="opt">${cycle(i)}</td>
+      <td><b>${esc(i.alerte)}</b><span class="sous mono">${esc(cible(i))}</span><span class="sous">${etiquette(i.etat, nomEtat(i))}</span></td>
+      <td class="opt">${cycle(i)}</td>${colonne}
       <td>${esc(d.cause || "–")}${d.refus ? `<span class="sous" style="color:var(--rouge)">Garde-fous : ${esc(d.refus)}</span>` : ""}${(i.decision || {}).decision === "refusee" ? `<span class="sous">Refusée : ${esc(i.decision.raison)}</span>` : ""}</td>
       <td class="opt">${i.action_appliquee ? esc(i.action_appliquee) : `<span class="sous">${esc(d.action || "–")}</span>`}</td>
       <td class="opt">${i.avis && i.avis.note ? (i.avis.note > 0 ? "👍" : "👎") : ""}</td></tr>`;
-  }).join("") : `<tr><td colspan="6" class="vide">Aucun incident dans cette catégorie.</td></tr>`;
+}
+async function chargerIncidents() { incidentsCache = await api("/api/incidents"); afficherIncidents(); }
+function afficherIncidents() {
+  const liste = incidentsCache.filter(FILTRES[filtre]);
+  $("#nb-incidents").textContent = `${liste.length} incident(s)`;
+  $("#t-incidents").innerHTML = liste.map((i) => ligneIncident(i)).join("") || `<tr><td colspan="6" class="vide">Aucun incident dans cette catégorie.</td></tr>`;
   brancherLignes($("#t-incidents"));
 }
 $$("[data-filtre]").forEach((b) => b.addEventListener("click", () => {
@@ -948,8 +948,8 @@ function chronologie(i) {
   let precedent = i.debut;
   return `<ol class="chrono">${(i.chronologie || []).map((e) => {
     const [nom, couleur] = ETAPES[e.etape] || [e.etape, "var(--bleu)"];
-    const delta = e.t - precedent; precedent = e.t;
-    return `<li style="--c:${couleur}"><i></i><b>${esc(nom)}</b><span class="quand">${heureSec(e.t)}</span>${delta >= 0.5 ? `<span class="delta">+${duree(delta)}</span>` : ""}${e.detail ? `<p>${esc(e.detail)}</p>` : ""}</li>`;
+    const delta = e.t ? e.t - precedent : 0; if (e.t) precedent = e.t;
+    return `<li style="--c:${couleur}"><i></i><b>${esc(nom)}</b>${e.t ? `<span class="quand">${heureSec(e.t)}</span>` : ""}${delta >= 0.5 ? `<span class="delta">+${duree(delta)}</span>` : ""}${e.detail ? `<p>${esc(e.detail)}</p>` : ""}</li>`;
   }).join("") || `<li><i></i>Pas de chronologie (incident antérieur à la version 1.1 de l'agent).</li>`}</ol>`;
 }
 /* L'enquête MCP menée par l'agent sur cet incident : la boucle LangGraph et ses tours (mêmes dessins que la page Enquête MCP). */
@@ -960,12 +960,12 @@ function blocEnqueteIncident(q, modele, etat) {
   return `<h3>Enquête de l'agent avec les outils MCP</h3>${q.erreur ? `<div class="verdict non">${esc(q.erreur)}</div>` : ""}${blocBoucle(x, "react", "fiche")}
     ${q.resume ? `<div class="encart"><b>Fin de l'enquête, selon le modèle :</b> ${esc(q.resume)}</div>` : ""}`;
 }
-let minuteurFiche = null;
+let minuteurFiche = null, ficheAgent = null;      // ficheAgent : {nom, id, brut}, incident ouvert depuis les pages Jenkins et Argo CD
 async function ouvrirIncident(id, silencieux) {
   clearTimeout(minuteurFiche);
-  ficheOuverte = id;
+  ficheOuverte = id; ficheAgent = null;
   if (!silencieux) {
-    $("#t-corps").innerHTML = `<div class="charge">Chargement de la fiche…</div>`;
+    $("#t-titre").textContent = "Incident"; $("#t-corps").innerHTML = `<div class="charge">Chargement de la fiche…</div>`;
     $("#tiroir").classList.add("ouvert"); $("#voile").classList.add("ouvert");
     $("#tiroir").setAttribute("aria-hidden", "false"); $("#t-fermer").focus();
   }
@@ -1063,7 +1063,7 @@ async function ouvrirIncident(id, silencieux) {
     } catch (e) { $("#f-outils").innerHTML = `<div class="verdict non">${esc(e.message)}</div>`; }
   }));
 }
-function fermerTiroir() { ficheOuverte = null; $("#tiroir").classList.remove("ouvert"); $("#voile").classList.remove("ouvert"); $("#tiroir").setAttribute("aria-hidden", "true"); }
+function fermerTiroir() { ficheOuverte = null; ficheAgent = null; $("#tiroir").classList.remove("ouvert"); $("#voile").classList.remove("ouvert"); $("#tiroir").setAttribute("aria-hidden", "true"); }
 $("#t-fermer").addEventListener("click", fermerTiroir); $("#voile").addEventListener("click", fermerTiroir);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { fermerTiroir(); $("#modale-connexion").classList.remove("ouvert"); } });
 
@@ -1544,58 +1544,137 @@ const CHAMPS = {
   gitops: [["url", "Adresse de l'agent (http://agent.agent-gitops.svc:8080)"]],
 };
 const SECRETS_I = {jenkins: [["mot_de_passe", "Mot de passe « equipe » de l'agent"]], gitops: [["mot_de_passe", "Mot de passe « equipe » de l'agent"]], rag: [["mot_de_passe", "Mot de passe PostgreSQL"]], langfuse: [["cle_publique", "Clé publique (pk-lf-…)"], ["cle_secrete", "Clé secrète (sk-lf-…)"]]};
-/* ---------- agents Jenkins et Argo CD ---------- */
-let projetChoisi = null, projets = [], projetAffiche = "";
-const actionP = (a, d) => { const p = Object.entries(d.parametres || {}).map(([k, v]) => `${k} = ${typeof v === "string" ? v : JSON.stringify(v)}`).join(", ");
-  return `<b>${esc(d.action || "–")}</b>${a.actions?.[d.action] ? ` : ${esc(a.actions[d.action])}` : ""}${p ? ` (<code>${esc(p)}</code>)` : ""}`; };
-const etatP = (i) => etiquette(i.etat, i.etat === "ouvert" && (i.action ?? i.analyse?.diagnostic?.action) === "aucune" ? "À traiter à la main" : ETATS[i.etat] || i.etat);
-async function chargerProjets() {
-  projets = (await api("/api/agents")).agents;
-  $("#nb-projets").textContent = projets.flatMap((a) => a.incidents).filter((i) => i.etat === "ouvert").length || "";
-  $("#j-agents").innerHTML = projets.map((a) => `<div class="carte"><h3>${esc(a.titre)} ${!a.configure ? etiquette("info", "non configuré") : a.erreur ? etiquette("critical", "injoignable") : a.veille.ok ? etiquette("Appliquee", "surveille") : etiquette("warning", "surveillance en erreur")}</h3>
-    ${!a.configure ? `<p>Renseignez l'adresse et le mot de passe de l'agent dans <a href="#integrations">Intégrations</a>.</p>` : a.erreur ? `<p>${esc(a.erreur)}</p>` : `<p>${esc(a.modele)}${a.veille.ok ? "" : ` · ${esc(a.veille.detail)}`}${Object.entries(a.liens).filter(([, u]) => /^https?:/.test(u)).map(([n, u]) => ` · <a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join("")}</p>
-    <div class="filtres" role="group" aria-label="Niveau de l'agent ${esc(a.titre)}" style="align-self:start">${Object.entries(a.niveaux).map(([n, t]) => `<button type="button" data-niveau="${a.id}-${n}" aria-pressed="${+n === a.niveau}">${n}. ${esc(t)}</button>`).join("")}</div>`}</div>`).join("");
-  $$("[data-niveau]").forEach((b) => b.addEventListener("click", () => occupe(b, async () => {
-    const [nom, n] = b.dataset.niveau.split("-");
-    try { await api(`/api/agents/${nom}/niveau`, {method: "PUT", body: JSON.stringify({niveau: +n})}); message("#j-message", "Niveau changé : appliqué au prochain incident.", "ok"); await chargerProjets(); } catch (e) { message("#j-message", e.message, "ko"); }
+/* ---------- agents Jenkins et Argo CD : même tableau, même frise et même fiche que l'agent Kubernetes ---------- */
+const vuesAgents = {jenkins: {filtre: "tous", heures: 24}, gitops: {filtre: "tous", heures: 24}};
+const CHAMPS_AGENT = [["modele", "Modèle", "text", ""], ["temperature", "Température", "number", 'min="0" max="1" step="0.1"'],
+  ["tours", "Tours d'enquête au maximum", "number", 'min="2" max="15"'], ["extraits", "Extraits de runbooks", "number", 'min="1" max="6"']];
+function squeletteAgent(nom) {
+  const x = (id) => `${nom}-${id}`, bouton = (groupe, v, t, on) => `<button type="button" data-${groupe}="${v}" aria-pressed="${on}">${t}</button>`;
+  $(`#v-${nom}`).innerHTML = `
+  <div class="tete-agent" id="${x("tete")}"></div>
+  <div class="message" id="${x("message")}" role="status"></div>
+  <div id="${x("corps")}" hidden>
+    <div class="chiffres" id="${x("chiffres")}"></div>
+    <div class="panneau" style="margin-top:20px">
+      <div class="frise-tete"><h2 style="margin:0">Frise des incidents</h2>
+        <div class="filtres" role="group" aria-label="Période">${[1, 6, 24].map((h) => bouton("heures", h, `${h} h`, h === 24)).join("")}</div>
+        <div class="legende"><span style="--c:var(--bleu)">En analyse</span><span style="--c:#c27c0e">En attente</span><span style="--c:var(--violet)">Action appliquée</span><span style="--c:#7a8791">Refusée</span><span style="--c:var(--vert)">Résolu</span></div></div>
+      <div class="frise" id="${x("frise")}"></div><div class="frise-axe" id="${x("frise-axe")}"></div>
+    </div>
+    <div class="titre-section"><div class="filtres" role="group" aria-label="Filtrer">${[["tous", "Tous"], ["encours", "En cours"], ["decision", "À décider"], ["resolu", "Résolus"]].map(([v, t]) => bouton("tri", v, t, v === "tous")).join("")}</div>
+      <div class="droite"><span class="maj" id="${x("nb")}"></span></div></div>
+    <div class="cadre-table"><table><thead><tr><th>Début</th><th>Incident</th><th class="opt">Cycle de vie</th><th class="opt">Niveau</th><th>Cause retenue</th><th class="opt">Action</th><th class="opt">Avis</th></tr></thead><tbody id="${x("lignes")}"></tbody></table></div>
+    <details class="repli ecriture" style="margin-top:20px"><summary>Réglages de cet agent</summary>
+      <form class="panneau" id="${x("reglages")}" style="margin-top:8px"><div class="deux">${CHAMPS_AGENT.map(([k, t, type, attr]) => `<label class="champ"><span>${t}</span><input type="${type}" ${attr} name="${k}" required></label>`).join("")}</div>
+        <label class="champ"><span>Consignes de l'équipe</span><textarea name="consignes" rows="4" maxlength="4000" placeholder="Ajoutées au prompt, à tous les niveaux"></textarea></label>
+        <button class="bouton primaire" type="submit">Enregistrer</button> <span class="maj">appliqué au prochain incident</span></form></details>
+  </div>`;
+  const v = vuesAgents[nom], choisir = (attr, cle, f) => $$(`#v-${nom} [data-${attr}]`).forEach((b) => b.addEventListener("click", () => {
+    v[cle] = f(b.dataset[attr]); $$(`#v-${nom} [data-${attr}]`).forEach((y) => y.setAttribute("aria-pressed", y === b)); dessinerAgent(nom); }));
+  choisir("heures", "heures", Number); choisir("tri", "filtre", String);
+  $(`#${x("reglages")}`).addEventListener("submit", (e) => { e.preventDefault(); const f = e.target; occupe(f.querySelector("button"), async () => {
+    const corps = {consignes: f.consignes.value}; CHAMPS_AGENT.forEach(([k, , type]) => { corps[k] = type === "number" ? Number(f[k].value) : f[k].value.trim(); });
+    try { await api(`/api/agents/${nom}/reglages`, {method: "PUT", body: JSON.stringify(corps)}); message(`#${x("message")}`, "Réglages enregistrés.", "ok"); } catch (err) { message(`#${x("message")}`, err.message, "ko"); }
+  }); });
+}
+["jenkins", "gitops"].forEach(squeletteAgent);
+
+async function chargerAgentProjet(nom) {
+  const a = await api(`/api/agents/${nom}`), v = vuesAgents[nom], premier = !v.agent?.reglages;
+  v.agent = a;
+  if (premier && a.reglages) { const f = $(`#${nom}-reglages`); CHAMPS_AGENT.forEach(([k]) => { f[k].value = a.reglages[k]; }); f.consignes.value = a.reglages.consignes || ""; }
+  dessinerAgent(nom);
+  if (ficheAgent?.nom === nom) ouvrirIncidentAgent(nom, ficheAgent.id, true);
+}
+function dessinerAgent(nom) {
+  const v = vuesAgents[nom], a = v.agent, x = (id) => $(`#${nom}-${id}`);
+  if (!a) return;
+  x("corps").hidden = !a.configure || (!!a.erreur && !a.incidents.length);
+  x("tete").innerHTML = !a.configure ? `<div class="encart">Agent non configuré. Renseignez son adresse et son mot de passe dans <a href="#integrations">Intégrations</a>, carte « Agent ${esc(a.titre)} (projet) ».</div>`
+    : a.erreur ? `<div class="verdict non">${esc(a.erreur)}. Voir <a href="#integrations">Intégrations</a>.</div>`
+    : `${a.veille.ok ? etiquette("Appliquee", "surveillance active") : etiquette("warning", `surveillance en erreur : ${a.veille.detail}`)}<span class="maj">modèle ${esc(a.reglages.modele)}</span>
+      ${Object.entries(a.liens).filter(([, u]) => /^https?:/.test(u)).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">Ouvrir ${esc(n)}</a>`).join("")}
+      <div class="filtres" role="group" aria-label="Niveau de l'agent">${Object.entries(a.niveaux).map(([n, t]) => `<button type="button" data-niveau="${n}" aria-pressed="${+n === a.niveau}">${n}. ${esc(t)}</button>`).join("")}</div>`;
+  $$(`#${nom}-tete [data-niveau]`).forEach((b) => b.addEventListener("click", () => occupe(b, async () => {
+    try { await api(`/api/agents/${nom}/reglages`, {method: "PUT", body: JSON.stringify({niveau: +b.dataset.niveau})}); message(`#${nom}-message`, `Niveau ${b.dataset.niveau} : appliqué au prochain incident.`, "ok"); await chargerAgentProjet(nom); }
+    catch (e) { message(`#${nom}-message`, e.message, "ko"); }
   })));
-  const tous = projets.flatMap((a) => a.incidents.map((i) => ({...i, agent: a.id, plateforme: a.titre}))).sort((x, y) => (x.etat === "resolu") - (y.etat === "resolu") || y.debut - x.debut);
-  if (!tous.some((i) => projetChoisi && i.id === projetChoisi.id && i.agent === projetChoisi.agent)) projetChoisi = tous[0] ? {agent: tous[0].agent, id: tous[0].id} : null;
-  $("#j-liste").innerHTML = `<h2>Incidents <span>${tous.filter((i) => i.etat !== "resolu").length} en cours</span></h2>` + (tous.slice(0, 40).map((i) => `<button class="bouton" type="button" data-projet="${i.agent}-${esc(i.id)}" aria-pressed="${i.id === projetChoisi.id}" style="display:block;width:100%;text-align:left;margin-bottom:8px;overflow-wrap:anywhere${i.id === projetChoisi.id ? ";border-color:var(--bleu);background:var(--bleu-clair)" : ""}"><b>${esc(i.titre)}</b><br>${etatP(i)} <span class="maj">${esc(i.plateforme)}, ${heure(i.debut)}</span></button>`).join("") || `<p class="aide-m">Aucun incident. Provoquez une panne avec <code>./pannes.sh</code> dans le projet.</p>`);
-  $$("[data-projet]").forEach((b) => b.addEventListener("click", () => { const [agent, id] = b.dataset.projet.split("-"); projetChoisi = {agent, id}; projetAffiche = ""; chargerProjets(); }));
-  if (!projetChoisi) { $("#j-fiche").innerHTML = `<p class="aide-m">La fiche d'un incident s'affiche ici.</p>`; return; }
-  const choix = projetChoisi, a = projets.find((x) => x.id === choix.agent), i = await api(`/api/agents/${choix.agent}/incidents/${choix.id}`), brut = JSON.stringify(i);
-  // ne redessiner que ce qui a changé, garder les blocs ouverts, ne pas effacer une raison en cours de frappe
-  if (choix !== projetChoisi || brut === projetAffiche || (projetAffiche && document.activeElement?.id === "j-raison")) return;
-  const ouverts = projetAffiche ? $$("#j-fiche details[open] summary").map((s) => s.textContent) : [];
-  $("#j-fiche").innerHTML = ficheProjet(a, i); projetAffiche = brut;
-  $$("#j-fiche summary").forEach((s) => { if (ouverts.includes(s.textContent)) s.parentNode.open = true; });
-  const agir = (id, chemin, corps) => $(id)?.addEventListener("click", () => occupe($(id), async () => {
-    try { const r = await api(`/api/agents/${choix.agent}/incidents/${choix.id}/${chemin}`, {method: "POST", body: JSON.stringify(corps())}); message("#j-message", r.message, "ok"); }
-    catch (e) { message("#j-message", e.message, "ko"); }
-    document.activeElement?.blur(); await chargerProjets();
+  const l = a.incidents, encours = l.filter((i) => i.etat !== "resolu").length, limite = Date.now() / 1000 - 86400;
+  const durees = l.filter((i) => i.etat === "resolu" && i.fin).map((i) => i.fin - i.debut).sort((p, q) => p - q);
+  $(`#nb-${nom}`).textContent = encours || "";
+  x("chiffres").innerHTML = [["Incidents en cours", encours, "détectés, non résolus", encours], ["Résolus sur 24 h", l.filter((i) => i.etat === "resolu" && i.fin > limite).length, `${l.length} incident(s) affiché(s)`],
+    ["Temps de résolution médian", durees.length ? duree(durees[durees.length >> 1]) : "–", "de la détection à la résolution"], ["Actions appliquées", l.filter((i) => i.action_appliquee).length, "après validation humaine"],
+    ["Propositions refusées", l.filter((i) => i.diagnostic.refus).length, "bloquées par les garde-fous"]].map(([t, n, sous, rouge]) => `<div class="chiffre"><small>${t}</small><b class="${rouge ? "alerte" : ""}">${n}</b><em>${sous}</em></div>`).join("");
+  const ouvrir = (id) => ouvrirIncidentAgent(nom, id);
+  dessinerFrise(l, {frise: `#${nom}-frise`, heures: v.heures, ouvrir, vide: "Lancez <code>./pannes.sh</code> dans le projet pour en voir un."});
+  const liste = l.filter(FILTRES[v.filtre]), focus = document.activeElement?.closest?.(`#${nom}-lignes tr`)?.dataset.id;
+  x("nb").textContent = `${liste.length} incident(s)`;
+  x("lignes").innerHTML = liste.map((i) => ligneIncident(i, `<td class="opt">${i.niveau ? `<span title="${esc(a.niveaux?.[i.niveau] || "")}">${i.niveau}</span>` : "–"}</td>`)).join("") || `<tr><td colspan="7" class="vide">Aucun incident dans cette catégorie.</td></tr>`;
+  brancherLignes(x("lignes"), ouvrir);
+  if (focus) x("lignes").querySelector(`[data-id="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
+}
+
+async function ouvrirIncidentAgent(nom, id, silencieux) {
+  clearTimeout(minuteurFiche);
+  if (!silencieux) {
+    ficheOuverte = null; ficheAgent = {nom, id, brut: ""};
+    $("#t-titre").textContent = "Incident"; $("#t-corps").innerHTML = `<div class="charge">Chargement de la fiche…</div>`;
+    $("#tiroir").classList.add("ouvert"); $("#voile").classList.add("ouvert"); $("#tiroir").setAttribute("aria-hidden", "false"); $("#t-fermer").focus();
+  }
+  const fiche = ficheAgent; let i;
+  try { i = await api(`/api/agents/${nom}/incidents/${encodeURIComponent(id)}`); }
+  catch (e) { if (ficheAgent === fiche && !silencieux) $("#t-corps").innerHTML = `<div class="verdict non">${esc(e.message)}</div>`; return; }
+  if (ficheAgent !== fiche) return;                                    // une autre fiche a été ouverte entre-temps
+  const comp = i.comparaison, nbComp = Object.keys(comp).length;
+  if (i.etat === "en_analyse" || (nbComp ? nbComp < 3 : fiche.compare)) minuteurFiche = setTimeout(() => { if (ficheAgent === fiche) ouvrirIncidentAgent(nom, id, true); }, 2000);
+  const brut = JSON.stringify(i);
+  if (brut === fiche.brut || (silencieux && $("#f-raison") === document.activeElement)) return;      // rien de neuf, ou quelqu'un écrit
+  fiche.brut = brut;
+  const a = vuesAgents[nom].agent || {}, d = i.diagnostic, t = i.trace, txt = (x) => typeof x === "string" ? x : JSON.stringify(x);
+  const param = (p) => Object.keys(p || {}).length ? `<code>${esc(JSON.stringify(p))}</code>` : "";
+  const ouverts = silencieux ? $$("#t-corps details[open] > summary").map((s) => s.textContent) : [], haut = $("#t-corps").scrollTop;
+  const repli = (titre, contenu) => contenu ? `<details class="repli"><summary>${titre}</summary><pre class="prompt">${esc(typeof contenu === "string" ? contenu : JSON.stringify(contenu, null, 2))}</pre></details>` : "";
+  $("#t-titre").textContent = `${i.alerte} — ${cible(i)}`;
+  $("#t-corps").innerHTML = `
+    <div class="boutons">${etiquette(i.etat, nomEtat(i))}<span class="maj">début ${heure(i.debut)}${i.fin ? ` · résolu en ${duree(i.fin - i.debut)}` : ""}${i.niveau ? ` · niveau ${i.niveau} (${esc(a.niveaux?.[i.niveau] || "")})` : ""}</span></div>
+    ${["ouvert", "refuse"].includes(i.etat) && d.action && d.action !== "aucune" && !d.refus ? `<div class="decision ecriture"><h3>Décision</h3>
+      <p>L'agent propose <code>${esc(d.action)}</code> ${param(d.parametres)}${a.actions?.[d.action] ? ` : ${esc(a.actions[d.action])}` : ""}.</p>
+      <label class="champ"><span>Raison (facultative, pour un refus)</span><input type="text" id="f-raison" maxlength="300" placeholder="Exemple : pas pendant la mise en production"></label>
+      <div class="boutons"><button class="bouton vert" type="button" id="f-approuver">Approuver et appliquer</button><button class="bouton rouge" type="button" id="f-refuser">Refuser</button></div></div>` : ""}
+    <div class="message" id="f-message" role="status"></div>
+    ${i.decision.decision ? `<div class="verdict ${i.decision.decision === "approuvee" ? "oui" : "peut"}">${i.decision.decision === "approuvee" ? `Action appliquée : ${esc(i.decision.detail)}` : `Refusée ${esc(i.decision.raison)}`}</div>` : ""}
+    ${i.remarques.map((r) => `<div class="verdict peut">${esc(r)}</div>`).join("")}${i.erreur ? `<div class="verdict non">Diagnostic impossible : ${esc(i.erreur)}</div>` : ""}
+    <h3>Chronologie</h3>${chronologie(i)}
+    ${blocEnqueteIncident(t.enquete, t.modele, i.etat)}
+    <h3>Diagnostic du modèle</h3>
+    ${d.cause ? `<p><b>${esc(txt(d.cause))}</b></p><p>${esc(txt(d.explication || ""))}</p><p>Action proposée : <code>${esc(d.action || "–")}</code> ${param(d.parametres)}</p>` : `<p>${i.etat === "en_analyse" ? "En cours…" : "–"}</p>`}
+    ${d.refus ? `<div class="verdict non">Refusée par les garde-fous : ${esc(d.refus)}</div>` : ""}
+    ${t.runbooks.length ? `<h3>Extraits de runbooks trouvés</h3><p class="aide-m">La recherche renvoie toujours les plus proches, même hors sujet. ✓ = le runbook que le modèle a suivi.</p>${blocRunbooks(t.runbooks, d.runbook)}` : ""}
+    ${d.correction_manuelle ? `<h3>À faire à la main</h3><p>${esc(txt(d.correction_manuelle))}</p>` : ""}
+    <div class="decision ecriture"><h3>Votre avis sur ce diagnostic</h3><div class="boutons"><button class="bouton pouce" type="button" data-note="1" aria-pressed="${i.avis.note === 1}" title="Diagnostic juste">👍</button>
+      <button class="bouton pouce" type="button" data-note="-1" aria-pressed="${i.avis.note === -1}" title="Diagnostic faux">👎</button></div></div>
+    <h3>Comparer les trois niveaux</h3><p class="aide-m">La même panne, analysée sans MCP, avec MCP, puis avec les runbooks. Rien n'est appliqué.</p>
+    <button class="bouton petit ecriture" type="button" id="f-niveaux" ${i.etat === "en_analyse" || (nbComp && nbComp < 3) ? "disabled" : ""}>Rejouer aux niveaux 1, 2 et 3</button>
+    ${nbComp ? `<div class="cadre-table" style="margin-top:10px"><table><thead><tr><th>Niveau</th><th>Cause</th><th>Action</th></tr></thead><tbody>${[1, 2, 3].map((n) => { const c = comp[n], y = c?.diagnostic || {};
+      return `<tr><td><b>${n}. ${esc(a.niveaux?.[n] || "")}</b>${c?.duree_s ? `<span class="sous">${c.duree_s} s, ${(c.enquete?.evenements || []).filter((e) => e.type === "appel").length} appel(s) d'outils</span>` : ""}</td>
+        <td>${c ? esc(c.erreur || txt(y.cause || "–")) : "en cours…"}${(c?.remarques || []).map((r) => `<span class="sous">${esc(r)}</span>`).join("")}</td>
+        <td>${c && !c.erreur ? `<code>${esc(y.action || "–")}</code> ${param(y.parametres)}` : ""}${c?.refus ? `<span class="sous" style="color:var(--rouge)">Garde-fous : ${esc(c.refus)}</span>` : ""}${y.runbook ? `<span class="sous">Runbook : ${esc(y.runbook)}</span>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : ""}
+    <h3>Ce que le modèle a reçu</h3>
+    ${repli("L'alerte", t.alerte)}${repli(`Prompt système (${esc(t.modele || "?")})`, t.prompt_systeme)}${repli("Message envoyé", t.message)}${repli("Question posée aux runbooks", t.question)}
+    ${repli(i.niveau === 1 ? "Faits collectés par le code" : "Faits collectés par le code (garde-fous et repli, non envoyés au modèle)", t.faits)}`;
+  if (silencieux) { $$("#t-corps details > summary").forEach((s) => { if (ouverts.includes(s.textContent)) s.parentNode.open = true; }); $("#t-corps").scrollTop = haut; }
+  const agir = (bouton, chemin, corps) => bouton?.addEventListener("click", () => occupe(bouton, async () => {
+    try { const r = await api(`/api/agents/${nom}/incidents/${encodeURIComponent(id)}/${chemin}`, {method: "POST", body: JSON.stringify(corps())}); fiche.brut = ""; bouton.blur(); $("#f-raison")?.blur();
+      if (ficheAgent === fiche) await ouvrirIncidentAgent(nom, id, true); message("#f-message", r.message, "ok"); chargerAgentProjet(nom); }
+    catch (e) { if ($("#f-message")) message("#f-message", e.message, "ko"); }
   }));
-  agir("#j-oui", "decision", () => ({approuver: true})); agir("#j-non", "decision", () => ({approuver: false, raison: $("#j-raison").value})); agir("#j-comparer", "comparer", () => ({}));
+  agir($("#f-approuver"), "decision", () => ({approuver: true})); agir($("#f-refuser"), "decision", () => ({approuver: false, raison: $("#f-raison").value}));
+  $$("#t-corps .pouce").forEach((b) => agir(b, "avis", () => ({note: Number(b.dataset.note)})));
+  agir($("#f-niveaux"), "comparer", () => { fiche.compare = true; return {}; });
 }
-function ficheProjet(a, i) {
-  const x = i.analyse || {}, d = x.diagnostic || {}, ev = x.enquete?.evenements || [], res = Object.fromEntries(ev.filter((e) => e.type === "resultat").map((e) => [e.id, e.texte]));
-  const txt = (v) => typeof v === "string" ? v : JSON.stringify(v, null, 1), repli = (t, c) => `<details class="repli"><summary>${t}</summary><pre class="prompt">${esc(txt(c))}</pre></details>`;
-  const appels = ev.filter((e) => e.type === "appel"), comp = i.comparaison || {};
-  return `<h2>${esc(i.titre)}</h2><p class="aide-m">${etatP(i)} ${x.niveau ? `niveau ${x.niveau} (${esc(a.niveaux[x.niveau])}), ${esc(x.modele)}${x.duree_s ? `, ${x.duree_s} s` : ""}` : ""}</p>
-    ${(x.remarques || []).map((r) => `<div class="message info">${esc(r)}</div>`).join("")}${x.erreur ? `<div class="verdict non">Diagnostic impossible : ${esc(x.erreur)}</div>` : ""}
-    ${d.cause ? `<div class="decision"><p style="margin:0 0 6px;font-size:15px"><b>${esc(txt(d.cause))}</b></p><p>${esc(txt(d.explication || ""))}</p><p>Action proposée : ${actionP(a, d)}</p>
-      ${x.refus ? `<div class="verdict non">Refusé par les garde-fous : ${esc(x.refus)}</div>` : ""}${d.correction_manuelle ? `<p><b>À faire à la main :</b> ${esc(txt(d.correction_manuelle))}</p>` : ""}${d.runbook ? `<p><b>Runbook suivi :</b> <code>${esc(d.runbook)}</code></p>` : ""}
-      ${i.etat === "ouvert" && d.action && d.action !== "aucune" ? `<div class="boutons ecriture"><button class="bouton vert" type="button" id="j-oui" ${x.refus ? "disabled" : ""}>Approuver</button><button class="bouton danger" type="button" id="j-non">Refuser</button><input type="text" id="j-raison" maxlength="300" placeholder="Raison du refus (facultatif)" aria-label="Raison du refus" style="max-width:240px"></div>` : ""}</div>`
-      : i.etat === "en_analyse" ? `<div class="charge">Le modèle travaille…</div>` : ""}
-    ${appels.length ? `<h3>Enquête du modèle : ${appels.length} appels d'outils MCP</h3>${appels.map((e) => repli(`<code>${esc(e.outil)}(${esc(argsE(e.arguments))})</code>`, res[e.id] ?? "en attente du résultat…")).join("")}` : ""}
-    ${x.runbooks?.length ? `<h3>Extraits de runbooks trouvés</h3>${x.runbooks.map((r) => repli(`${esc(r.source)}, ${esc(r.section)}`, r.extrait)).join("")}` : ""}
-    <h3>Comparer les trois niveaux</h3><p class="aide-m"><button class="bouton petit ecriture" type="button" id="j-comparer" ${i.etat === "en_analyse" ? "disabled" : ""}>Rejouer aux niveaux 1, 2 et 3</button> Rien n'est appliqué.</p>
-    ${Object.keys(comp).length ? `<div class="cadre-table"><table><thead><tr><th>Niveau</th><th>Cause</th><th>Action</th></tr></thead><tbody>${[1, 2, 3].map((n) => { const c = comp[n], y = c?.diagnostic || {}; return `<tr><td><b>${n}. ${esc(a.niveaux[n])}</b>${c?.duree_s ? `<span class="sous">${c.duree_s} s</span>` : ""}</td><td>${c ? esc(c.erreur || txt(y.cause || "")) : "en cours…"}</td><td>${c && !c.erreur ? actionP({}, y) : ""}${c?.refus ? `<span class="sous">refusé : ${esc(c.refus)}</span>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : ""}
-    <h3>Ce que le modèle a reçu</h3>${repli("L'alerte", i.alerte)}${x.message ? repli("Le message complet", x.message) : ""}${x.faits ? repli("Les faits lus par le code (les garde-fous s'en servent)", x.faits) : ""}
-    <h3>Chronologie</h3><ol class="chrono">${i.chronologie.map((c) => `<li><i></i><b>${esc(NOMS_ETAPES_P[c.etape] || c.etape)}</b><span class="quand">${heureSec(c.t)}</span><p>${esc(c.detail)}</p></li>`).join("")}</ol>`;
+async function compterAgents() {
+  try { (await api("/api/agents")).agents.forEach((a) => { $(`#nb-${a.id}`).textContent = a.en_cours || ""; }); } catch (e) { /* les compteurs du menu sont facultatifs */ }
 }
-const NOMS_ETAPES_P = {detecte: "Panne détectée", diagnostic: "Diagnostic", refusee_par_le_code: "Refusé par les garde-fous", email: "Email", refusee: "Refusé par l'équipe", action_appliquee: "Action appliquée",
-  echec_action: "Échec de l'action", resolu: "Résolu", remplace: "Remplacé par une nouvelle panne", avis: "Avis", repli: "Repli"};
 /* ---------- MLOps ---------- */
 const PHASES = {Succeeded: ["Appliquee", "terminé"], Failed: ["critical", "échoué"], Error: ["critical", "erreur"], Running: ["info", "en cours"], Pending: ["warning", "en attente"]};
 const NOMS_PANNES = {image: "Image", memoire: "Mémoire", "memoire-inconnue": "Mémoire 2", variable: "Variable", injection: "Injection", pvc: "PVC", service: "Service", quota: "Quota", tache: "Tâche", volume: "Volume", noeud: "Nœud", certificat: "Certificat"};
@@ -1676,7 +1755,7 @@ async function chargerIntegrations() {
     if (x.id === "mlflow" && x.modeles) extra = x.modeles.map((m) => `<div class="encart"><b class="mono">${esc(m.nom)}</b> · champion : ${m.champion ? `version ${esc(m.champion)}` : "aucun"} · dernières versions ${esc(m.versions.join(", "))}</div>`).join("") || `<div class="encart">Aucun modèle enregistré.</div>`;
     if (x.id === "argo" && x.workflows) extra = x.workflows.map((w) => `<div class="encart"><b class="mono">${esc(w.nom)}</b> ${etiquette(w.phase === "Succeeded" ? "Appliquee" : w.phase === "Failed" || w.phase === "Error" ? "critical" : "warning", w.phase)}</div>`).join("") || `<div class="encart">Aucun workflow.</div>`;
     if (x.id === "anomalies") extra = `<div class="boutons"><input type="text" id="an-ns" value="demo" style="width:140px"><button class="bouton petit" type="button" id="an-go">Score des pods</button></div><div id="an-res"></div>`;
-    if (x.id === "jenkins" || x.id === "gitops") extra = `<a class="bouton petit" href="#projets">Ouvrir la page Jenkins et Argo CD</a>`;
+    if (x.id === "jenkins" || x.id === "gitops") extra = `<a class="bouton petit" href="#${x.id}">Ouvrir la page ${x.id === "jenkins" ? "Jenkins" : "Argo CD"}</a>`;
     if (x.id === "n8n") extra = `<button class="bouton petit ecriture" type="button" id="n8n-go">Envoyer le dernier incident au webhook</button><div class="message" id="n8n-msg"></div>`;
     return `<div class="panneau"><h2>${esc(x.titre)} ${st}</h2><p style="margin:0 0 10px;font-size:13px;color:var(--doux)">${esc(x.detail)}${x.lien ? ` · <a href="${esc(x.lien)}" target="_blank" rel="noopener">ouvrir</a>` : ""}</p>
       <details class="repli"><summary>Adresse${secrets ? " et clés" : ""}</summary><div class="ecriture">${champs}${secrets}</div></details>${extra}</div>`;
@@ -1795,9 +1874,10 @@ $("#p-enregistrer").addEventListener("click", () => occupe($("#p-enregistrer"), 
 
 /* ---------- navigation ---------- */
 const CHARGEURS = {apercu: chargerApercu, incidents: chargerIncidents, pannes: chargerPannes, regles: chargerRegles, agent: chargerAgent,
-  bac: chargerBac, enquete: chargerEnquete, projets: chargerProjets, mlops: chargerMlops, integrations: chargerIntegrations, parametres: chargerParametres};
+  bac: chargerBac, enquete: chargerEnquete, jenkins: () => chargerAgentProjet("jenkins"), gitops: () => chargerAgentProjet("gitops"), mlops: chargerMlops, integrations: chargerIntegrations, parametres: chargerParametres};
 let vueCourante = null;
 async function afficher(vue) {
+  if (vue === "projets") vue = "jenkins";                               // ancienne adresse
   if (!TITRES[vue]) vue = "apercu";
   vueCourante = vue;
   fermerTiroir();
@@ -1815,7 +1895,8 @@ window.addEventListener("hashchange", () => afficher(location.hash.slice(1)));
   afficher(location.hash.slice(1) || "apercu");
   chargerSante(); brancherFlux();
   setInterval(() => { if (!document.hidden) chargerSante(); }, 20000);
-  setInterval(() => { if (vueCourante === "projets" && !document.hidden) chargerProjets().catch(() => {}); }, 5000);
+  compterAgents(); setInterval(() => { if (!document.hidden) compterAgents(); }, 20000);
+  setInterval(() => { if (vuesAgents[vueCourante] && !document.hidden) chargerAgentProjet(vueCourante).catch(() => {}); }, 5000);
   setInterval(() => { if (vueCourante === "mlops" && !document.hidden) chargerMlops().catch(() => {}); }, 10000);
   setInterval(() => { if (vueCourante === "pannes" && !document.hidden) chargerPannes().catch(() => {}); }, 6000);
   setInterval(() => { if (vueCourante === "apercu" && !document.hidden && dernierResume) dessinerFrise(dernierResume.frise); }, 30000);

@@ -1039,28 +1039,32 @@ def mettre_en_service(m: MiseEnService, role: str = Depends(exiger_formateur)) -
 
 # ---------------------------------------------------------------- projets de synthèse : agents Jenkins et Argo CD
 
-def _relayer(nom: str, methode: str, chemin: str, corps: dict | None = None):
+def _agent(f, *args):
+    """Appelle agents.py avec les adresses et mots de passe enregistrés ; un refus de l'agent garde son code et sa raison."""
     try:
-        return agents.appeler(*_integrations(), nom, methode, chemin, corps)
+        return f(*_integrations(), *args)
     except agents.Refus as e:
         raise HTTPException(e.code, e.detail) from e
 
 
-def _incident_agent(id_: str) -> str:
-    try:
-        return agents.incident(id_)
-    except agents.Refus as e:
-        raise HTTPException(e.code, e.detail) from e
+def _agir(nom: str, id_: str, action: str, corps: dict | None = None) -> dict:
+    agents.oublier(nom, id_)
+    return _agent(lambda c, s: agents.appeler(c, s, nom, "POST", f"{agents.incident(id_)}/{action}", corps))
 
 
 @app.get("/api/agents")
 def lire_agents() -> dict:
-    return {"agents": agents.resume(*_integrations())}
+    return {"agents": _agent(agents.resume)}
+
+
+@app.get("/api/agents/{nom}")
+def lire_agent(nom: str) -> dict:
+    return _agent(agents.detail, nom)
 
 
 @app.get("/api/agents/{nom}/incidents/{id_}")
 def incident_agent(nom: str, id_: str) -> dict:
-    return _relayer(nom, "GET", _incident_agent(id_))
+    return _agent(agents.lire, nom, id_)
 
 
 class DecisionAgent(BaseModel):
@@ -1070,21 +1074,37 @@ class DecisionAgent(BaseModel):
 
 @app.post("/api/agents/{nom}/incidents/{id_}/decision")
 def decision_agent(nom: str, id_: str, d: DecisionAgent, _role: str = Depends(exiger_formateur)) -> dict:
-    return _relayer(nom, "POST", _incident_agent(id_) + "/decision", d.model_dump())
+    return _agir(nom, id_, "decision", d.model_dump())
 
 
 @app.post("/api/agents/{nom}/incidents/{id_}/comparer")
 def comparer_agent(nom: str, id_: str, _role: str = Depends(exiger_formateur)) -> dict:
-    return _relayer(nom, "POST", _incident_agent(id_) + "/comparer")
+    return _agir(nom, id_, "comparer")
 
 
-class NiveauAgent(BaseModel):
-    niveau: int = Field(ge=1, le=3)
+class AvisAgent(BaseModel):
+    note: int = Field(ge=-1, le=1)
 
 
-@app.put("/api/agents/{nom}/niveau")
-def niveau_agent(nom: str, n: NiveauAgent, _role: str = Depends(exiger_formateur)) -> dict:
-    return {"niveau": _relayer(nom, "PUT", "/api/reglages", {"niveau": n.niveau})["niveau"]}
+@app.post("/api/agents/{nom}/incidents/{id_}/avis")
+def avis_agent(nom: str, id_: str, a: AvisAgent, _role: str = Depends(exiger_formateur)) -> dict:
+    return _agir(nom, id_, "avis", a.model_dump())
+
+
+class ReglagesAgent(BaseModel):
+    """Pas l'adresse du modèle ni sa clé : elles se règlent là où l'agent est déployé."""
+    niveau: int | None = Field(default=None, ge=1, le=3)
+    modele: str | None = Field(default=None, min_length=1, max_length=120)
+    temperature: float | None = Field(default=None, ge=0, le=1)
+    consignes: str | None = Field(default=None, max_length=4000)
+    tours: int | None = Field(default=None, ge=2, le=15)
+    extraits: int | None = Field(default=None, ge=1, le=6)
+
+
+@app.put("/api/agents/{nom}/reglages")
+def regler_agent(nom: str, r: ReglagesAgent, _role: str = Depends(exiger_formateur)) -> dict:
+    n = _agent(agents.appeler, nom, "PUT", "/api/reglages", r.model_dump(exclude_none=True))
+    return {"niveau": n["niveau"]}
 
 
 class Recherche(BaseModel):

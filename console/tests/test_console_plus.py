@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from test_console import FauxCRD, console  # noqa: F401  (console est une fixture)
 
 from app import llm  # noqa: E402
-from console import banc, integrations, operateur, pannes, regles, securite, web  # noqa: E402
+from console import agents, banc, integrations, operateur, pannes, regles, securite, web  # noqa: E402
 
 
 class FauxCore:
@@ -571,6 +571,19 @@ def test_mlops_le_verdict_du_pipeline_prime(mlflow_argo, monkeypatch):
 
 # ---------------------------------------------------------------- agents des projets Jenkins et Argo CD
 
+INCIDENT_AGENT = {
+    "id": "abc1234567", "cle": "image-docker", "titre": "image-docker n°5 : FAILURE", "etat": "ouvert", "debut": 100.0, "fin": 0, "avis": 1, "alerte": {"job": "image-docker"},
+    "chronologie": [{"t": 100, "etape": "detecte", "detail": "image-docker"}, {"t": 120, "etape": "diagnostic", "detail": "lancer_job (20 s)"},
+                    {"t": 120, "etape": "refusee_par_le_code", "detail": "job interdit"}],
+    "analyse": {"niveau": 3, "modele": "qwen2.5:7b", "refus": "job interdit", "faits": {"a": 1}, "message": "m", "systeme": "s", "duree_s": 20,
+                "diagnostic": {"cause": "disque plein", "action": "lancer_job", "parametres": {}}, "runbooks": [{"source": "ci-01.md", "section": "Correction", "extrait": "x"}],
+                "enquete": {"duree_s": 9, "erreur": "", "resume": "fini", "evenements": [
+                    {"t": 101, "type": "outils", "noms": ["a", "b"]}, {"t": 102, "type": "appel", "id": "1", "outil": "decrire_build", "arguments": {}},
+                    {"t": 102, "type": "appel", "id": "2", "outil": "lire_log", "arguments": {}}, {"t": 103, "type": "resultat", "id": "1", "outil": "decrire_build", "texte": "abcd"},
+                    {"t": 103, "type": "resultat", "id": "2", "outil": "lire_log", "texte": "ef"}, {"t": 105, "type": "appel", "id": "3", "outil": "chercher_dans_log", "arguments": {}},
+                    {"t": 106, "type": "resultat", "id": "3", "outil": "chercher_dans_log", "texte": "ok"}, {"t": 110, "type": "fin", "texte": "fini"}]}}}
+
+
 @pytest.fixture()
 def projets(plus, monkeypatch):
     """Un agent Jenkins qui répond, un agent Argo CD en panne."""
@@ -590,17 +603,40 @@ def projets(plus, monkeypatch):
         if url.endswith("/decision"):
             return Reponse(409, {"detail": "refusé par les garde-fous : job interdit"})
         if url.endswith("/api/reglages"):
-            return Reponse(corps={"niveau": json["niveau"]})
-        return Reponse(corps=[{"id": "abc1234567", "etat": "ouvert"}])
+            return Reponse(corps={"niveau": 1, **json})
+        if url.endswith("/api/incidents"):
+            return Reponse(corps=[{"id": "abc1234567", "etat": "ouvert"}])
+        return Reponse(corps=INCIDENT_AGENT)
     monkeypatch.setattr(httpx, "request", requete)
+    agents._resolus.clear()
     return client, core, appels
 
 
 def test_agents_un_en_panne_n_empeche_pas_l_autre(projets):
     r = projets[0].get("/api/agents")
     j, g = r.json()["agents"]
-    assert (j["niveau"], len(j["incidents"]), j["erreur"]) == (2, 1, "") and "injoignable" in g["erreur"]
-    assert "secret-jenkins" not in r.text
+    assert (j["en_cours"], j["erreur"]) == (1, "") and "injoignable" in g["erreur"]
+    page = projets[0].get("/api/agents/jenkins")
+    assert page.json()["niveau"] == 2 and page.json()["incidents"][0]["diagnostic"]["refus"] == "job interdit"
+    assert "injoignable" in projets[0].get("/api/agents/gitops").json()["erreur"]
+    assert "secret-jenkins" not in r.text + page.text
+
+
+def test_agent_incident_au_format_de_la_console(projets):
+    i = projets[0].get("/api/agents/jenkins/incidents/abc1234567").json()
+    assert (i["alerte"], i["pod"], i["fin"], i["avis"]["note"]) == ("image-docker n°5", "FAILURE", None, 1)
+    assert [c["etape"] for c in i["chronologie"]] == ["detecte", "faits_collectes", "enquete_tour", "enquete_tour", "enquete_terminee", "runbooks_cherches", "diagnostic", "garde_fous"]
+    assert i["chronologie"][2]["detail"] == "tour 1 : decrire_build, lire_log" and "3 appel(s)" in i["chronologie"][4]["detail"]
+    q = i["trace"]["enquete"]
+    assert q["fin"] == 110 and q["resume"] == "fini" and "fin" not in [e["type"] for e in q["evenements"]]
+    assert next(e for e in q["evenements"] if e["type"] == "resultat")["caracteres"] == 4
+
+
+def test_agent_incident_refuse_puis_resolu():
+    refus = {**INCIDENT_AGENT, "chronologie": [{"t": 1, "etape": "refusee", "detail": "par equipe : non"}]}
+    assert agents.traduire(refus)["etat"] == "refuse" and agents.traduire(refus)["decision"]["raison"] == "par equipe : non"
+    assert agents.traduire({**refus, "etat": "resolu", "fin": 9})["etat"] == "resolu"
+    assert agents.traduire({**INCIDENT_AGENT, "analyse": {}, "etat": "en_analyse"})["trace"]["enquete"] is None
 
 
 def test_agents_non_configures(plus):
@@ -612,8 +648,14 @@ def test_agent_refus_relaye_et_niveau(projets):
     r = client.post("/api/agents/jenkins/incidents/abc1234567/decision", json={"approuver": True})
     assert r.status_code == 409 and "job interdit" in r.json()["detail"]
     assert appels[-1] == ("POST", "http://jenkins-agent:8090/api/incidents/abc1234567/decision", {"approuver": True, "raison": ""})
-    assert client.put("/api/agents/jenkins/niveau", json={"niveau": 3}).json() == {"niveau": 3}
-    assert client.put("/api/agents/jenkins/niveau", json={"niveau": 4}).status_code == 422
+    assert client.put("/api/agents/jenkins/reglages", json={"niveau": 3}).json() == {"niveau": 3}
+    assert client.put("/api/agents/jenkins/reglages", json={"niveau": 4}).status_code == 422
+
+
+def test_agent_reglages_sans_adresse_du_modele(projets):
+    client, _, appels = projets
+    client.put("/api/agents/jenkins/reglages", json={"modele": "autre", "llm_url": "http://pirate"})
+    assert appels[-1][2] == {"modele": "autre"}
 
 
 def test_agent_mauvais_mot_de_passe_et_chemins_invalides(projets):
@@ -634,5 +676,6 @@ def test_agents_candidat_en_lecture_seule(projets, monkeypatch):
     n = len(appels)
     assert client.post("/api/agents/jenkins/incidents/abc1234567/decision", json={"approuver": True}).status_code == 403
     assert client.post("/api/agents/jenkins/incidents/abc1234567/comparer").status_code == 403
-    assert client.put("/api/agents/jenkins/niveau", json={"niveau": 1}).status_code == 403
+    assert client.post("/api/agents/jenkins/incidents/abc1234567/avis", json={"note": 1}).status_code == 403
+    assert client.put("/api/agents/jenkins/reglages", json={"niveau": 1}).status_code == 403
     assert len(appels) == n
