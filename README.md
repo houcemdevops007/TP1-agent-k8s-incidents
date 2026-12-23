@@ -61,6 +61,7 @@ Elle sert aussi de poste de pilotage :
 | Agent et prompt | Modèle, température, consignes, garde-fous ; historique des versions avec écart et retour arrière |
 | Bac à sable et banc | Deux réponses et leur écart ; banc de test de plusieurs modèles ou moteurs sur toutes les pannes, avec un score |
 | Enquête MCP | Atelier facultatif : question libre au cluster, ReAct ou code mode (service du TP2, partie 8.5) |
+| MLOps | Utile au TP4 : examen de plusieurs configurations de l'agent, notes panne par panne, mise en service après accord humain |
 | Intégrations | Serveur MCP (TP2), RAG (TP3 ; activable avant chaque diagnostic, partie 9.12), Langfuse (TP3), MLflow, service d'anomalies et Argo (TP4), n8n (TP5) |
 | Paramètres | Moteur LLM (Ollama ou API compatible OpenAI : vLLM, OpenRouter, OpenAI, Amazon Bedrock) et SMTP, avec clé et mot de passe dans un Secret |
 

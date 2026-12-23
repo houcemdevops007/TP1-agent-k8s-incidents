@@ -9,6 +9,7 @@ import socket
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
+from typing import Annotated
 from urllib.parse import urlsplit
 
 import httpx
@@ -18,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, Field
 
 from app import config as agent_config, k8s as agent_k8s, llm as agent_llm, runbooks as agent_runbooks
-from console import banc, integrations, pannes, regles, securite
+from console import banc, integrations, mlops, pannes, regles, securite
 from console.scenarios import SCENARIOS
 from console.securite import exiger_formateur
 
@@ -954,6 +955,86 @@ def lire_enquete(id_: str = Path(pattern="^[0-9a-f]{12}$")) -> dict:
 @app.post("/api/enquetes/{id_}/arreter")
 def arreter_enquete(id_: str = Path(pattern="^[0-9a-f]{12}$")) -> dict:
     return _enqueteur("POST", f"/api/enquetes/{id_}/arreter")
+
+
+# ---------------------------------------------------------------- page MLOps (pipelines du TP4)
+
+def _variantes() -> list[str]:
+    """Les variantes de prompt du TP4 (ConfigMap variantes-prompt du namespace mlops). Vide si le TP4 n'est pas installé."""
+    try:
+        cm = _core().read_namespaced_config_map("variantes-prompt", _integrations()[0]["argo"]["namespace"])
+        return sorted(n.removesuffix(".txt") for n in cm.data or {} if n.endswith(".txt"))
+    except kubernetes.client.ApiException:
+        return []
+
+
+@app.get("/api/mlops")
+def lire_mlops() -> dict:
+    conf, _ = _integrations()
+    r = {"variantes": _variantes(), "langfuse": conf["langfuse"]["url"], "erreurs": {}, "examens": [], "workflows": [], "lien": "",
+         "en_service": {k: v for k, v in ((_lire_configuration() or {}).get("spec") or {}).items() if k in ("modele", "temperature", "consignes")}}
+    try:
+        r["workflows"] = mlops.workflows(conf)
+    except (httpx.HTTPError, ValueError) as e:
+        r["erreurs"]["argo"] = f"Argo Workflows injoignable ({type(e).__name__})"
+    try:
+        r.update(mlops.examens(conf))
+    except ValueError as e:
+        r["erreurs"]["mlflow"] = str(e)
+    except httpx.HTTPError as e:
+        r["erreurs"]["mlflow"] = f"MLflow injoignable ({type(e).__name__})"
+    return r
+
+
+NomModele = Annotated[str, Field(pattern=r"^[\w./:-]{1,100}$")]
+NomVariante = Annotated[str, Field(pattern=r"^[a-z0-9-]{1,40}$")]
+
+
+class Examen(BaseModel):
+    modeles: list[NomModele] = Field(default=["agent"], min_length=1, max_length=4)
+    variantes: list[NomVariante] = Field(min_length=1, max_length=6)
+    avec_rag: str = Field(default="agent", pattern="^(agent|oui|non)$")
+    fois: int = Field(default=1, ge=1, le=5)
+    seuil: int = Field(default=80, ge=0, le=100)
+    a_blanc: bool = False
+
+
+@app.post("/api/mlops/examens")
+def lancer_examen(x: Examen, _role: str = Depends(exiger_formateur)) -> dict:
+    conf, _ = _integrations()
+    try:
+        return {"workflow": mlops.lancer(conf, {
+            "modeles": json.dumps(x.modeles), "variantes": json.dumps(x.variantes), "avec-rag": x.avec_rag, "fois": x.fois, "seuil": x.seuil,
+            "a-blanc": "oui" if x.a_blanc else "non"})}
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Argo Workflows : {type(e).__name__}")
+
+
+class MiseEnService(BaseModel):
+    run_id: str = Field(pattern="^[0-9a-f]{32}$")
+
+
+@app.post("/api/mlops/mettre-en-service")
+def mettre_en_service(m: MiseEnService, role: str = Depends(exiger_formateur)) -> dict:
+    """L'accord humain du TP4 : la configuration qui a réussi l'examen devient celle de l'agent, par le même chemin que la page Agent."""
+    conf, _ = _integrations()
+    try:
+        run, spec = mlops.configuration_a_appliquer(conf, m.run_id, (_lire_configuration() or {}).get("spec") or {})
+        _enregistrer_spec(spec, par=f"console ({role}), examen {run['workflow']}")
+    except PermissionError as e:
+        raise HTTPException(409, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"MLflow : {type(e).__name__}")
+    suite = ""
+    try:
+        mlops.marquer_champion(conf, m.run_id)
+    except (httpx.HTTPError, ValueError):                 # l'agent est déjà modifié : le dire, ne pas annoncer un échec
+        suite = " (étiquette champion non posée : MLflow injoignable)"
+    return {"message": f"{run['modele']} + {run['variante']} : en service au prochain incident{suite}"}
 
 
 class Recherche(BaseModel):

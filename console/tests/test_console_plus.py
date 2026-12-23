@@ -86,6 +86,8 @@ def test_roles(plus, monkeypatch):
     assert client.get("/api/moi").json()["role"] == "candidat"
     assert client.put("/api/configuration", json={"modele": "m", "temperature": 0.1}).status_code == 403
     assert client.delete("/api/regles/x").status_code == 403
+    assert client.post("/api/mlops/examens", json={"variantes": ["base"]}).status_code == 403
+    assert client.post("/api/mlops/mettre-en-service", json={"run_id": "a" * 32}).status_code == 403
     assert client.post("/api/connexion", json={"mot_de_passe": "faux"}).status_code == 401
     assert client.post("/api/connexion", json={"mot_de_passe": "formateur-2026"}).status_code == 200
     assert client.get("/api/moi").json()["role"] == "formateur"
@@ -485,3 +487,83 @@ def test_enquete_mcp(plus, monkeypatch):
     monkeypatch.setattr(httpx, "request", panne)
     r = client.get("/api/enquetes")
     assert r.status_code == 502 and "partie 8.5" in r.json()["detail"]
+
+
+# ---------------------------------------------------------------- page MLOps (TP4)
+
+RUN = "a" * 32
+
+
+def run_mlflow(id_, variante, note, verdict="", exp="7", consignes="", workflow="evaluation-agent-1", modele="qwen2.5:7b"):
+    kv = lambda d: [{"key": k, "value": v} for k, v in d.items()]  # noqa: E731
+    return {"info": {"run_id": id_, "experiment_id": exp, "status": "FINISHED", "start_time": 1000},
+            "data": {"metrics": kv({"note": note, "actions_refusees": 0, "duree_moyenne_s": 3, "panne_image": 1}),
+                     "params": kv({"modele": modele, "variante": variante, "temperature": "0.1", "avec_rag": "True", "avec_mcp": "True"}),
+                     "tags": kv({"workflow": workflow, "verdict": verdict, "consignes": consignes, "type": "evaluation-agent"})}}
+
+
+@pytest.fixture()
+def mlflow_argo(plus, monkeypatch):
+    client, crd, core = plus
+    core.cms["agent-ia-integrations"] = {"integrations.json": json.dumps({"mlflow": {"url": "http://mlflow:5000", "experience": "tp4-alice"}})}
+    core.cms["variantes-prompt"] = {"prudent.txt": "x", "base.txt": ""}
+    crd.objets[("configurationagents", "agent")] = {"metadata": {"name": "agent"}, "spec": {
+        "modele": "qwen2.5:7b", "temperature": 0.1, "consignes": "", "mcp": {"actif": True}}}
+    runs = {RUN: run_mlflow(RUN, "prudent", 92, "possible", consignes="Sois prudent."), "b" * 32: run_mlflow("b" * 32, "en-service", 67, "déjà en service")}
+    appels = []
+
+    def requete(methode, url, timeout=None, params=None, json=None):
+        appels.append((url.rsplit("mlflow/", 1)[-1], json))
+        if url.endswith("get-by-name"):
+            return Reponse(corps={"experiment": {"experiment_id": "7"}})
+        if url.endswith("runs/get"):
+            return Reponse(corps={"run": runs[params["run_id"]]})
+        return Reponse(corps={"runs": [] if "champion" in (json or {}).get("filter", "") else list(runs.values())})
+    monkeypatch.setattr(httpx, "request", requete)
+    monkeypatch.setattr(httpx, "get", lambda url, **k: Reponse(corps={"items": [
+        {"metadata": {"name": "evaluation-agent-1"}, "status": {"phase": "Running", "progress": "2/6", "startedAt": "2026-12-23T03:00:00Z"}}]}))
+    return client, crd, runs, appels
+
+
+def test_mlops_rassemble_argo_et_mlflow(mlflow_argo):
+    r = mlflow_argo[0].get("/api/mlops").json()
+    assert r["variantes"] == ["base", "prudent"] and r["workflows"][0]["progression"] == "2/6" and not r["erreurs"]
+    assert [c["variante"] for c in r["examens"][0]["runs"]] == ["prudent", "en-service"] and r["examens"][0]["runs"][0]["pannes"] == {"image": 1}
+
+
+def test_mlops_sans_rien_installe(plus, monkeypatch):
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("x")))
+    r = plus[0].get("/api/mlops").json()
+    assert "page Intégrations" in r["erreurs"]["mlflow"] and "Argo" in r["erreurs"]["argo"] and r["variantes"] == []
+
+
+def test_mlops_lancer_un_examen(mlflow_argo, monkeypatch):
+    client, envoyes = mlflow_argo[0], []
+    monkeypatch.setattr(httpx, "post", lambda url, timeout=None, json=None: envoyes.append((url, json)) or Reponse(corps={"metadata": {"name": "evaluation-agent-2"}}))
+    assert client.post("/api/mlops/examens", json={"variantes": ["prudent"], "fois": 2}).json() == {"workflow": "evaluation-agent-2"}
+    url, corps = envoyes[0]
+    assert url.endswith("/api/v1/workflows/mlops/submit") and {'variantes=["prudent"]', "fois=2", "promouvoir=non"} <= set(corps["submitOptions"]["parameters"])
+    # ces valeurs finissent dans un script du pipeline : rien d'autre que des noms
+    for corps in ({"variantes": ["x'); import os"]}, {"variantes": ["base"], "modeles": ["a'b"]}, {"variantes": []}):
+        assert client.post("/api/mlops/examens", json=corps).status_code == 422
+    assert len(envoyes) == 1
+
+
+def test_mlops_mettre_en_service(mlflow_argo, monkeypatch):
+    client, crd, runs, appels = mlflow_argo
+    r = client.post("/api/mlops/mettre-en-service", json={"run_id": RUN})
+    spec = crd.objets[("configurationagents", "agent")]["spec"]
+    assert r.status_code == 200 and spec["consignes"] == "Sois prudent." and spec["rag"] == {"actif": True} and spec["mcp"] == {"actif": True}
+    assert ("runs/set-tag", {"run_id": RUN, "key": "champion", "value": "oui"}) in appels
+    # la configuration n'est plus celle qui a été comparée : le même bouton ne marche plus
+    r = client.post("/api/mlops/mettre-en-service", json={"run_id": RUN})
+    assert r.status_code == 409 and "a changé depuis" in r.json()["detail"]
+
+
+def test_mlops_le_verdict_du_pipeline_prime(mlflow_argo, monkeypatch):
+    client, crd, runs, _ = mlflow_argo
+    runs[RUN] = run_mlflow(RUN, "prudent", 100, "1 action(s) bloquée(s) par les garde-fous")
+    assert client.post("/api/mlops/mettre-en-service", json={"run_id": RUN}).status_code == 409
+    runs[RUN] = run_mlflow(RUN, "prudent", 100, "possible", exp="8")          # le run d'un autre candidat
+    assert client.post("/api/mlops/mettre-en-service", json={"run_id": RUN}).status_code == 409
+    assert crd.objets[("configurationagents", "agent")]["spec"]["consignes"] == ""

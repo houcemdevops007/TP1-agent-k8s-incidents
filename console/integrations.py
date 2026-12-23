@@ -26,7 +26,7 @@ DEFAUTS = {
     "rag": {"hote": "pgvector.agent-ia.svc", "port": "5432", "base": "rag", "utilisateur": "rag",
             "modele_embedding": "nomic-embed-text", "ollama_url": ""},
     "langfuse": {"url": "", "dataset": "agent-ia-incidents"},
-    "mlflow": {"url": "", "modele": ""},
+    "mlflow": {"url": "", "experience": "", "modele": ""},
     "anomalies": {"url": "http://anomalies.agent-ia.svc:8080"},
     "argo": {"url": "http://argo-workflows-server.argo.svc:2746", "namespace": "mlops"},
     "n8n": {"url": "", "webhook": ""},

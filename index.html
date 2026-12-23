@@ -42,6 +42,7 @@ pre code{background:none;padding:0;font-size:inherit;color:inherit}
 details.reponse{margin:-8px 0 16px;padding:0 16px 8px;background:var(--papier);border-left:4px solid var(--encre)}
 details.reponse summary{cursor:pointer;color:var(--vert);font-weight:600}
 table{border-collapse:collapse;width:100%;margin:14px 0;background:var(--papier);font-size:.95rem}
+td,th{overflow-wrap:anywhere}
 th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--trait)}
 th{background:#eef0eb}
 .schema{background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:16px;overflow-x:auto}
@@ -2128,6 +2129,7 @@ kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json</code><
 <tr><td>Règles et silences</td><td>Créer une alerte (modèles prêts à l'emploi), la tester, <b>rejouer sa requête sur la dernière heure</b>, la supprimer ; mettre des alertes en <b>sourdine</b></td><td><code>RegleAlerte</code>, Prometheus, Alertmanager</td></tr>
 <tr><td>Agent et prompt</td><td>Température, consignes, garde-fous ; aperçu du prompt ; synchronisation ; <b>historique des versions</b> avec écart et retour arrière</td><td><code>ConfigurationAgent</code>, ConfigMap <code>agent-ia-historique</code></td></tr>
 <tr><td>Bac à sable et banc</td><td>Deux diagnostics côte à côte et leur <b>écart</b> ; <b>banc de test</b> de deux ou trois variantes sur toutes les pannes</td><td>Moteur LLM, garde-fous de l'agent ; rien sur le cluster</td></tr>
+<tr><td>MLOps</td><td>TP4 : faire passer un examen à plusieurs configurations de l'agent, comparer les notes panne par panne, <b>mettre la meilleure en service</b> ; pods au comportement inhabituel</td><td>Argo Workflows, MLflow, service d'anomalies</td></tr>
 <tr><td>Intégrations</td><td>État et usage des outils des TP 2 à 5</td><td>Serveur MCP, pgvector, Langfuse, MLflow, Argo, n8n</td></tr>
 <tr><td>Paramètres</td><td>Moteur LLM (format d'API, adresse, clé) et messagerie (SMTP, mot de passe), appliqués sans redémarrage</td><td><code>ConfigurationAgent</code> + Secret <code>agent-ia-secrets</code></td></tr>
 </table>
@@ -2260,9 +2262,9 @@ kubectl -n agent-ia get cm agent-ia-historique -o jsonpath='{.data.versions\.jso
 <tr><td>Agent enquêteur (TP2, partie 8.5)</td><td><code>http://enqueteur.agent-ia.svc:8080</code></td><td>Page <b>Enquête MCP</b> : question libre au cluster, agent ReAct ou code mode suivi en direct, comparaison des coûts ; dans la fiche d'un incident, bouton « Enquêter avec MCP »</td></tr>
 <tr><td>RAG des runbooks (TP3)</td><td><code>pgvector.agent-ia.svc:5432</code>, base et utilisateur <code>rag</code></td><td>Nombre de morceaux indexés ; recherche hybride (mots + vecteurs) ; dans la fiche d'un incident, bouton « Runbooks pertinents » ; <b>recherche automatique avant chaque diagnostic (9.12)</b></td></tr>
 <tr><td>Langfuse (TP3)</td><td><code>http://IP_VM_OUTILS:3000</code> + clés du projet</td><td>Export des diagnostics notés (9.7) dans un dataset : entrée = alerte et faits, sortie attendue = cause et action</td></tr>
-<tr><td>MLflow (TP4)</td><td><code>http://IP_VM_OUTILS:5000</code></td><td>Modèles enregistrés et version « champion »</td></tr>
+<tr><td>MLflow (TP4)</td><td><code>http://IP_VM_OUTILS:5000</code></td><td>Page <b>MLOps</b> : notes des examens de l'agent (indiquez votre expérience <code>tp4-&lt;candidat&gt;</code>) ; modèles enregistrés et version « champion »</td></tr>
 <tr><td>Service d'anomalies (TP4)</td><td><code>http://anomalies.agent-ia.svc:8080</code></td><td>Score des pods d'un namespace ; dans la fiche d'un incident, bouton « Score d'anomalie »</td></tr>
-<tr><td>Argo Workflows (TP4)</td><td><code>http://argo-workflows-server.argo.svc:2746</code></td><td>Derniers workflows du namespace <code>mlops</code> et leur état</td></tr>
+<tr><td>Argo Workflows (TP4)</td><td><code>http://argo-workflows-server.argo.svc:2746</code></td><td>Page <b>MLOps</b> : lancer un examen, suivre les pipelines du namespace <code>mlops</code></td></tr>
 <tr><td>n8n (TP5)</td><td><code>http://IP_VM_OUTILS:5678</code> + URL d'un webhook</td><td>Envoi du dernier incident au webhook, pour tester un workflow</td></tr>
 </table>
 <div class="question"><b>Question.</b> La console n'appelle que les outils MCP marqués en lecture seule. Pourquoi ne pas lui laisser appeler <code>redemarrer_deployment</code> ?</div>

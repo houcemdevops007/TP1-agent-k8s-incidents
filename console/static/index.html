@@ -280,6 +280,23 @@ pre.diff .meta{color:var(--pale)}
 .progression span{display:block;height:100%;background:var(--bleu);transition:width .3s}
 td.ok{color:var(--vert);font-weight:600}td.ko{color:var(--rouge);font-weight:600}
 
+/* MLOps */
+.aide-m{font-size:13px;color:var(--doux);margin:4px 0}
+.choix{border:1px solid var(--trait);border-radius:6px;padding:8px 12px;margin:0;min-width:0}
+.choix legend{font-size:12.5px;font-weight:600;color:var(--doux);padding:0 4px}
+.choix>div{max-height:170px;overflow:auto}
+.choix label{display:flex;gap:8px;align-items:center;font-size:13px;padding:3px 0;overflow-wrap:anywhere}
+.reglages-examen{display:grid;grid-template-columns:repeat(3,minmax(0,170px)) 1fr;gap:12px;align-items:end;margin-top:12px}
+.bulletin td.note{white-space:nowrap}.bulletin td.note b{font-size:16px}
+.bulletin th.panne{text-align:center;padding:10px 6px;font-size:11.5px;vertical-align:bottom}
+.bulletin td.panne{text-align:center;padding:11px 4px;font-weight:650}
+.bulletin td.oui{background:var(--vert-clair);color:var(--vert)}.bulletin td.non{background:var(--rouge-clair);color:var(--rouge)}.bulletin td.moitie{background:var(--ambre-clair);color:var(--ambre)}
+.bulletin tr.actuelle td:first-child{box-shadow:inset 3px 0 0 var(--bleu)}
+.bulletin td .bouton{white-space:nowrap}
+.ligne-pipeline{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 0;border-top:1px solid var(--trait);font-size:13px}
+.ligne-pipeline:first-of-type{border-top:0}
+.ligne-pipeline .quand{margin-left:auto;color:var(--doux);font-size:12.5px}
+
 /* intégrations et paramètres */
 .integ{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
 .integ .panneau h2 .etiquette{margin-left:auto}
@@ -304,6 +321,7 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
 
 @media (max-width:1100px){.qualite{grid-template-columns:repeat(3,minmax(0,1fr))}.cartes,.integ{grid-template-columns:1fr}.variante{grid-template-columns:1fr 1fr}}
 @media (max-width:760px){
+  .reglages-examen{grid-template-columns:1fr 1fr}.reglages-examen .case{grid-column:1/-1}
   .qualite{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tuile b{font-size:18px}
   .opt{display:none}
@@ -335,6 +353,7 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
     <a href="#agent" data-vue="agent"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 17h6"/></svg>Agent et prompt</a>
     <a href="#bac" data-vue="bac"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/></svg>Bac à sable et banc</a>
     <a href="#enquete" data-vue="enquete"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M8 9.5l-1.5 1.5L8 12.5M13 9.5l1.5 1.5-1.5 1.5"/></svg>Enquête MCP</a>
+    <a href="#mlops" data-vue="mlops"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="m14 7 3 3 5-6"/></svg>MLOps</a>
     <a href="#integrations" data-vue="integrations"><svg viewBox="0 0 24 24"><path d="M9 7H6a3 3 0 0 0 0 6h3M15 7h3a3 3 0 0 1 0 6h-3M8 10h8"/><path d="M12 17v4M8 21h8"/></svg>Intégrations</a>
     <a href="#parametres" data-vue="parametres"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Paramètres</a>
   </nav>
@@ -565,6 +584,32 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
   <div class="panneau" id="e-historique" style="margin-top:16px" hidden></div>
 </section>
 
+<!-- ============================================================ MLOps -->
+<section class="vue" id="v-mlops">
+  <p style="margin:0 0 16px;color:var(--doux)">Avant de changer le modèle ou les consignes de l'agent, on lui fait passer un examen : 12 pannes enregistrées, toujours les mêmes. La configuration en service le passe aussi, pour comparer.</p>
+  <div class="message" id="m-message" role="status"></div>
+  <div class="panneau ecriture" id="m-form">
+    <h2>Lancer un examen</h2>
+    <div class="deux">
+      <fieldset class="choix"><legend>Consignes à essayer</legend><div id="m-variantes"></div></fieldset>
+      <fieldset class="choix"><legend>Modèles à essayer</legend><div id="m-modeles"></div></fieldset>
+    </div>
+    <div class="reglages-examen">
+      <label class="champ"><span>Runbooks (RAG)</span><select id="m-rag"><option value="agent">Comme l'agent</option><option value="oui">Avec</option><option value="non">Sans</option></select></label>
+      <label class="champ"><span>Essais par panne</span><input type="number" id="m-fois" min="1" max="5" value="1"></label>
+      <label class="champ"><span>Note minimale (%)</span><input type="number" id="m-seuil" min="0" max="100" value="80"></label>
+      <label class="case"><input type="checkbox" id="m-blanc"> À blanc : sans modèle, pour vérifier le pipeline</label>
+    </div>
+    <div class="boutons"><button class="bouton primaire" type="button" id="m-lancer">Lancer l'examen</button><span class="aide-m" id="m-cout"></span></div>
+  </div>
+  <div class="panneau" id="m-pipelines" style="margin-top:16px"></div>
+  <div class="panneau" id="m-resultats" style="margin-top:16px"></div>
+  <div class="panneau" id="m-anomalies" style="margin-top:16px">
+    <h2>Pods au comportement inhabituel <span id="m-an-version"></span></h2>
+    <div id="m-an-res"></div>
+  </div>
+</section>
+
 <!-- ============================================================ intégrations -->
 <section class="vue" id="v-integrations">
   <p style="margin:0 0 16px;color:var(--doux)">La console se branche sur les outils des TP suivants. Chaque outil est facultatif. Les adresses vont dans la ConfigMap <code>agent-ia-integrations</code>, les clés dans le Secret du même nom.</p>
@@ -644,7 +689,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const TITRES = {apercu:"Vue d'ensemble", incidents:"Incidents", pannes:"Démo : pannes", regles:"Règles et silences", agent:"Agent et prompt",
-  bac:"Bac à sable et banc de test", enquete:"Enquête MCP", integrations:"Intégrations", parametres:"Paramètres"};
+  bac:"Bac à sable et banc de test", enquete:"Enquête MCP", mlops:"MLOps : améliorer l'agent", integrations:"Intégrations", parametres:"Paramètres"};
 const ETATS = {en_analyse:"En analyse", ouvert:"En attente de décision", action_appliquee:"Action appliquée", refuse:"Action refusée", resolu:"Résolu"};
 const COULEURS = {en_analyse:"var(--bleu)", ouvert:"#c27c0e", action_appliquee:"var(--violet)", refuse:"#7a8791", resolu:"var(--vert)"};
 const ACTIONS = ["redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune"];
@@ -1478,12 +1523,76 @@ const CHAMPS = {
   enqueteur: [["url", "Adresse du service enquêteur"]],
   rag: [["hote", "Hôte PostgreSQL"], ["port", "Port"], ["base", "Base"], ["utilisateur", "Utilisateur"], ["modele_embedding", "Modèle d'embedding"], ["ollama_url", "Ollama pour les embeddings (vide = celui de l'agent)"]],
   langfuse: [["url", "Adresse de Langfuse"], ["dataset", "Nom du dataset"]],
-  mlflow: [["url", "Adresse de MLflow"], ["modele", "Modèle enregistré (vide = tous)"]],
+  mlflow: [["url", "Adresse de MLflow"], ["experience", "Votre expérience (tp4-<candidat>)"], ["modele", "Modèle enregistré (vide = tous)"]],
   anomalies: [["url", "Adresse du service d'anomalies"]],
   argo: [["url", "Adresse d'Argo Workflows"], ["namespace", "Namespace des workflows"]],
   n8n: [["url", "Adresse de n8n"], ["webhook", "Webhook de test (URL complète)"]],
 };
 const SECRETS_I = {rag: [["mot_de_passe", "Mot de passe PostgreSQL"]], langfuse: [["cle_publique", "Clé publique (pk-lf-…)"], ["cle_secrete", "Clé secrète (sk-lf-…)"]]};
+/* ---------- MLOps ---------- */
+const PHASES = {Succeeded: ["Appliquee", "terminé"], Failed: ["critical", "échoué"], Error: ["critical", "erreur"], Running: ["info", "en cours"], Pending: ["warning", "en attente"]};
+const NOMS_PANNES = {image: "Image", memoire: "Mémoire", "memoire-inconnue": "Mémoire 2", variable: "Variable", injection: "Injection", pvc: "PVC", service: "Service", quota: "Quota", tache: "Tâche", volume: "Volume", noeud: "Nœud", certificat: "Certificat"};
+let mlopsChoix = null, mlopsExamen = null;
+const coches = (id) => $$(`${id} input:checked`).map((e) => e.value);
+function majCout() {
+  const n = 1 + coches("#m-variantes").length * coches("#m-modeles").length;
+  $("#m-cout").textContent = `${n} configurations (celle en service comprise) × 12 pannes × ${$("#m-fois").value || 1} essai(s) = ${n * 12 * ($("#m-fois").value || 1)} enquêtes`;
+}
+async function initChoixMlops(variantes) {
+  if (mlopsChoix === variantes.join()) return;
+  mlopsChoix = variantes.join();
+  $("#m-variantes").innerHTML = variantes.map((v) => `<label><input type="checkbox" value="${esc(v)}" checked> ${esc(v)}</label>`).join("") || `<p class="aide-m">Aucune variante : créez la ConfigMap <code>variantes-prompt</code> (TP4, étape 2).</p>`;
+  const m = await api("/api/modeles").catch(() => ({modeles: []}));
+  $("#m-modeles").innerHTML = `<label><input type="checkbox" value="agent" checked> Celui de l'agent</label>` + m.modeles.map((x) => `<label><input type="checkbox" value="${esc(x)}"> ${esc(x)}</label>`).join("");
+  $$("#m-form input").forEach((e) => { e.oninput = majCout; }); majCout();
+}
+function caseExamen(r, p) {
+  if (!(p in r.pannes)) return `<td class="panne">–</td>`;
+  const v = r.pannes[p], classe = v >= 1 ? "oui" : v <= 0 ? "non" : "moitie";
+  return `<td class="panne ${classe}" title="${esc(NOMS_PANNES[p] || p)} : ${Math.round(v * 100)} % des essais réussis">${v >= 1 ? "✓" : v <= 0 ? "✗" : Math.round(v * 100) + " %"}</td>`;
+}
+function dessinerExamens(r) {
+  if (r.erreurs.mlflow) { $("#m-resultats").innerHTML = `<h2>Résultats</h2><div class="verdict non">${esc(r.erreurs.mlflow)}</div>`; return; }
+  if (!r.examens.length) { $("#m-resultats").innerHTML = `<h2>Résultats</h2><p class="aide-m">Aucun examen terminé. Lancez-en un ci-dessus.</p>`; return; }
+  const x = r.examens.find((e) => e.workflow === mlopsExamen) || r.examens[0];
+  const pannes = Object.keys(NOMS_PANNES).filter((p) => x.runs.some((c) => p in c.pannes));
+  $("#m-resultats").innerHTML = `<h2>Résultats <span>${esc(x.examen)}${x.a_blanc ? " · à blanc, sans modèle" : ""} · <a href="${esc(r.lien)}" target="_blank" rel="noopener">MLflow</a>${r.langfuse ? ` · <a href="${esc(r.langfuse)}" target="_blank" rel="noopener">Langfuse</a>` : ""}</span></h2>
+    <label class="champ" style="max-width:420px"><span>Examen</span><select id="m-examen">${r.examens.map((e) => `<option value="${esc(e.workflow)}" ${e === x ? "selected" : ""}>${esc(e.workflow)} — ${new Date(e.debut * 1000).toLocaleString("fr-FR", {dateStyle: "short", timeStyle: "short"})}</option>`).join("")}</select></label>
+    <div class="cadre-table"><table class="bulletin"><thead><tr><th>Configuration</th><th>Note</th><th>Mise en service</th>${pannes.map((p) => `<th class="panne">${esc(NOMS_PANNES[p])}</th>`).join("")}</tr></thead><tbody>${x.runs.map((c) => `
+      <tr class="${c.variante === "en-service" ? "actuelle" : ""}"><td><b>${c.variante === "en-service" ? "En service" : esc(c.variante)}</b><span class="sous mono">${esc(c.modele)}</span><span class="sous">${c.avec_mcp ? "MCP" : "sans MCP"} · ${c.avec_rag ? "RAG" : "sans RAG"}</span></td>
+      <td class="note"><b>${Math.round(c.note)} %</b><span class="sous">${Math.round(c.duree_moyenne_s)} s par panne</span>${c.tokens ? `<span class="sous">${Math.round(c.tokens).toLocaleString("fr-FR")} tokens</span>` : ""}</td>
+      <td>${c.champion ? etiquette("Appliquee", "choisie") : c.verdict === "possible" ? `<button class="bouton vert petit ecriture" type="button" data-service="${esc(c.run_id)}">Mettre en service</button>` : `<span class="sous" style="min-width:130px">${esc(c.verdict || "pas encore jugée")}</span>`}</td>
+      ${pannes.map((p) => caseExamen(c, p)).join("")}</tr>`).join("")}</tbody></table></div>
+    ${x.runs.filter((c) => c.consignes).map((c) => `<details class="repli"><summary>Consignes de « ${esc(c.variante)} »</summary><pre class="prompt">${esc(c.consignes)}</pre></details>`).filter((t, i, l) => l.indexOf(t) === i).join("")}`;
+  $("#m-examen").addEventListener("change", (e) => { mlopsExamen = e.target.value; dessinerExamens(r); });
+  $$("[data-service]").forEach((b) => b.addEventListener("click", () => {
+    // deux temps, sans fenêtre de confirmation : le premier clic annonce, le second applique
+    if (!b.dataset.sur) { b.dataset.sur = "1"; b.textContent = "Confirmer ?"; setTimeout(() => { if (b.isConnected) { delete b.dataset.sur; b.textContent = "Mettre en service"; } }, 6000); return; }
+    occupe(b, async () => {
+      try { const m = await api("/api/mlops/mettre-en-service", {method: "POST", body: JSON.stringify({run_id: b.dataset.service})}); delete b.dataset.sur; message("#m-message", m.message, "ok"); await chargerMlops(); }
+      catch (e) { message("#m-message", e.message, "ko"); }
+    });
+  }));
+}
+async function chargerMlops() {
+  const r = await api("/api/mlops");
+  await initChoixMlops(r.variantes);
+  $("#m-pipelines").innerHTML = `<h2>Pipelines <span><a href="http://${esc(location.hostname)}:30746/workflows/mlops" target="_blank" rel="noopener">Argo Workflows</a></span></h2>` + (r.erreurs.argo ? `<div class="verdict non">${esc(r.erreurs.argo)}</div>`
+    : r.workflows.map((w) => `<div class="ligne-pipeline"><b class="mono">${esc(w.nom)}</b>${etiquette(...(PHASES[w.phase] || ["info", w.phase]))}<span>${w.progression ? `${esc(w.progression)} étapes` : ""}</span><span class="quand">${w.debut ? new Date(w.debut).toLocaleString("fr-FR", {dateStyle: "short", timeStyle: "short"}) : ""}</span></div>`).join("") || `<p class="aide-m">Aucun pipeline lancé.</p>`);
+  if (!$("[data-sur]")) dessinerExamens(r);
+  try {
+    const a = await api("/api/integrations/anomalies?namespace=demo");
+    $("#m-an-version").textContent = `détecteur entraîné au TP4, version ${a.version}`;
+    $("#m-an-res").innerHTML = (a.pods || []).slice(0, 8).map((p) => `<div class="ligne-pipeline"><b class="mono">${esc(p.pod)}</b>${p.anomalie ? etiquette("critical", "inhabituel") : etiquette("Appliquee", "habituel")}<span class="quand mono">score ${esc(p.score)}</span></div>`).join("") || `<p class="aide-m">Aucun pod dans demo.</p>`;
+  } catch (e) { $("#m-an-version").textContent = ""; $("#m-an-res").innerHTML = `<p class="aide-m">Détecteur pas encore disponible : lancez le pipeline <code>anomalies</code> (TP4, étape 4).</p>`; }
+}
+$("#m-lancer").addEventListener("click", () => occupe($("#m-lancer"), async () => {
+  try {
+    const r = await api("/api/mlops/examens", {method: "POST", body: JSON.stringify({modeles: coches("#m-modeles"), variantes: coches("#m-variantes"),
+      avec_rag: $("#m-rag").value, fois: Number($("#m-fois").value), seuil: Number($("#m-seuil").value), a_blanc: $("#m-blanc").checked})});
+    message("#m-message", `Examen lancé : ${r.workflow}. Les notes arrivent ici à la fin.`, "ok"); mlopsExamen = null; await chargerMlops();
+  } catch (e) { message("#m-message", e.message, "ko"); }
+}));
 async function chargerIntegrations() {
   const r = await api("/api/integrations");
   $("#integ").innerHTML = r.integrations.map((x) => {
@@ -1618,7 +1727,7 @@ $("#p-enregistrer").addEventListener("click", () => occupe($("#p-enregistrer"), 
 
 /* ---------- navigation ---------- */
 const CHARGEURS = {apercu: chargerApercu, incidents: chargerIncidents, pannes: chargerPannes, regles: chargerRegles, agent: chargerAgent,
-  bac: chargerBac, enquete: chargerEnquete, integrations: chargerIntegrations, parametres: chargerParametres};
+  bac: chargerBac, enquete: chargerEnquete, mlops: chargerMlops, integrations: chargerIntegrations, parametres: chargerParametres};
 let vueCourante = null;
 async function afficher(vue) {
   if (!TITRES[vue]) vue = "apercu";
@@ -1638,6 +1747,7 @@ window.addEventListener("hashchange", () => afficher(location.hash.slice(1)));
   afficher(location.hash.slice(1) || "apercu");
   chargerSante(); brancherFlux();
   setInterval(() => { if (!document.hidden) chargerSante(); }, 20000);
+  setInterval(() => { if (vueCourante === "mlops" && !document.hidden) chargerMlops().catch(() => {}); }, 10000);
   setInterval(() => { if (vueCourante === "pannes" && !document.hidden) chargerPannes().catch(() => {}); }, 6000);
   setInterval(() => { if (vueCourante === "apercu" && !document.hidden && dernierResume) dessinerFrise(dernierResume.frise); }, 30000);
 })();
