@@ -1,5 +1,6 @@
 """Étapes 4.2 et 4.5 — lire le contexte d'un pod, et appliquer une action de la liste blanche."""
 import datetime as dt
+import json
 import re
 
 from kubernetes import client, config as kconfig
@@ -126,6 +127,14 @@ def verifier_version(parametres: dict, revs: list[dict]) -> dict:
             return rev["images"]
     connues = sorted({i for r in anciennes for i in r["images"].values()})
     raise ActionRefusee(f"version {', '.join(sorted(voulues))} absente de l'historique du Deployment (connues : {', '.join(connues) or 'aucune'})")
+
+
+def verifier_lecture(images: dict, vus: dict) -> None:
+    """Vraie ou pas, une version que le modèle n'a lue nulle part est une supposition : refusée."""
+    lu = json.dumps(vus, ensure_ascii=False, default=str)
+    devinees = [i for i in images.values() if i not in lu]
+    if devinees:
+        raise ActionRefusee(f"version {', '.join(devinees)} donnée par le modèle sans l'avoir lue dans ses faits")
 
 
 # ---------------------------------------------------------------- actions

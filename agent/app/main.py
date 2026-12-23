@@ -1,7 +1,6 @@
 """Agent IA d'incidents Kubernetes : webhook Alertmanager → diagnostic → email → validation → résolution."""
 import hmac
 import html
-import json
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -197,10 +196,7 @@ def analyser(empreinte: str, alerte: dict) -> None:
     try:  # garde-fous : le code vérifie ce que propose le modèle
         d["parametres"] = k8s.valider(d.get("action", "aucune"), d.get("parametres") or {}, faits)
         if d.get("action") == "revenir_version_precedente":
-            lu = json.dumps(vus, ensure_ascii=False, default=str)
-            devinees = [i for i in d["parametres"]["images"].values() if i not in lu]
-            if devinees:      # vraie ou pas, une version que le modèle n'a lue nulle part est une supposition
-                raise k8s.ActionRefusee(f"version {', '.join(devinees)} donnée par le modèle sans l'avoir lue dans ses faits")
+            k8s.verifier_lecture(d["parametres"]["images"], vus)
             inc.noter("garde_fous", f"version choisie par le modèle : {', '.join(d['parametres']['images'].values())} ; "
                                     "le code a vérifié qu'elle a déjà tourné dans ce Deployment")
         else:
