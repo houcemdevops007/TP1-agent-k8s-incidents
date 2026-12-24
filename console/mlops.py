@@ -42,6 +42,16 @@ def _run(brut: dict) -> dict:
             "pannes": {k.removeprefix("panne_"): x for k, x in m.items() if k.startswith("panne_")}}
 
 
+def _autres_experiences(conf: dict, exp: str) -> list[str]:
+    """Aucun examen ici : dans quelle autre expérience du TP4 y en a-t-il ? (nom du candidat absent ou différent côté pipeline)"""
+    liste = _mlflow(conf, "GET", "experiments/search", params={"max_results": 200, "filter": "name LIKE 'tp4-%'"}).get("experiments") or []
+    noms = {e["experiment_id"]: e["name"] for e in liste if e["experiment_id"] != exp}
+    if not noms:
+        return []
+    runs = _mlflow(conf, "POST", "runs/search", json={"experiment_ids": list(noms), "max_results": 50, "filter": "tags.type = 'evaluation-agent'"}).get("runs") or []
+    return sorted({noms[r["info"]["experiment_id"]] for r in runs})
+
+
 def examens(conf: dict) -> dict:
     """Les derniers examens, un par workflow, chacun avec ses configurations classées."""
     exp = _experience(conf)
@@ -54,7 +64,7 @@ def examens(conf: dict) -> dict:
     liste = [{"workflow": w, "debut": min(r["debut"] for r in runs), "examen": runs[0]["examen"], "partiel": len(runs[0]["pannes"]) < len(PANNES), "a_blanc": runs[0]["a_blanc"],
               "runs": sorted(runs, key=lambda r: (-r["note"], r["actions_refusees"] or 0, r["duree_moyenne_s"] or 0))}
              for w, runs in list(groupes.items())[:EXAMENS_AFFICHES]]
-    return {"examens": liste, "lien": f"{conf['mlflow']['url'].rstrip('/')}/#/experiments/{exp}"}
+    return {"examens": liste, "experience": conf["mlflow"]["experience"], "ailleurs": [] if liste else _autres_experiences(conf, exp), "lien": f"{conf['mlflow']['url'].rstrip('/')}/#/experiments/{exp}"}
 
 
 def workflows(conf: dict) -> list[dict]:

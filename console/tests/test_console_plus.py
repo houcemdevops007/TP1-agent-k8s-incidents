@@ -516,6 +516,10 @@ def mlflow_argo(plus, monkeypatch):
         appels.append((url.rsplit("mlflow/", 1)[-1], json))
         if url.endswith("get-by-name"):
             return Reponse(corps={"experiment": {"experiment_id": "7"}})
+        if url.endswith("experiments/search"):
+            return Reponse(corps={"experiments": [{"experiment_id": "7", "name": "tp4-alice"}, {"experiment_id": "9", "name": "tp4-anonyme"}]})
+        if json and json.get("experiment_ids") == ["9"]:
+            return Reponse(corps={"runs": [run_mlflow("c" * 32, "prudent", 92, exp="9")]})
         if url.endswith("runs/get"):
             return Reponse(corps={"run": runs[params["run_id"]]})
         return Reponse(corps={"runs": [] if "champion" in (json or {}).get("filter", "") else list(runs.values())})
@@ -530,6 +534,14 @@ def test_mlops_rassemble_argo_et_mlflow(mlflow_argo):
     assert r["consignes"] == {"base": "", "prudent": "x"} and not r["examens"][0]["partiel"]
     assert r["variantes"] == ["base", "prudent"] and r["workflows"][0]["progression"] == "2/6" and not r["erreurs"]
     assert [c["variante"] for c in r["examens"][0]["runs"]] == ["prudent", "en-service"] and r["examens"][0]["runs"][0]["pannes"]["image"] == 1
+
+
+def test_mlops_dit_ou_sont_les_examens(mlflow_argo):
+    client, _, runs, _ = mlflow_argo
+    assert client.get("/api/mlops").json()["ailleurs"] == []
+    runs.clear()
+    r = client.get("/api/mlops").json()
+    assert r["examens"] == [] and r["experience"] == "tp4-alice" and r["ailleurs"] == ["tp4-anonyme"]
 
 
 def test_mlops_sans_rien_installe(plus, monkeypatch):

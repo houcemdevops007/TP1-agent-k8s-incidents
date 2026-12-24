@@ -1717,7 +1717,7 @@ function caseExamen(r, p) {
 }
 function dessinerExamens(r) {
   if (r.erreurs.mlflow) { $("#m-resultats").innerHTML = `<h2>Résultats</h2><div class="verdict non">${esc(r.erreurs.mlflow)}</div>`; return; }
-  if (!r.examens.length) { $("#m-resultats").innerHTML = `<h2>Résultats</h2><p class="aide-m">Aucun examen terminé. Lancez-en un ci-dessus.</p>`; return; }
+  if (!r.examens.length) { $("#m-resultats").innerHTML = `<h2>Résultats</h2><p class="aide-m">Aucun examen terminé dans l'expérience MLflow « ${esc(r.experience || "")} ». Lancez-en un ci-dessus.</p>${(r.ailleurs || []).length ? `<div class="verdict non">Des examens existent dans : ${r.ailleurs.map(esc).join(", ")}. Si ce sont les vôtres, le pipeline ne connaît pas votre nom : vérifiez CANDIDAT dans la ConfigMap mlops-config (namespace mlops).</div>` : ""}`; return; }
   const x = r.examens.find((e) => e.workflow === mlopsExamen) || r.examens[0];
   const pannes = Object.keys(NOMS_PANNES).filter((p) => x.runs.some((c) => p in c.pannes));
   $("#m-resultats").innerHTML = `<h2>Résultats <span>${esc(x.examen)}${x.a_blanc ? " · à blanc, sans modèle" : ""} · <a href="${esc(r.lien)}" target="_blank" rel="noopener">MLflow</a>${r.langfuse ? ` · <a href="${esc(r.langfuse)}" target="_blank" rel="noopener">Langfuse</a>` : ""}</span></h2>
