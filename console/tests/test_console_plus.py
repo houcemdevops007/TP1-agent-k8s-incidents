@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from test_console import FauxCRD, console  # noqa: F401  (console est une fixture)
 
 from app import llm  # noqa: E402
-from console import agents, banc, integrations, operateur, pannes, regles, securite, web  # noqa: E402
+from console import agents, banc, integrations, mlops, operateur, pannes, regles, securite, web  # noqa: E402
 
 
 class FauxCore:
@@ -494,10 +494,10 @@ def test_enquete_mcp(plus, monkeypatch):
 RUN = "a" * 32
 
 
-def run_mlflow(id_, variante, note, verdict="", exp="7", consignes="", workflow="evaluation-agent-1", modele="qwen2.5:7b"):
+def run_mlflow(id_, variante, note, verdict="", exp="7", consignes="", workflow="evaluation-agent-1", modele="qwen2.5:7b", pannes=mlops.PANNES):
     kv = lambda d: [{"key": k, "value": v} for k, v in d.items()]  # noqa: E731
     return {"info": {"run_id": id_, "experiment_id": exp, "status": "FINISHED", "start_time": 1000},
-            "data": {"metrics": kv({"note": note, "actions_refusees": 0, "duree_moyenne_s": 3, "panne_image": 1}),
+            "data": {"metrics": kv({"note": note, "actions_refusees": 0, "duree_moyenne_s": 3, **{f"panne_{p}": 1 for p in pannes}}),
                      "params": kv({"modele": modele, "variante": variante, "temperature": "0.1", "avec_rag": "True", "avec_mcp": "True"}),
                      "tags": kv({"workflow": workflow, "verdict": verdict, "consignes": consignes, "type": "evaluation-agent"})}}
 
@@ -527,8 +527,9 @@ def mlflow_argo(plus, monkeypatch):
 
 def test_mlops_rassemble_argo_et_mlflow(mlflow_argo):
     r = mlflow_argo[0].get("/api/mlops").json()
+    assert r["consignes"] == {"base": "", "prudent": "x"} and not r["examens"][0]["partiel"]
     assert r["variantes"] == ["base", "prudent"] and r["workflows"][0]["progression"] == "2/6" and not r["erreurs"]
-    assert [c["variante"] for c in r["examens"][0]["runs"]] == ["prudent", "en-service"] and r["examens"][0]["runs"][0]["pannes"] == {"image": 1}
+    assert [c["variante"] for c in r["examens"][0]["runs"]] == ["prudent", "en-service"] and r["examens"][0]["runs"][0]["pannes"]["image"] == 1
 
 
 def test_mlops_sans_rien_installe(plus, monkeypatch):
@@ -540,11 +541,11 @@ def test_mlops_sans_rien_installe(plus, monkeypatch):
 def test_mlops_lancer_un_examen(mlflow_argo, monkeypatch):
     client, envoyes = mlflow_argo[0], []
     monkeypatch.setattr(httpx, "post", lambda url, timeout=None, json=None: envoyes.append((url, json)) or Reponse(corps={"metadata": {"name": "evaluation-agent-2"}}))
-    assert client.post("/api/mlops/examens", json={"variantes": ["prudent"], "fois": 2}).json() == {"workflow": "evaluation-agent-2"}
+    assert client.post("/api/mlops/examens", json={"variantes": ["prudent"], "fois": 2, "pannes": ["image", "memoire"]}).json() == {"workflow": "evaluation-agent-2"}
     url, corps = envoyes[0]
-    assert url.endswith("/api/v1/workflows/mlops/submit") and {'variantes=["prudent"]', "fois=2", "promouvoir=non"} <= set(corps["submitOptions"]["parameters"])
+    assert url.endswith("/api/v1/workflows/mlops/submit") and {'variantes=["prudent"]', "fois=2", "pannes=image,memoire", "promouvoir=non"} <= set(corps["submitOptions"]["parameters"])
     # ces valeurs finissent dans un script du pipeline : rien d'autre que des noms
-    for corps in ({"variantes": ["x'); import os"]}, {"variantes": ["base"], "modeles": ["a'b"]}, {"variantes": []}):
+    for corps in ({"variantes": ["x'); import os"]}, {"variantes": ["base"], "modeles": ["a'b"]}, {"variantes": []}, {"variantes": ["base"], "pannes": ["inconnue"]}):
         assert client.post("/api/mlops/examens", json=corps).status_code == 422
     assert len(envoyes) == 1
 
@@ -558,6 +559,14 @@ def test_mlops_mettre_en_service(mlflow_argo, monkeypatch):
     # la configuration n'est plus celle qui a été comparée : le même bouton ne marche plus
     r = client.post("/api/mlops/mettre-en-service", json={"run_id": RUN})
     assert r.status_code == 409 and "a changé depuis" in r.json()["detail"]
+
+
+def test_mlops_examen_partiel_pas_de_mise_en_service(mlflow_argo):
+    client, crd, runs, _ = mlflow_argo
+    runs[RUN] = run_mlflow(RUN, "prudent", 100, "possible", consignes="Sois prudent.", pannes=("image", "memoire"))
+    r = client.post("/api/mlops/mettre-en-service", json={"run_id": RUN})
+    assert r.status_code == 409 and "2 pannes sur 12" in r.json()["detail"]
+    assert crd.objets[("configurationagents", "agent")]["spec"]["consignes"] == ""
 
 
 def test_mlops_le_verdict_du_pipeline_prime(mlflow_argo, monkeypatch):

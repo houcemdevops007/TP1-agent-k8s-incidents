@@ -9,7 +9,7 @@ import socket
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -959,19 +959,20 @@ def arreter_enquete(id_: str = Path(pattern="^[0-9a-f]{12}$")) -> dict:
 
 # ---------------------------------------------------------------- page MLOps (pipelines du TP4)
 
-def _variantes() -> list[str]:
-    """Les variantes de prompt du TP4 (ConfigMap variantes-prompt du namespace mlops). Vide si le TP4 n'est pas installé."""
+def _variantes() -> dict[str, str]:
+    """Les consignes à essayer du TP4 : nom → texte (ConfigMap variantes-prompt du namespace mlops). Vide si le TP4 n'est pas installé."""
     try:
         cm = _core().read_namespaced_config_map("variantes-prompt", _integrations()[0]["argo"]["namespace"])
-        return sorted(n.removesuffix(".txt") for n in cm.data or {} if n.endswith(".txt"))
+        return {n.removesuffix(".txt"): (t or "").strip() for n, t in sorted((cm.data or {}).items()) if n.endswith(".txt")}
     except kubernetes.client.ApiException:
-        return []
+        return {}
 
 
 @app.get("/api/mlops")
 def lire_mlops() -> dict:
     conf, _ = _integrations()
-    r = {"variantes": _variantes(), "langfuse": conf["langfuse"]["url"], "erreurs": {}, "examens": [], "workflows": [], "lien": "",
+    textes = _variantes()
+    r = {"variantes": list(textes), "consignes": textes, "langfuse": conf["langfuse"]["url"], "erreurs": {}, "examens": [], "workflows": [], "lien": "",
          "en_service": {k: v for k, v in ((_lire_configuration() or {}).get("spec") or {}).items() if k in ("modele", "temperature", "consignes")}}
     try:
         r["workflows"] = mlops.workflows(conf)
@@ -993,6 +994,7 @@ NomVariante = Annotated[str, Field(pattern=r"^[a-z0-9-]{1,40}$")]
 class Examen(BaseModel):
     modeles: list[NomModele] = Field(default=["agent"], min_length=1, max_length=4)
     variantes: list[NomVariante] = Field(min_length=1, max_length=6)
+    pannes: list[Literal[mlops.PANNES]] = Field(default=[], max_length=len(mlops.PANNES))      # vide = les 12
     avec_rag: str = Field(default="agent", pattern="^(agent|oui|non)$")
     fois: int = Field(default=1, ge=1, le=5)
     seuil: int = Field(default=80, ge=0, le=100)
@@ -1005,7 +1007,7 @@ def lancer_examen(x: Examen, _role: str = Depends(exiger_formateur)) -> dict:
     try:
         return {"workflow": mlops.lancer(conf, {
             "modeles": json.dumps(x.modeles), "variantes": json.dumps(x.variantes), "avec-rag": x.avec_rag, "fois": x.fois, "seuil": x.seuil,
-            "a-blanc": "oui" if x.a_blanc else "non"})}
+            "pannes": ",".join(dict.fromkeys(x.pannes)), "a-blanc": "oui" if x.a_blanc else "non"})}
     except ValueError as e:
         raise HTTPException(422, str(e))
     except httpx.HTTPError as e:

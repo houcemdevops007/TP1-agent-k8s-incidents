@@ -8,6 +8,8 @@ import httpx
 TIMEOUT = 8
 EN_SERVICE = "en-service"
 EXAMENS_AFFICHES = 8
+# Les pannes de l'examen (tp2/evaluation/pannes.yaml du TP4) : un petit examen va vite, seul l'examen complet permet une mise en service.
+PANNES = ("image", "memoire", "memoire-inconnue", "variable", "injection", "pvc", "service", "quota", "tache", "volume", "noeud", "certificat")
 
 
 def _mlflow(conf: dict, methode: str, chemin: str, **kw) -> dict:
@@ -49,7 +51,7 @@ def examens(conf: dict) -> dict:
     for r in map(_run, bruts):
         if r["workflow"] and r["note"] is not None and r["fini"]:
             groupes.setdefault(r["workflow"], []).append(r)
-    liste = [{"workflow": w, "debut": min(r["debut"] for r in runs), "examen": runs[0]["examen"], "a_blanc": runs[0]["a_blanc"],
+    liste = [{"workflow": w, "debut": min(r["debut"] for r in runs), "examen": runs[0]["examen"], "partiel": len(runs[0]["pannes"]) < len(PANNES), "a_blanc": runs[0]["a_blanc"],
               "runs": sorted(runs, key=lambda r: (-r["note"], r["actions_refusees"] or 0, r["duree_moyenne_s"] or 0))}
              for w, runs in list(groupes.items())[:EXAMENS_AFFICHES]]
     return {"examens": liste, "lien": f"{conf['mlflow']['url'].rstrip('/')}/#/experiments/{exp}"}
@@ -63,7 +65,8 @@ def workflows(conf: dict) -> list[dict]:
     for w in r.json().get("items") or []:
         s = w.get("status") or {}
         sortie.append({"nom": w["metadata"]["name"], "phase": s.get("phase") or "Pending", "progression": s.get("progress", ""), "debut": s.get("startedAt"),
-                       "fin": s.get("finishedAt"), "message": s.get("message", "")})
+                       "fin": s.get("finishedAt"), "message": s.get("message", ""),
+                       "arrete": bool((w.get("spec") or {}).get("shutdown"))})
     return sorted(sortie, key=lambda w: w["debut"] or "9", reverse=True)[:6]
 
 
@@ -74,7 +77,7 @@ def lancer(conf: dict, parametres: dict) -> str:
         "namespace": c["namespace"], "resourceKind": "WorkflowTemplate", "resourceName": "evaluation-agent",
         "submitOptions": {"labels": "declencheur=console", "parameters": [f"{k}={v}" for k, v in parametres.items()] + ["promouvoir=non"]}})
     if r.status_code == 404:
-        raise ValueError("le WorkflowTemplate evaluation-agent n'est pas installé dans mlops (TP4, étape 2)")
+        raise ValueError("le WorkflowTemplate evaluation-agent n'est pas installé dans mlops (TP4, partie 3)")
     r.raise_for_status()
     return r.json()["metadata"]["name"]
 
@@ -88,6 +91,8 @@ def configuration_a_appliquer(conf: dict, run_id: str, spec: dict) -> tuple[dict
     run = _run(brut)
     if run["verdict"] != "possible":
         raise PermissionError(f"mise en service refusée par le pipeline : {run['verdict'] or 'examen non terminé'}")
+    if len(run["pannes"]) < len(PANNES):
+        raise PermissionError(f"examen partiel ({len(run['pannes'])} pannes sur {len(PANNES)}) : refaites-le avec toutes les pannes avant de mettre en service")
     voisins = _mlflow(conf, "POST", "runs/search", json={"experiment_ids": [exp], "max_results": 50, "filter": f"tags.workflow = '{run['workflow']}'"})
     reference = next((r for r in map(_run, voisins.get("runs") or []) if r["variante"] == EN_SERVICE and r["fini"]), None)
     if reference is None or (reference["modele"], reference["consignes"].strip()) != (spec.get("modele"), (spec.get("consignes") or "").strip()):
