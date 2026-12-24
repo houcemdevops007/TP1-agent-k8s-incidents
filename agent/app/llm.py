@@ -184,6 +184,9 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
             d.setdefault("commande_manuelle", "")
             if runbooks:
                 d["runbook"] = rag.citation(d.get("runbook"), runbooks)
+            if d["action"] not in ACTIONS:         # null, mot inventé… : la cause est peut-être juste, on redemande seulement l'action
+                a_corriger = a_corriger or d
+                raise ValueError(f"action {d['action']!r} inconnue, choisis exactement une valeur parmi {', '.join(ACTIONS)}")
             ecart = "" if regle_equipe or a_corriger else ecart_memoire(d)
             if not ecart:
                 return d

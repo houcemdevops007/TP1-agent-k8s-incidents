@@ -238,3 +238,19 @@ def test_consignes_pendant_l_enquete_et_volume_non_lie():
     assert "PersistentVolumeClaim" in enquete.verifications_oubliees([appel("decrire_pod"), lu], noms)[0]
     pvc = AIMessage("", tool_calls=[{"name": "decrire_objet", "args": {"type": "PersistentVolumeClaim"}, "id": "2"}])
     assert enquete.verifications_oubliees([appel("decrire_pod"), lu, pvc], noms) == []
+
+
+def test_aucun_outil_puis_rappele(panne_image):
+    """Certains modèles (granite…) concluent tout de suite : le code leur rappelle de regarder avant de parler."""
+    f, vu = panne_image("v3", AIMessage("L'image n'existe pas."), appel("decrire_pod"), appel("historique_deployment"), AIMessage("CONCLUSION : la version nginx:1.27 marchait."))
+    assert [e["outil"] for e in f["trace"]["enquete"]["evenements"] if e["type"] == "appel"] == ["decrire_pod", "historique_deployment"]
+    assert "nginx:1.27" in vu and "refus" not in f["diagnostic"]
+
+
+def test_action_absente_redemandee():
+    messages, reponses = [], ['{"cause": "image absente", "action": null}', '{"cause": "image absente", "action": "aucune"}']
+    demande = lambda m, *_: messages.append(m[-1]["content"]) or reponses.pop(0)  # noqa: E731
+    r = {"modele": "m", "temperature": 0, "memoire_max_mi": 512}
+    assert llm.diagnostiquer({"nom": "x"}, {}, r, demande=demande)["action"] == "aucune" and "exactement une valeur" in messages[1]
+    # deux fois de suite : on garde la cause, les garde-fous refuseront l'action
+    assert llm.diagnostiquer({"nom": "x"}, {}, r, demande=lambda *_: '{"cause": "c", "action": null}')["cause"] == "c"

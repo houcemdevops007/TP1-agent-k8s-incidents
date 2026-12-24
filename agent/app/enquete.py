@@ -82,6 +82,8 @@ VERIFICATIONS = [
 def verifications_oubliees(messages: list, noms: set[str]) -> list[str]:
     """Ce que le modèle aurait dû vérifier avant de conclure, si un outil du serveur MCP le permet."""
     lu = "\n".join(texte_de(m.content) for m in messages if m.type == "tool")
+    if VERIFICATIONS and not lu and (constater := sorted(n for n in noms if n.startswith("decrire_"))):
+        return [f"l'état de l'objet en alerte : tu n'as encore consulté AUCUN outil ({' ou '.join(constater)})"]
     demandes = "\n".join(f"{a['name']} {a['args']}" for m in messages for a in getattr(m, "tool_calls", None) or [])
     return [manque for constat, outils, appel, manque in VERIFICATIONS
             if re.search(constat, lu) and noms & outils and not re.search(appel, demandes)]
