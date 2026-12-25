@@ -30,6 +30,8 @@ Règles :
   ajoute alors dans parametres "besoin": "200Mi" et "calcul": "200Mi (d'où il vient) + 50Mi de marge = 250Mi" ;
   jamais au-delà de la mémoire maximale autorisée).
 - ajuster_replicas : parametres = {{"replicas": 2}}.
+- corriger_selecteur : seulement pour un Service dont le sélecteur ne correspond aux labels d'aucun pod ;
+  parametres = {{"selecteur": {{"clé": "valeur"}}}}, avec la clé du sélecteur actuel et la valeur LUE dans les labels des pods de la bonne application.
 - redemarrer : blocage temporaire sans changement de version.
 - aucune : erreur de configuration ou de code qu'aucune de ces actions ne corrige ; explique quoi corriger.
 """
@@ -141,6 +143,14 @@ def ecart_memoire(d: dict) -> str:
     return f"memoire {p['memoire']} ne suit pas la règle : besoin {p['besoin']} plus un quart = {attendu}Mi"
 
 
+def oubli_selecteur(d: dict, faits: dict) -> str:
+    """Le modèle voit que le sélecteur est faux, mais répond « aucune » : on lui rappelle une fois que l'action existe. Il reste libre de confirmer."""
+    if faits.get("objet") != "Service" or d.get("action") != "aucune" or not re.search(r"s[ée]lect|label", f"{d['cause']} {d.get('explication')}", re.I):
+        return ""
+    return ("tu décris un problème de sélecteur, et l'action corriger_selecteur existe. Compare le sélecteur du Service aux labels des pods : si une valeur est mal écrite, "
+            'choisis corriger_selecteur avec parametres = {"selecteur": {"clé": "valeur des pods"}}. Sinon, garde « aucune »')
+
+
 def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
                   demande=None, runbooks: list[dict] | None = None) -> dict:
     """Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n'est pas exploitable.
@@ -187,7 +197,7 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
             if d["action"] not in ACTIONS:         # null, mot inventé… : la cause est peut-être juste, on redemande seulement l'action
                 a_corriger = a_corriger or d
                 raise ValueError(f"action {d['action']!r} inconnue, choisis exactement une valeur parmi {', '.join(ACTIONS)}")
-            ecart = "" if regle_equipe or a_corriger else ecart_memoire(d)
+            ecart = "" if a_corriger else oubli_selecteur(d, faits) or ("" if regle_equipe else ecart_memoire(d))
             if not ecart:
                 return d
             a_corriger = d                    # réponse utilisable, mais mal calculée : le modèle a une chance de la corriger

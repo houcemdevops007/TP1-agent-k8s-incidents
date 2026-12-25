@@ -1,0 +1,24 @@
+# L'agent peut corriger le sélecteur d'un Service, après votre accord, et seulement dans « demo ».
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-ia-services
+  namespace: demo
+rules:
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-ia-services
+  namespace: demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-ia-services
+subjects:
+  - kind: ServiceAccount
+    name: agent-ia
+    namespace: agent-ia

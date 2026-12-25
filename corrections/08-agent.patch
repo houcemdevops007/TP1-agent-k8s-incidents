@@ -19,19 +19,19 @@ index e925469..06555a9 100644
          # moteur LLM et messagerie : modifiables à chaud depuis la page Paramètres de la console
          "llm_api": LLM_API,
 diff --git a/agent/app/k8s.py b/agent/app/k8s.py
-index 4af5871..a6c20cf 100644
+index b20181b..7513b9d 100644
 --- a/agent/app/k8s.py
 +++ b/agent/app/k8s.py
-@@ -139,7 +139,7 @@ def verifier_lecture(images: dict, vus: dict) -> None:
+@@ -142,7 +142,7 @@ def verifier_lecture(valeurs: dict, vus: dict, quoi: str = "version") -> None:
  
  # ---------------------------------------------------------------- actions
  
--ACTIONS = ("redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune")
-+ACTIONS = ("redemarrer", "revenir_version_precedente", "augmenter_memoire", "augmenter_cpu", "ajuster_replicas", "aucune")
+-ACTIONS = ("redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "corriger_selecteur", "aucune")
++ACTIONS = ("redemarrer", "revenir_version_precedente", "augmenter_memoire", "augmenter_cpu", "ajuster_replicas", "corriger_selecteur", "aucune")
  
  
  class ActionRefusee(Exception):
-@@ -161,6 +161,31 @@ def _memoire_mi(valeur: str) -> int:
+@@ -164,6 +164,31 @@ def _memoire_mi(valeur: str) -> int:
      return int(m.group(1)) * (1024 if m.group(2) == "Gi" else 1)
  
  
@@ -60,10 +60,10 @@ index 4af5871..a6c20cf 100644
 +    return pods[0].metadata.name
 +
 +
- def valider(action: str, parametres: dict, faits: dict) -> dict:
-     """Vérifie l'action proposée par le LLM. Retourne les paramètres nettoyés ou lève ActionRefusee."""
-     r = config.reglages()
-@@ -183,6 +208,17 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
+ def _selecteur(valeur) -> dict:
+     """{"app": "boutique"}, ou le texte « app=boutique » que certains modèles écrivent."""
+     if isinstance(valeur, str):
+@@ -227,6 +252,17 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
          if re.fullmatch(r"\d+(Mi|Gi)", actuelle) and mi <= _memoire_mi(actuelle):
              raise ActionRefusee(f"{mi}Mi n'augmente pas la limite actuelle ({actuelle})")
          return {"memoire": f"{mi}Mi", "conteneur": conteneur}
@@ -81,7 +81,7 @@ index 4af5871..a6c20cf 100644
      if action == "ajuster_replicas":
          n = int(parametres.get("replicas", -1))
          if not 1 <= n <= r["replicas_max"]:
-@@ -211,6 +247,10 @@ def appliquer(action: str, parametres: dict, namespace: str, deployment: str) ->
+@@ -255,6 +291,10 @@ def appliquer(action: str, parametres: dict, namespace: str, deployment: str) ->
          conteneurs = [{"name": parametres["conteneur"], "resources": {"limits": {"memory": parametres["memoire"]}}}]
          apps.patch_namespaced_deployment(deployment, namespace, {"spec": {"template": {"spec": {"containers": conteneurs}}}})
          return f"Limite mémoire de {parametres['conteneur']} portée à {parametres['memoire']}"
@@ -93,7 +93,7 @@ index 4af5871..a6c20cf 100644
          apps.patch_namespaced_deployment_scale(deployment, namespace, {"spec": {"replicas": parametres["replicas"]}})
          return f"Deployment {namespace}/{deployment} passé à {parametres['replicas']} réplicas"
 diff --git a/agent/app/llm.py b/agent/app/llm.py
-index 1db09c2..887a4d7 100644
+index 8c70879..4c4595b 100644
 --- a/agent/app/llm.py
 +++ b/agent/app/llm.py
 @@ -30,6 +30,9 @@ Règles :
@@ -103,11 +103,11 @@ index 1db09c2..887a4d7 100644
 +- augmenter_cpu : seulement si les faits montrent un conteneur trop lent à cause d'une limite CPU basse
 +  (sonde de santé en échec, « throttling ») ; parametres = {{"conteneur": "...", "cpu": "500m"}}
 +  (au plus le double de la limite actuelle).
+ - corriger_selecteur : seulement pour un Service dont le sélecteur ne correspond aux labels d'aucun pod ;
+   parametres = {{"selecteur": {{"clé": "valeur"}}}}, avec la clé du sélecteur actuel et la valeur LUE dans les labels des pods de la bonne application.
  - redemarrer : blocage temporaire sans changement de version.
- - aucune : erreur de configuration ou de code qu'aucune de ces actions ne corrige ; explique quoi corriger.
- """
 diff --git a/agent/app/main.py b/agent/app/main.py
-index 42e07fb..ec82517 100644
+index 4633f1a..48d27f0 100644
 --- a/agent/app/main.py
 +++ b/agent/app/main.py
 @@ -8,7 +8,8 @@ from contextlib import asynccontextmanager
@@ -189,7 +189,7 @@ index 42e07fb..ec82517 100644
  
  
  # ---------------------------------------------------------------- étapes 4.2 à 4.4 : analyser et prévenir
-@@ -260,6 +295,7 @@ def _executer(inc: store.Incident, par: str) -> str:
+@@ -263,6 +298,7 @@ def _executer(inc: store.Incident, par: str) -> str:
      inc.etat = "action_appliquee"
      inc.action_appliquee = resultat
      inc.noter("action_appliquee", resultat)
@@ -197,7 +197,7 @@ index 42e07fb..ec82517 100644
      _envoyer(inc, mail.action_appliquee, resultat)
      store.sauver(inc)
      log.info("action appliquée : %s", resultat)
-@@ -367,6 +403,7 @@ def resoudre(empreinte: str) -> None:
+@@ -370,6 +406,7 @@ def resoudre(empreinte: str) -> None:
      inc.etat = "resolu"
      inc.fin = time.time()
      inc.noter("resolue", "alerte résolue dans Prometheus")

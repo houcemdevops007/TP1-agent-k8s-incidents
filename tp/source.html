@@ -271,7 +271,7 @@ kubectl -n demo rollout status deploy/web</code></pre></div>
 <p><code>k8s.valider</code> refuse tout ce qui sort du cadre, même si le modèle l'a proposé :</p>
 <table>
 <tr><th>Garde-fou</th><th>Règle</th></tr>
-<tr><td>Liste blanche</td><td>5 actions : <code>redemarrer</code>, <code>revenir_version_precedente</code>, <code>augmenter_memoire</code>, <code>ajuster_replicas</code>, <code>aucune</code></td></tr>
+<tr><td>Liste blanche</td><td>6 actions : <code>redemarrer</code>, <code>revenir_version_precedente</code>, <code>augmenter_memoire</code>, <code>ajuster_replicas</code>, <code>corriger_selecteur</code> (Service, avec l'enquête du TP2), <code>aucune</code></td></tr>
 <tr><td>Périmètre</td><td>namespaces système interdits ; seulement <code>NAMESPACES_AUTORISES</code> (ici <code>demo</code>)</td></tr>
 <tr><td>Bornes</td><td>mémoire ≤ 1 Gi, réplicas entre 1 et 5</td></tr>
 <tr><td>Validation</td><td>rien n'est appliqué sans clic ; lien à jeton secret, valable 1 heure, utilisable une fois</td></tr>
@@ -496,7 +496,7 @@ CPU_MAX_M = _int("CPU_MAX_M", 2000)
 
 # k8s.py
 ACTIONS = ("redemarrer", "revenir_version_precedente", "augmenter_memoire", "augmenter_cpu",
-           "ajuster_replicas", "aucune")
+           "ajuster_replicas", "corriger_selecteur", "aucune")
 
 def _cpu_m(valeur: str) -&gt; int:
     """« 500m » → 500 ; « 1 » ou « 1.5 » (cœurs) → 1000 ou 1500."""
@@ -1122,6 +1122,8 @@ kubectl -n agent-ia scale statefulset/pgvector --replicas=1</code></pre></div>
 <tr><td>« jeton de la console invalide »</td><td>Le Secret a été recréé : redémarrer l'agent ET la console pour qu'ils lisent le même jeton</td></tr>
 <tr><td>Démo : pannes « lecture refusée (403) » ou « Kubernetes : Forbidden »</td><td>Le namespace <code>demo</code> n'existait pas quand <code>05-console.yaml</code> a été appliqué : <code>kubectl apply -f manifests/scenarios/00-namespace-demo.yaml</code> puis réappliquer <code>05-console.yaml</code></td></tr>
 <tr><td>Démo : pannes, seulement quatre cartes</td><td>L'image de la console est ancienne : refaites-la avec un nouveau tag (étape 9.3)</td></tr>
+<tr><td><code>ServiceInjoignable</code> : « l'agent n'a pas le droit de lire les Services »</td><td>Donner le droit de lire et de corriger les Services de <code>demo</code> : <code>kubectl apply -f manifests/09-agent-services.yaml</code></td></tr>
+<tr><td><code>ServiceInjoignable</code> : action « aucune »</td><td>Image de l'agent trop ancienne : l'action <code>corriger_selecteur</code> n'y est pas. Reconstruisez-la avec un nouveau tag. Si elle est à jour, le modèle a confirmé son choix : relancez, ou prenez un modèle plus grand</td></tr>
 <tr><td>Démo : pannes, « lecture refusée (403) » sur les cartes du TP2</td><td>Droits en plus à donner : <code>kubectl apply -f manifests/08-console-pannes.yaml</code></td></tr>
 <tr><td>Paramètres : « Forbidden » à l'enregistrement</td><td>Droits sur les Secrets <code>agent-ia-secrets</code> et <code>agent-ia-integrations</code> : réappliquer <code>05-console.yaml</code></td></tr>
 <tr><td>Après un changement de moteur, pastille Modèle rouge « modèle absent »</td><td>Le modèle demandé n'existe pas sur ce moteur (erreur 404 dans la fiche d'incident) : page <b>Paramètres</b>, choisissez-en un dans la liste, enregistrez</td></tr>

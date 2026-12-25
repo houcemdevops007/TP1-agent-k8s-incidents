@@ -712,7 +712,7 @@ const TITRES = {apercu:"Vue d'ensemble", incidents:"Incidents", pannes:"Démo : 
   bac:"Bac à sable et banc de test", enquete:"Enquête MCP", jenkins:"Jenkins : les builds en échec", gitops:"Argo CD : les applications", mlops:"MLOps : améliorer l'agent", integrations:"Intégrations", parametres:"Paramètres"};
 const ETATS = {en_analyse:"En analyse", ouvert:"En attente de décision", action_appliquee:"Action appliquée", refuse:"Action refusée", resolu:"Résolu"};
 const COULEURS = {en_analyse:"var(--bleu)", ouvert:"#c27c0e", action_appliquee:"var(--violet)", refuse:"#7a8791", resolu:"var(--vert)"};
-const ACTIONS = ["redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune"];
+const ACTIONS = ["redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "corriger_selecteur", "aucune"];
 const ETAPES = {alerte_recue:["Alerte reçue","var(--bleu)"], faits_collectes:["Faits collectés","var(--bleu)"], faits_incomplets:["Faits incomplets","#c27c0e"],
   enquete_tour:["Enquête MCP","var(--violet)"], enquete_terminee:["Enquête terminée","var(--violet)"], enquete_impossible:["Enquête MCP impossible","#c27c0e"],
   suivi_indisponible:["Non envoyé à Langfuse","#c27c0e"], runbooks_cherches:["Runbooks cherchés (RAG)","var(--bleu)"], runbooks_indisponibles:["Runbooks indisponibles","#c27c0e"],
@@ -991,7 +991,7 @@ async function ouvrirIncident(id, silencieux) {
   $("#t-corps").innerHTML = `
     <div class="boutons">${etiquette(i.etat, ETATS[i.etat] || i.etat)}<span class="maj">début ${heure(i.debut)}${i.fin ? ` · résolu en ${duree(i.fin - i.debut)}` : ` · depuis ${duree(Date.now() / 1000 - i.debut)}`}</span></div>
     ${decidable ? `<div class="decision ecriture"><h3>Décision</h3>
-      <p>L'agent propose <code>${esc(d.action)}</code> <code>${esc(JSON.stringify(d.parametres || {}))}</code> sur le Deployment <code>${esc(d.deployment || "?")}</code>.</p>
+      <p>L'agent propose <code>${esc(d.action)}</code> <code>${esc(JSON.stringify(d.parametres || {}))}</code> sur le ${d.action === "corriger_selecteur" ? "Service" : "Deployment"} <code>${esc(d.deployment || "?")}</code>.</p>
       <label class="champ"><span>Raison (obligatoire pour refuser)</span><input type="text" id="f-raison" placeholder="Exemple : pas pendant la mise en production"></label>
       <div class="boutons"><button class="bouton vert" type="button" id="f-approuver">Approuver et appliquer</button><button class="bouton rouge" type="button" id="f-refuser">Refuser</button></div>
       <div class="message" id="f-message" role="status"></div></div>` : ""}

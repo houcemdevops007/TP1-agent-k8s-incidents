@@ -210,13 +210,16 @@ def _analyser(inc: store.Incident, alerte: dict, s: suivi.Suivi) -> None:
             k8s.verifier_lecture(d["parametres"]["images"], vus)
             inc.noter("garde_fous", f"version choisie par le modèle : {', '.join(d['parametres']['images'].values())} ; "
                                     "le code a vérifié qu'elle a déjà tourné dans ce Deployment")
+        elif d.get("action") == "corriger_selecteur":
+            k8s.verifier_lecture(d["parametres"]["selecteur"], vus, "valeur")
+            inc.noter("garde_fous", f"sélecteur choisi par le modèle : {d['parametres']['selecteur']} ; le code a vérifié que des pods prêts portent ce label")
         else:
             inc.noter("garde_fous", "aucune action à vérifier" if d.get("action") in (None, "aucune")
                       else f"acceptée : {d.get('action')} {d['parametres']}" + (f" ; calcul du modèle : {calcul}" if calcul else ""))
     except (k8s.ActionRefusee, ValueError, TypeError) as e:
         d["refus"] = str(e)
         inc.noter("garde_fous", f"refusée : {e}")
-    d["deployment"] = faits.get("deployment")
+    d["deployment"] = faits.get("nom") if d.get("action") == "corriger_selecteur" else faits.get("deployment")      # la cible de l'action
     inc.diagnostic = d
     s.etape("garde-fous", "guardrail", input={"action": d.get("action"), "parametres": d.get("parametres")}, output=d.get("refus") or "acceptée")
     s.conclure(d)

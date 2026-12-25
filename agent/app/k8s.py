@@ -1,5 +1,6 @@
 """Étapes 4.2 et 4.5 — lire le contexte d'un pod, et appliquer une action de la liste blanche."""
 import datetime as dt
+import difflib
 import json
 import re
 
@@ -78,6 +79,8 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
 
 
 A_SAVOIR = {
+    "Service": "Une seule action existe pour un Service : corriger_selecteur, si son sélecteur ne correspond aux labels d'aucun pod. "
+               "Toute autre cause : action = « aucune », et la correction exacte dans commande_manuelle.",
     "Deployment": "L'alerte porte sur le Deployment. Un quota ou une configuration ne se corrige par aucune action : choisis alors « aucune ».",
     "": "Aucune action automatique n'existe pour ce type d'objet : action = « aucune », et la correction exacte dans commande_manuelle.",
 }
@@ -129,17 +132,17 @@ def verifier_version(parametres: dict, revs: list[dict]) -> dict:
     raise ActionRefusee(f"version {', '.join(sorted(voulues))} absente de l'historique du Deployment (connues : {', '.join(connues) or 'aucune'})")
 
 
-def verifier_lecture(images: dict, vus: dict) -> None:
-    """Vraie ou pas, une version que le modèle n'a lue nulle part est une supposition : refusée."""
+def verifier_lecture(valeurs: dict, vus: dict, quoi: str = "version") -> None:
+    """Vraie ou pas, une valeur que le modèle n'a lue nulle part est une supposition : refusée."""
     lu = json.dumps(vus, ensure_ascii=False, default=str)
-    devinees = [i for i in images.values() if i not in lu]
+    devinees = [v for v in valeurs.values() if v not in lu]
     if devinees:
-        raise ActionRefusee(f"version {', '.join(devinees)} donnée par le modèle sans l'avoir lue dans ses faits")
+        raise ActionRefusee(f"{quoi} {', '.join(devinees)} donnée par le modèle sans l'avoir lue dans ses faits")
 
 
 # ---------------------------------------------------------------- actions
 
-ACTIONS = ("redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "aucune")
+ACTIONS = ("redemarrer", "revenir_version_precedente", "augmenter_memoire", "ajuster_replicas", "corriger_selecteur", "aucune")
 
 
 class ActionRefusee(Exception):
@@ -161,6 +164,45 @@ def _memoire_mi(valeur: str) -> int:
     return int(m.group(1)) * (1024 if m.group(2) == "Gi" else 1)
 
 
+def _selecteur(valeur) -> dict:
+    """{"app": "boutique"}, ou le texte « app=boutique » que certains modèles écrivent."""
+    if isinstance(valeur, str):
+        valeur = dict(re.findall(r"([\w./-]+)\s*[=:]\s*([\w.-]+)", valeur))
+    if not isinstance(valeur, dict) or not valeur or not all(isinstance(v, str) and re.fullmatch(r"[\w.-]{1,63}", v) for v in valeur.values()):
+        raise ActionRefusee("le modèle propose de corriger le sélecteur sans donner sa nouvelle valeur")
+    return valeur
+
+
+def verifier_selecteur(parametres: dict, faits: dict) -> dict:
+    """La valeur est choisie par le MODÈLE ; le code vérifie que c'est bien une faute de frappe, et que des pods prêts attendent derrière."""
+    if faits.get("objet") != "Service":
+        raise ActionRefusee("corriger_selecteur ne s'applique qu'à un Service")
+    ns, nom = faits["namespace"], faits["nom"]
+    verifier_namespace(ns)
+    voulu = _selecteur(parametres.get("selecteur"))
+    try:
+        actuel = _core().read_namespaced_service(nom, ns).spec.selector or {}
+    except client.ApiException as e:
+        if e.status == 403:
+            raise ActionRefusee(f"l'agent n'a pas le droit de lire les Services de {ns} : kubectl apply -f manifests/09-agent-services.yaml")
+        raise ActionRefusee(f"Service {ns}/{nom} illisible : {e.status} {e.reason}")
+    if set(voulu) != set(actuel):
+        raise ActionRefusee(f"le sélecteur actuel utilise {', '.join(actuel) or 'aucun label'} : l'agent ne change que les valeurs, jamais les clés")
+    if voulu == actuel:
+        raise ActionRefusee("ce sélecteur est déjà celui du Service")
+    pods = _core().list_namespaced_pod(ns).items
+    vise = lambda sel: [p for p in pods if all((p.metadata.labels or {}).get(k) == v for k, v in sel.items())]
+    if vise(actuel):
+        raise ActionRefusee("le sélecteur actuel trouve déjà des pods : la panne vient d'ailleurs")
+    prets = [p for p in vise(voulu) if any(c.type == "Ready" and c.status == "True" for c in p.status.conditions or [])]
+    if not prets:
+        raise ActionRefusee(f"aucun pod prêt ne porte {', '.join(f'{k}={v}' for k, v in voulu.items())}")
+    for k, v in voulu.items():       # « boutiqe » → « boutique » : oui. « boutique » → « paiement » : c'est une autre application
+        if v != actuel[k] and v != nom and difflib.SequenceMatcher(None, v, actuel[k]).ratio() < 0.75:
+            raise ActionRefusee(f"{actuel[k]} → {v} n'est pas une faute de frappe : le Service viserait une autre application")
+    return {"selecteur": voulu}
+
+
 def valider(action: str, parametres: dict, faits: dict) -> dict:
     """Vérifie l'action proposée par le LLM. Retourne les paramètres nettoyés ou lève ActionRefusee."""
     r = config.reglages()
@@ -168,6 +210,8 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
         raise ActionRefusee(f"action inconnue : {action}")
     if action == "aucune":
         return {}
+    if action == "corriger_selecteur":
+        return verifier_selecteur(parametres, faits)
     if not faits.get("deployment"):
         raise ActionRefusee(f"pas d'action automatique sur un objet {faits['objet']}" if faits.get("objet")
                             else "le pod n'appartient pas à un Deployment")
@@ -214,4 +258,8 @@ def appliquer(action: str, parametres: dict, namespace: str, deployment: str) ->
     if action == "ajuster_replicas":
         apps.patch_namespaced_deployment_scale(deployment, namespace, {"spec": {"replicas": parametres["replicas"]}})
         return f"Deployment {namespace}/{deployment} passé à {parametres['replicas']} réplicas"
+    if action == "corriger_selecteur":         # ici, « deployment » est le nom du Service ; entre l'email et le clic, il a pu changer
+        voulu = verifier_selecteur(parametres, {"objet": "Service", "namespace": namespace, "nom": deployment})["selecteur"]
+        _core().patch_namespaced_service(deployment, namespace, {"spec": {"selector": voulu}})
+        return f"Service {namespace}/{deployment} relié aux pods " + ", ".join(f"{k}={v}" for k, v in voulu.items())
     raise ActionRefusee(f"rien à appliquer pour {action}")

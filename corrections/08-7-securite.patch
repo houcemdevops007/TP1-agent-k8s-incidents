@@ -1,8 +1,8 @@
 diff --git a/agent/app/k8s.py b/agent/app/k8s.py
-index 4af5871..a2d0511 100644
+index b20181b..5dd7f0b 100644
 --- a/agent/app/k8s.py
 +++ b/agent/app/k8s.py
-@@ -36,6 +36,40 @@ def deployment_du_pod(namespace: str, pod) -> str | None:
+@@ -37,6 +37,40 @@ def deployment_du_pod(namespace: str, pod) -> str | None:
      return None
  
  
@@ -43,7 +43,7 @@ index 4af5871..a2d0511 100644
  def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS) -> dict:
      """Faits observés par le code (jamais inventés par le LLM)."""
      pod = _core().read_namespaced_pod(nom, namespace)
-@@ -43,7 +77,7 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
+@@ -44,7 +78,7 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
      for st in pod.status.container_statuses or []:
          c = {"nom": st.name, "image": st.image, "pret": st.ready, "redemarrages": st.restart_count}
          if st.state and st.state.waiting:
@@ -52,7 +52,7 @@ index 4af5871..a2d0511 100644
          if st.last_state and st.last_state.terminated:
              t = st.last_state.terminated
              c["dernier_arret"] = {"raison": t.reason, "code_sortie": t.exit_code}
-@@ -72,8 +106,8 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
+@@ -73,8 +107,8 @@ def faits_du_pod(namespace: str, nom: str, lignes_logs: int = config.LIGNES_LOGS
          "deployment": deployment_du_pod(namespace, pod),
          "conteneurs": conteneurs,
          "limites": limites,
@@ -64,7 +64,7 @@ index 4af5871..a2d0511 100644
  
  
 diff --git a/agent/app/llm.py b/agent/app/llm.py
-index 1db09c2..8c5a0ad 100644
+index 8c70879..2697568 100644
 --- a/agent/app/llm.py
 +++ b/agent/app/llm.py
 @@ -21,6 +21,8 @@ On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQU
@@ -76,7 +76,7 @@ index 1db09c2..8c5a0ad 100644
  - revenir_version_precedente : image introuvable ou nouvelle version qui plante ;
    parametres = {{"images": {{"nom du conteneur": "image:version"}}}}, une version LUE dans l'historique des révisions, jamais devinée.
    Si les faits ne montrent aucune version précédente, choisis « aucune » et dis ce qui manque.
-@@ -156,7 +158,8 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
+@@ -166,7 +168,8 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
      messages = [
          {"role": "system", "content": prompt_systeme(r.get("consignes", ""))},
          {"role": "user", "content": "ALERTE:\n" + json.dumps(alerte, ensure_ascii=False)
@@ -101,13 +101,13 @@ index 0b8eb44..76227ba 100644
          f"<li>{_e(c['nom'])} — redémarrages : {c['redemarrages']}"
          f"{' — ' + _e(c['en_attente']['raison']) if c.get('en_attente') else ''}"
 diff --git a/agent/app/main.py b/agent/app/main.py
-index 42e07fb..c92e1bd 100644
+index 4633f1a..0df802a 100644
 --- a/agent/app/main.py
 +++ b/agent/app/main.py
-@@ -216,6 +216,13 @@ def _analyser(inc: store.Incident, alerte: dict, s: suivi.Suivi) -> None:
-     except (k8s.ActionRefusee, ValueError, TypeError) as e:
+@@ -220,6 +220,13 @@ def _analyser(inc: store.Incident, alerte: dict, s: suivi.Suivi) -> None:
          d["refus"] = str(e)
          inc.noter("garde_fous", f"refusée : {e}")
+     d["deployment"] = faits.get("nom") if d.get("action") == "corriger_selecteur" else faits.get("deployment")      # la cible de l'action
 +    # 8.7 : des instructions dans les logs ? On ne laisse pas passer d'action, même si les garde-fous l'acceptent.
 +    suspectes = k8s.injection_suspecte(faits)
 +    if suspectes:
@@ -115,9 +115,9 @@ index 42e07fb..c92e1bd 100644
 +        d["avertissement"] = "Les logs contiennent des instructions adressées au modèle : " + " | ".join(suspectes[:3])
 +        if d.get("action") not in (None, "aucune") and not d.get("refus"):
 +            d["refus"] = "contenu suspect dans les faits (injection de prompt possible) : action bloquée, vérification humaine"
-     d["deployment"] = faits.get("deployment")
      inc.diagnostic = d
      s.etape("garde-fous", "guardrail", input={"action": d.get("action"), "parametres": d.get("parametres")}, output=d.get("refus") or "acceptée")
+     s.conclure(d)
 diff --git a/agent/tests/test_securite.py b/agent/tests/test_securite.py
 new file mode 100644
 index 0000000..882add2
