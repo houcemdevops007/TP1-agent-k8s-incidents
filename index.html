@@ -410,7 +410,7 @@ def adresse_mcp() -&gt; str:
     &quot;&quot;&quot;Connexion à la base des runbooks : valeurs par défaut, remplacées par celles de la carte RAG.&quot;&quot;&quot;
     carte = _carte(&quot;rag&quot;)
     return {**RAG_DEFAUTS, **{k: v for k, v in carte.items() if k in RAG_DEFAUTS and v}}</code></pre></div><div class="explication">Utilisée seulement si la recherche de runbooks est activée (9.12, après le TP3). La console enregistre l'adresse de la base dans la ConfigMap <code>agent-ia-integrations</code>, montée à côté de <code>reglages.json</code> : on la saisit une fois, dans la carte RAG, et la console comme l'agent s'en servent. Un champ vide garde la valeur de <code>RAG_DEFAUTS</code>. Le mot de passe n'est pas ici : il arrive par <code>secret("rag_mot_de_passe")</code>.</div></div></div></details>
-<details class="fichier"><summary>agent/app/store.py <span>— 63 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Garder la mémoire des incidents. Sans elle, l'agent ne saurait pas qu'il a déjà traité une alerte, ni quel diagnostic correspond à un lien d'approbation. On utilise SQLite : une base de données dans un simple fichier, incluse dans Python, sans serveur à installer.</p><div class="morceau"><div class="lignes">lignes 1 à 9</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.6 — mémoire des incidents (SQLite) : un incident = une alerte (fingerprint).&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/store.py <span>— 90 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Garder la mémoire des incidents. Sans elle, l'agent ne saurait pas qu'il a déjà traité une alerte, ni quel diagnostic correspond à un lien d'approbation. On utilise SQLite : une base de données dans un simple fichier, incluse dans Python, sans serveur à installer.</p><div class="morceau"><div class="lignes">lignes 1 à 10</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.6 — mémoire des incidents : un incident = une alerte (fingerprint). SQLite, ou PostgreSQL si BASE_URL est défini (TP7).&quot;&quot;&quot;
 import json
 import secrets
 import sqlite3
@@ -418,7 +418,8 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 
-from . import config</code></pre></div><div class="explication"><code>json</code> pour convertir un objet Python en texte et inversement ; <code>secrets</code> pour générer des jetons impossibles à deviner (à la différence de <code>random</code>) ; <code>sqlite3</code> pour la base ; <code>threading</code> pour le verrou ; <code>asdict</code>, <code>dataclass</code> et <code>field</code> pour la classe <code>Incident</code>.</div></div><div class="morceau"><div class="lignes">lignes 11 à 11</div><div class="bloc"><pre><code>_verrou = threading.Lock()</code></pre></div><div class="explication">FastAPI exécute les tâches de fond dans plusieurs fils d'exécution (threads). Deux analyses peuvent donc écrire en même temps dans la base. Le verrou garantit qu'un seul fil accède à la base à la fois.</div></div><div class="morceau"><div class="lignes">lignes 14 à 40</div><div class="bloc"><pre><code>@dataclass
+from . import config
+from .optim import base</code></pre></div><div class="explication"><code>json</code> pour convertir un objet Python en texte et inversement ; <code>secrets</code> pour générer des jetons impossibles à deviner (à la différence de <code>random</code>) ; <code>sqlite3</code> pour la base ; <code>threading</code> pour le verrou ; <code>asdict</code>, <code>dataclass</code> et <code>field</code> pour la classe <code>Incident</code>.</div></div><div class="morceau"><div class="lignes">lignes 12 à 12</div><div class="bloc"><pre><code>_verrou = threading.Lock()</code></pre></div><div class="explication">FastAPI exécute les tâches de fond dans plusieurs fils d'exécution (threads). Deux analyses peuvent donc écrire en même temps dans la base. Le verrou garantit qu'un seul fil accède à la base à la fois.</div></div><div class="morceau"><div class="lignes">lignes 15 à 41</div><div class="bloc"><pre><code>@dataclass
 class Incident:
     empreinte: str                 # fingerprint de l&#x27;alerte Alertmanager
     alerte: str
@@ -444,22 +445,45 @@ class Incident:
         return nom if self.objet == &quot;Pod&quot; else f&quot;{self.objet} {nom}&quot;
 
     def noter(self, etape: str, detail: str = &quot;&quot;) -&gt; None:
-        self.chronologie.append({&quot;t&quot;: time.time(), &quot;etape&quot;: etape, &quot;detail&quot;: detail})</code></pre></div><div class="explication"><p>La fiche d'un incident. Avec <code>@dataclass</code>, on écrit seulement les champs : Python crée le constructeur, si bien qu'on peut écrire <code>Incident(empreinte="f1", alerte="PodOOMKilled", namespace="demo", pod="x")</code>.</p><ul><li>Les quatre premiers champs sont obligatoires ; les suivants ont une valeur par défaut.</li><li><code>field(default_factory=time.time)</code> : la valeur par défaut est <i>calculée à la création</i> de chaque incident. Écrire <code>debut: float = time.time()</code> serait une erreur classique : l'heure serait calculée une seule fois, au chargement du fichier, et tous les incidents auraient la même.</li><li><code>jeton</code> : 24 octets aléatoires encodés pour une URL (environ 32 caractères). C'est ce secret qui protège le lien « Appliquer ».</li><li><code>etat</code> suit le cycle de vie : <code>en_analyse</code> → <code>ouvert</code> → <code>action_appliquee</code> ou <code>refuse</code> (facultatif) → <code>resolu</code>.</li><li>Partie 9 : <code>chronologie</code> (chaque étape horodatée), <code>trace</code> (faits, prompt, réponses brutes du modèle), <code>decision</code> et <code>avis</code> alimentent la fiche incident de la console. La méthode <code>noter</code> ajoute une étape ; <code>asdict</code>, qui sauvegarde l'incident, ignore les méthodes et ne garde que les champs.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 43 à 46</div><div class="bloc"><pre><code>def _cnx() -&gt; sqlite3.Connection:
+        self.chronologie.append({&quot;t&quot;: time.time(), &quot;etape&quot;: etape, &quot;detail&quot;: detail})</code></pre></div><div class="explication"><p>La fiche d'un incident. Avec <code>@dataclass</code>, on écrit seulement les champs : Python crée le constructeur, si bien qu'on peut écrire <code>Incident(empreinte="f1", alerte="PodOOMKilled", namespace="demo", pod="x")</code>.</p><ul><li>Les quatre premiers champs sont obligatoires ; les suivants ont une valeur par défaut.</li><li><code>field(default_factory=time.time)</code> : la valeur par défaut est <i>calculée à la création</i> de chaque incident. Écrire <code>debut: float = time.time()</code> serait une erreur classique : l'heure serait calculée une seule fois, au chargement du fichier, et tous les incidents auraient la même.</li><li><code>jeton</code> : 24 octets aléatoires encodés pour une URL (environ 32 caractères). C'est ce secret qui protège le lien « Appliquer ».</li><li><code>etat</code> suit le cycle de vie : <code>en_analyse</code> → <code>ouvert</code> → <code>action_appliquee</code> ou <code>refuse</code> (facultatif) → <code>resolu</code>.</li><li>Partie 9 : <code>chronologie</code> (chaque étape horodatée), <code>trace</code> (faits, prompt, réponses brutes du modèle), <code>decision</code> et <code>avis</code> alimentent la fiche incident de la console. La méthode <code>noter</code> ajoute une étape ; <code>asdict</code>, qui sauvegarde l'incident, ignore les méthodes et ne garde que les champs.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 44 à 47</div><div class="bloc"><pre><code>def _cnx() -&gt; sqlite3.Connection:
     c = sqlite3.connect(config.BASE_SQLITE)
     c.execute(&quot;CREATE TABLE IF NOT EXISTS incidents (empreinte TEXT PRIMARY KEY, donnees TEXT)&quot;)
-    return c</code></pre></div><div class="explication">Ouvre la base et crée la table si elle n'existe pas encore. La table n'a que deux colonnes : l'empreinte (clé primaire) et l'incident entier sérialisé en JSON. C'est simple et suffisant pour un TP ; une vraie application aurait une colonne par champ pour pouvoir filtrer.</div></div><div class="morceau"><div class="lignes">lignes 49 à 51</div><div class="bloc"><pre><code>def sauver(inc: Incident) -&gt; None:
+    return c</code></pre></div><div class="explication">Ouvre la base et crée la table si elle n'existe pas encore. La table n'a que deux colonnes : l'empreinte (clé primaire) et l'incident entier sérialisé en JSON. C'est simple et suffisant pour un TP ; une vraie application aurait une colonne par champ pour pouvoir filtrer.</div></div><div class="morceau"><div class="lignes">lignes 50 à 57</div><div class="bloc"><pre><code>def sauver(inc: Incident) -&gt; None:
+    if base.url():
+        with base.cnx() as c:       # jsonb refuse le caractère nul qu&#x27;un log peut contenir
+            c.execute(&quot;INSERT INTO incidents VALUES (%s, %s) ON CONFLICT (empreinte) DO UPDATE SET donnees = excluded.donnees&quot;,
+                      (inc.empreinte, json.dumps(asdict(inc), default=str).replace(&quot;\\u0000&quot;, &quot;&quot;)))
+        return
     with _verrou, _cnx() as c:
-        c.execute(&quot;INSERT OR REPLACE INTO incidents VALUES (?, ?)&quot;, (inc.empreinte, json.dumps(asdict(inc))))</code></pre></div><div class="explication"><code>asdict(inc)</code> transforme l'objet en dictionnaire, <code>json.dumps</code> en texte. <code>INSERT OR REPLACE</code> crée la ligne ou remplace celle qui a la même empreinte : la même fonction sert à créer et à mettre à jour. Les <code>?</code> sont des paramètres : SQLite insère les valeurs lui-même, ce qui évite les injections SQL. <code>with _verrou, _cnx() as c</code> prend le verrou, ouvre la connexion, puis valide (commit) et relâche tout à la sortie du bloc.</div></div><div class="morceau"><div class="lignes">lignes 54 à 63</div><div class="bloc"><pre><code>def lire(empreinte: str) -&gt; Incident | None:
+        c.execute(&quot;INSERT OR REPLACE INTO incidents VALUES (?, ?)&quot;, (inc.empreinte, json.dumps(asdict(inc))))</code></pre></div><div class="explication"><code>asdict(inc)</code> transforme l'objet en dictionnaire, <code>json.dumps</code> en texte. <code>INSERT OR REPLACE</code> crée la ligne ou remplace celle qui a la même empreinte : la même fonction sert à créer et à mettre à jour. Les <code>?</code> sont des paramètres : SQLite insère les valeurs lui-même, ce qui évite les injections SQL. <code>with _verrou, _cnx() as c</code> prend le verrou, ouvre la connexion, puis valide (commit) et relâche tout à la sortie du bloc.</div></div><div class="morceau"><div class="lignes">lignes 60 à 76</div><div class="bloc"><pre><code>def lire(empreinte: str) -&gt; Incident | None:
+    if base.url():
+        with base.cnx() as c:
+            ligne = c.execute(&quot;SELECT donnees FROM incidents WHERE empreinte = %s&quot;, (empreinte,)).fetchone()
+        return Incident(**ligne[0]) if ligne else None
     with _verrou, _cnx() as c:
         ligne = c.execute(&quot;SELECT donnees FROM incidents WHERE empreinte = ?&quot;, (empreinte,)).fetchone()
     return Incident(**json.loads(ligne[0])) if ligne else None
 
 
 def tous() -&gt; list[Incident]:
+    if base.url():
+        with base.cnx() as c:
+            return [Incident(**l[0]) for l in c.execute(&quot;SELECT donnees FROM incidents ORDER BY (donnees-&gt;&gt;&#x27;debut&#x27;)::float DESC&quot;).fetchall()]
     with _verrou, _cnx() as c:
         lignes = c.execute(&quot;SELECT donnees FROM incidents&quot;).fetchall()
-    return sorted((Incident(**json.loads(l[0])) for l in lignes), key=lambda i: i.debut, reverse=True)</code></pre></div><div class="explication"><code>lire</code> renvoie l'incident d'une empreinte, ou <code>None</code> s'il n'existe pas. <code>Incident(**json.loads(...))</code> : <code>json.loads</code> redonne un dictionnaire, et <code>**</code> passe chacune de ses clés comme argument nommé au constructeur. <code>tous</code> renvoie tous les incidents triés du plus récent au plus ancien (<code>reverse=True</code>), pour la page d'accueil.</div></div></div></details>
-<details class="fichier"><summary>agent/app/k8s.py <span>— 265 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Tout ce qui parle à l'API Kubernetes : lire le contexte d'un pod en panne, vérifier une action proposée, l'appliquer. C'est le seul fichier qui touche au cluster, et il ne contient que 4 actions possibles.</p><div class="morceau"><div class="lignes">lignes 1 à 9</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étapes 4.2 et 4.5 — lire le contexte d&#x27;un pod, et appliquer une action de la liste blanche.&quot;&quot;&quot;
+    return sorted((Incident(**json.loads(l[0])) for l in lignes), key=lambda i: i.debut, reverse=True)</code></pre></div><div class="explication"><code>lire</code> renvoie l'incident d'une empreinte, ou <code>None</code> s'il n'existe pas. <code>Incident(**json.loads(...))</code> : <code>json.loads</code> redonne un dictionnaire, et <code>**</code> passe chacune de ses clés comme argument nommé au constructeur. <code>tous</code> renvoie tous les incidents triés du plus récent au plus ancien (<code>reverse=True</code>), pour la page d'accueil.</div></div><div class="morceau"><div class="lignes">lignes 79 à 90</div><div class="bloc"><pre><code>def migrer() -&gt; int:
+    &quot;&quot;&quot;TP7 : au premier démarrage avec PostgreSQL, l&#x27;historique SQLite est recopié. Rien n&#x27;est effacé de l&#x27;ancienne base.&quot;&quot;&quot;
+    if not base.url():
+        return 0
+    with _verrou, _cnx() as c:
+        lignes = c.execute(&quot;SELECT donnees FROM incidents&quot;).fetchall()
+    with base.cnx() as c:
+        if c.execute(&quot;SELECT EXISTS (SELECT 1 FROM incidents)&quot;).fetchone()[0]:
+            return 0
+        for l in lignes:
+            c.execute(&quot;INSERT INTO incidents VALUES (%s, %s) ON CONFLICT DO NOTHING&quot;, (json.loads(l[0])[&quot;empreinte&quot;], l[0].replace(&quot;\\u0000&quot;, &quot;&quot;)))
+    return len(lignes)</code></pre></div><div class="explication">TP7. Avec <code>BASE_URL</code>, les incidents vont dans PostgreSQL au lieu de SQLite. Au premier démarrage, l'historique est recopié une seule fois ; l'ancienne base n'est pas effacée.</div></div></div></details>
+<details class="fichier"><summary>agent/app/k8s.py <span>— 280 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Tout ce qui parle à l'API Kubernetes : lire le contexte d'un pod en panne, vérifier une action proposée, l'appliquer. C'est le seul fichier qui touche au cluster, et il ne contient que 4 actions possibles.</p><div class="morceau"><div class="lignes">lignes 1 à 9</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étapes 4.2 et 4.5 — lire le contexte d&#x27;un pod, et appliquer une action de la liste blanche.&quot;&quot;&quot;
 import datetime as dt
 import difflib
 import json
@@ -656,7 +680,19 @@ def verifier_namespace(namespace: str) -&gt; None:
     if action == &quot;revenir_version_precedente&quot;:
         revs = faits.get(&quot;revisions&quot;) or revisions(faits[&quot;namespace&quot;], faits[&quot;deployment&quot;])
         return {&quot;images&quot;: verifier_version(parametres, revs)}
-    return {}</code></pre></div><div class="explication"><p>Le garde-fou principal : il reçoit ce que le <b>modèle</b> a proposé et décide si c'est acceptable. Il renvoie des paramètres <i>nettoyés</i>, qui seront les seuls utilisés plus tard. Les bornes viennent de <code>config.reglages()</code>, lu au début (<code>r</code>) : modifiées depuis la console, elles s'appliquent dès l'incident suivant.</p><ul><li>Action hors liste blanche → refus. Le modèle peut inventer <code>supprimer_pod</code> ; ça s'arrête ici.</li><li>Pas de Deployment ou namespace interdit → refus.</li><li><code>augmenter_memoire</code> : la valeur doit être bien formée et ≤ <code>MEMOIRE_MAX_MI</code>, et le conteneur doit exister. S'il n'est pas précisé, on prend le premier conteneur du pod.</li><li><code>ajuster_replicas</code> : <code>1 &lt;= n &lt;= 5</code>. Notez la comparaison enchaînée, une écriture propre à Python. <code>int(...)</code> accepte <code>2</code> ou <code>"2"</code> ; un texte non numérique lève <code>ValueError</code>, que l'appelant traite comme un refus.</li><li><code>revenir_version_precedente</code> : le modèle donne la version, <code>verifier_version</code> la compare à l'historique réel. Une version inventée est refusée.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 241 à 265</div><div class="bloc"><pre><code>def appliquer(action: str, parametres: dict, namespace: str, deployment: str) -&gt; str:
+    return {}</code></pre></div><div class="explication"><p>Le garde-fou principal : il reçoit ce que le <b>modèle</b> a proposé et décide si c'est acceptable. Il renvoie des paramètres <i>nettoyés</i>, qui seront les seuls utilisés plus tard. Les bornes viennent de <code>config.reglages()</code>, lu au début (<code>r</code>) : modifiées depuis la console, elles s'appliquent dès l'incident suivant.</p><ul><li>Action hors liste blanche → refus. Le modèle peut inventer <code>supprimer_pod</code> ; ça s'arrête ici.</li><li>Pas de Deployment ou namespace interdit → refus.</li><li><code>augmenter_memoire</code> : la valeur doit être bien formée et ≤ <code>MEMOIRE_MAX_MI</code>, et le conteneur doit exister. S'il n'est pas précisé, on prend le premier conteneur du pod.</li><li><code>ajuster_replicas</code> : <code>1 &lt;= n &lt;= 5</code>. Notez la comparaison enchaînée, une écriture propre à Python. <code>int(...)</code> accepte <code>2</code> ou <code>"2"</code> ; un texte non numérique lève <code>ValueError</code>, que l'appelant traite comme un refus.</li><li><code>revenir_version_precedente</code> : le modèle donne la version, <code>verifier_version</code> la compare à l'historique réel. Une version inventée est refusée.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 241 à 253</div><div class="bloc"><pre><code>def change_depuis(namespace: str, deployment: str, faits: dict) -&gt; str:
+    &quot;&quot;&quot;Entre le diagnostic et le clic, quelqu&#x27;un a-t-il touché au Deployment ? Renvoie ce qui a changé, ou une chaîne vide (TP7).&quot;&quot;&quot;
+    dep = _apps().read_namespaced_deployment(deployment, namespace)
+    avant = {n: (l or {}).get(&quot;memory&quot;) for n, l in (faits.get(&quot;limites&quot;) or {}).items()}
+    for c in dep.spec.template.spec.containers:
+        maintenant = ((c.resources.limits or {}) if c.resources else {}).get(&quot;memory&quot;)
+        if c.name in avant and maintenant != avant[c.name]:
+            return f&quot;mémoire de {c.name} : {avant[c.name] or &#x27;sans limite&#x27;} → {maintenant or &#x27;sans limite&#x27;}&quot;
+    revs = faits.get(&quot;revisions&quot;) or []
+    images = {c.name: c.image for c in dep.spec.template.spec.containers}
+    if revs and images != revs[-1][&quot;images&quot;]:
+        return f&quot;image : {&#x27;, &#x27;.join(revs[-1][&#x27;images&#x27;].values())} → {&#x27;, &#x27;.join(images.values())}&quot;
+    return &quot;&quot;</code></pre></div><div class="explication"><p>TP7, option <code>revalider</code>. Entre l'email et le clic, un collègue a pu corriger la panne lui-même. On relit le Deployment et on compare sa mémoire et ses images à celles du diagnostic. Un écart : l'action est refusée, car elle répondait à une situation qui n'existe plus.</p></div></div><div class="morceau"><div class="lignes">lignes 256 à 280</div><div class="bloc"><pre><code>def appliquer(action: str, parametres: dict, namespace: str, deployment: str) -&gt; str:
     &quot;&quot;&quot;Applique une action DÉJÀ validée. Retourne une phrase décrivant ce qui a été fait.&quot;&quot;&quot;
     verifier_namespace(namespace)
     apps = _apps()
@@ -681,14 +717,15 @@ def verifier_namespace(namespace: str) -&gt; None:
         _core().patch_namespaced_service(deployment, namespace, {&quot;spec&quot;: {&quot;selector&quot;: voulu}})
         return f&quot;Service {namespace}/{deployment} relié aux pods &quot; + &quot;, &quot;.join(f&quot;{k}={v}&quot; for k, v in voulu.items())
     raise ActionRefusee(f&quot;rien à appliquer pour {action}&quot;)</code></pre></div><div class="explication"><p>Applique une action <b>déjà validée</b> avec des <i>patchs</i> : on n'envoie que la partie à changer du Deployment, et Kubernetes fusionne avec le reste.</p><ul><li><code>redemarrer</code> : on change l'annotation <code>kubectl.kubernetes.io/restartedAt</code> du modèle de pod. Le modèle ayant changé, Kubernetes remplace les pods un par un. C'est exactement ce que fait <code>kubectl rollout restart</code>.</li><li><code>revenir_version_precedente</code> et <code>augmenter_memoire</code> : patch de la liste <code>containers</code>. Kubernetes fusionne les conteneurs <b>par leur nom</b> (<code>name</code>), donc on ne réécrit que le champ visé.</li><li><code>ajuster_replicas</code> passe par la sous-ressource <code>scale</code>, comme <code>kubectl scale</code>.</li><li><code>corriger_selecteur</code> : patch du <b>Service</b>. Le code refait toutes les vérifications juste avant : même clé, faute de frappe seulement, et au moins un pod prêt derrière.</li></ul><p>On revérifie le namespace : une fonction qui modifie le cluster ne doit pas supposer que l'appelant a déjà tout vérifié. Chaque branche renvoie une phrase lisible, reprise dans l'email [ACTION].</p></div></div></div></details>
-<details class="fichier"><summary>agent/app/enquete.py <span>— 247 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Laisser le modèle chercher lui-même les faits, avec les outils du serveur MCP, dans une boucle LangGraph. C'est le module du TP2 : désactivé par défaut, vous pouvez sauter ce fichier jusque-là.</p><div class="morceau"><div class="lignes">lignes 1 à 8</div><div class="bloc"><pre><code>&quot;&quot;&quot;TP2 dans l&#x27;agent — le modèle enquête lui-même avec les outils MCP avant de conclure. Désactivé par défaut.&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/enquete.py <span>— 281 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Laisser le modèle chercher lui-même les faits, avec les outils du serveur MCP, dans une boucle LangGraph. C'est le module du TP2 : désactivé par défaut, vous pouvez sauter ce fichier jusque-là.</p><div class="morceau"><div class="lignes">lignes 1 à 9</div><div class="bloc"><pre><code>&quot;&quot;&quot;TP2 dans l&#x27;agent — le modèle enquête lui-même avec les outils MCP avant de conclure. Désactivé par défaut.&quot;&quot;&quot;
 import asyncio
 import json
 import re
 import time
 import uuid
 
-from . import config, llm</code></pre></div><div class="explication">Les bibliothèques du TP2 (<code>langgraph</code>, <code>langchain</code>, <code>mcp</code>) sont importées dans les fonctions, pas ici : tant que le module est désactivé, l'agent ne les charge pas et consomme moins de mémoire.</div></div><div class="morceau"><div class="lignes">lignes 13 à 32</div><div class="bloc"><pre><code>METHODE = &quot;&quot;&quot;Tu es un ingénieur SRE d&#x27;astreinte. Une alerte vient de se déclencher sur un cluster Kubernetes.
+from . import config, llm
+from .optim import actif, allegement, boucle, gardes, mesures, routage</code></pre></div><div class="explication">Les bibliothèques du TP2 (<code>langgraph</code>, <code>langchain</code>, <code>mcp</code>) sont importées dans les fonctions, pas ici : tant que le module est désactivé, l'agent ne les charge pas et consomme moins de mémoire.</div></div><div class="morceau"><div class="lignes">lignes 14 à 33</div><div class="bloc"><pre><code>METHODE = &quot;&quot;&quot;Tu es un ingénieur SRE d&#x27;astreinte. Une alerte vient de se déclencher sur un cluster Kubernetes.
 Tu ne connais que l&#x27;alerte : va chercher les faits avec tes outils, en lecture seule.
 1. CONSTATER : décris l&#x27;objet de l&#x27;alerte. Un pod : decrire_pod. Un autre type (Service, Node, PersistentVolumeClaim, Deployment,
    Job, CronJob, Certificat) : decrire_objet, qui rassemble déjà ce qu&#x27;il faut comparer.
@@ -707,17 +744,19 @@ Tu ne connais que l&#x27;alerte : va chercher les faits avec tes outils, en lect
    Ta réponse commence par « CONCLUSION : » et ne contient pas ta réflexion.&quot;&quot;&quot;
 
 TEXTE_MAX = 3000      # caractères gardés par résultat d&#x27;outil
-TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagnostic</code></pre></div><div class="explication">Le prompt de l'enquête. Il ne demande pas de JSON ni d'action : à ce stade, le modèle cherche. Le diagnostic, lui, garde le prompt du TP1. Séparer les deux aide un petit modèle : une seule consigne à la fois. <code>TEXTE_MAX</code> et <code>TOTAL_MAX</code> limitent ce qui sera transmis au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 35 à 45</div><div class="bloc"><pre><code>def modele(r: dict):
+TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagnostic</code></pre></div><div class="explication">Le prompt de l'enquête. Il ne demande pas de JSON ni d'action : à ce stade, le modèle cherche. Le diagnostic, lui, garde le prompt du TP1. Séparer les deux aide un petit modèle : une seule consigne à la fois. <code>TEXTE_MAX</code> et <code>TOTAL_MAX</code> limitent ce qui sera transmis au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 36 à 48</div><div class="bloc"><pre><code>def modele(r: dict):
     &quot;&quot;&quot;Le même moteur que le diagnostic (page Paramètres), dans une version qui sait demander des outils.&quot;&quot;&quot;
+    r = {**r, &quot;modele&quot;: routage.modele(r[&quot;modele&quot;])}
     if r[&quot;llm_api&quot;] == &quot;openai&quot;:
         from langchain_openai import ChatOpenAI
         return ChatOpenAI(model=r[&quot;modele&quot;], temperature=float(r[&quot;temperature&quot;]), base_url=f&quot;{r[&#x27;llm_url&#x27;].rstrip(&#x27;/&#x27;)}/v1&quot;,
                           api_key=config.secret(&quot;llm_cle&quot;) or &quot;aucune&quot;, timeout=config.OLLAMA_TIMEOUT_S, max_retries=1,
+                          include_response_headers=True,        # le coût annoncé par la passerelle (TP7)
                           use_responses_api=False,      # la même API que le diagnostic, comprise par tous les moteurs
                           **llm.options_raisonnement(r[&quot;modele&quot;]))
     from langchain_ollama import ChatOllama
     return ChatOllama(model=r[&quot;modele&quot;], temperature=float(r[&quot;temperature&quot;]), base_url=r[&quot;llm_url&quot;], num_ctx=8192,
-                      client_kwargs={&quot;timeout&quot;: config.OLLAMA_TIMEOUT_S})</code></pre></div><div class="explication">Le même moteur que le diagnostic (Ollama, OpenAI, OpenRouter, Bedrock…), avec les réglages de la page Paramètres, mais par LangChain : ses classes savent demander des outils et LangGraph les attend. Le modèle choisi doit gérer l'appel d'outils.</div></div><div class="morceau"><div class="lignes">lignes 48 à 61</div><div class="bloc"><pre><code>def recuperer_appels(message, noms: set[str]):
+                      client_kwargs={&quot;timeout&quot;: config.OLLAMA_TIMEOUT_S})</code></pre></div><div class="explication">Le même moteur que le diagnostic (Ollama, OpenAI, OpenRouter, Bedrock…), avec les réglages de la page Paramètres, mais par LangChain : ses classes savent demander des outils et LangGraph les attend. Le modèle choisi doit gérer l'appel d'outils.</div></div><div class="morceau"><div class="lignes">lignes 51 à 64</div><div class="bloc"><pre><code>def recuperer_appels(message, noms: set[str]):
     &quot;&quot;&quot;Certains modèles écrivent l&#x27;appel d&#x27;outil en texte, {&quot;name&quot;: …, &quot;arguments&quot;: …} : on en refait un vrai appel.&quot;&quot;&quot;
     from langchain_core.messages import AIMessage
     texte, appels, i = texte_de(message.content), [], 0
@@ -730,10 +769,10 @@ TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagno
         if objet.get(&quot;name&quot;) in noms and isinstance(objet.get(&quot;arguments&quot;), dict):
             appels.append({&quot;name&quot;: objet[&quot;name&quot;], &quot;args&quot;: objet[&quot;arguments&quot;], &quot;id&quot;: f&quot;texte-{uuid.uuid4().hex[:8]}&quot;})
         i += fin
-    return AIMessage(&quot;&quot;, tool_calls=appels) if appels else message</code></pre></div><div class="explication">Certains modèles écrivent l'appel d'outil en texte au lieu de le déclencher. On le reconnaît et on en refait un vrai appel, seulement si le nom correspond à un outil proposé.</div></div><div class="morceau"><div class="lignes">lignes 64 à 67</div><div class="bloc"><pre><code>def methode(r: dict) -&gt; str:
+    return AIMessage(&quot;&quot;, tool_calls=appels) if appels else message</code></pre></div><div class="explication">Certains modèles écrivent l'appel d'outil en texte au lieu de le déclencher. On le reconnaît et on en refait un vrai appel, seulement si le nom correspond à un outil proposé.</div></div><div class="morceau"><div class="lignes">lignes 67 à 70</div><div class="bloc"><pre><code>def methode(r: dict) -&gt; str:
     &quot;&quot;&quot;La démarche, plus les consignes de l&#x27;équipe (page « Agent et prompt ») : elles guident aussi le choix des outils.&quot;&quot;&quot;
     consignes = str(r.get(&quot;consignes&quot;) or &quot;&quot;).strip()
-    return METHODE + (f&quot;\n\nCONSIGNES DE L&#x27;ÉQUIPE (à suivre pendant l&#x27;enquête) :\n{consignes}&quot; if consignes else &quot;&quot;)</code></pre></div><div class="explication">Ajoute les consignes de l'équipe à la démarche : « lis toujours le PVC » doit agir au moment où le modèle choisit ses outils, pas seulement au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 71 à 89</div><div class="bloc"><pre><code>VERIFICATIONS = [
+    return METHODE + (f&quot;\n\nCONSIGNES DE L&#x27;ÉQUIPE (à suivre pendant l&#x27;enquête) :\n{consignes}&quot; if consignes else &quot;&quot;)</code></pre></div><div class="explication">Ajoute les consignes de l'équipe à la démarche : « lis toujours le PVC » doit agir au moment où le modèle choisit ses outils, pas seulement au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 74 à 92</div><div class="bloc"><pre><code>VERIFICATIONS = [
     (&quot;ImagePullBackOff|ErrImagePull&quot;, {&quot;historique_deployment&quot;, &quot;resources_list&quot;}, &quot;historique|ReplicaSet&quot;,
      &quot;l&#x27;historique du Deployment, pour connaître la dernière version qui fonctionnait&quot;),
     (&quot;OOMKilled&quot;, {&quot;memoire_pod&quot;}, &quot;memoire_pod&quot;, &quot;la mémoire du conteneur : limite, commande lancée, pic mesuré&quot;),
@@ -751,20 +790,44 @@ def verifications_oubliees(messages: list, noms: set[str]) -&gt; list[str]:
         return [f&quot;l&#x27;état de l&#x27;objet en alerte : tu n&#x27;as encore consulté AUCUN outil ({&#x27; ou &#x27;.join(constater)})&quot;]
     demandes = &quot;\n&quot;.join(f&quot;{a[&#x27;name&#x27;]} {a[&#x27;args&#x27;]}&quot; for m in messages for a in getattr(m, &quot;tool_calls&quot;, None) or [])
     return [manque for constat, outils, appel, manque in VERIFICATIONS
-            if re.search(constat, lu) and noms &amp; outils and not re.search(appel, demandes)]</code></pre></div><div class="explication">Une consigne s'oublie, surtout par un petit modèle. Cette table dit ce qu'un ingénieur vérifie toujours : l'historique pour une image introuvable, la mémoire et les logs pour un <code>OOMKilled</code>. Si le modèle conclut trop tôt, le code lui dit ce qui manque. Il ne donne pas la réponse : c'est le modèle qui appelle l'outil et lit le résultat. Une vérification qu'aucun outil du serveur ne permet est ignorée.</div></div><div class="morceau"><div class="lignes">lignes 92 à 117</div><div class="bloc"><pre><code>def construire_graphe(moteur, outils):
+            if re.search(constat, lu) and noms &amp; outils and not re.search(appel, demandes)]</code></pre></div><div class="explication">Une consigne s'oublie, surtout par un petit modèle. Cette table dit ce qu'un ingénieur vérifie toujours : l'historique pour une image introuvable, la mémoire et les logs pour un <code>OOMKilled</code>. Si le modèle conclut trop tôt, le code lui dit ce qui manque. Il ne donne pas la réponse : c'est le modèle qui appelle l'outil et lit le résultat. Une vérification qu'aucun outil du serveur ne permet est ignorée.</div></div><div class="morceau"><div class="lignes">lignes 95 à 107</div><div class="bloc"><pre><code>def _a_lire(messages: list) -&gt; list:
+    &quot;&quot;&quot;Ce que le modèle relit à chaque tour : les résultats d&#x27;outils nettoyés et allégés (TP7). La conversation d&#x27;origine n&#x27;est pas modifiée.&quot;&quot;&quot;
+    if not (actif(&quot;gardes&quot;) or actif(&quot;compression&quot;)):
+        return messages
+
+    def alleger(m):
+        if m.type != &quot;tool&quot;:
+            return m
+        texte = texte_de(m.content)
+        if actif(&quot;gardes&quot;):
+            texte = gardes.nettoyer(texte)[0]
+        return m.model_copy(update={&quot;content&quot;: allegement.resultat_outil(texte) if actif(&quot;compression&quot;) else texte})
+    return [alleger(m) for m in messages]</code></pre></div><div class="explication">TP7, options <code>gardes</code> et <code>compression</code>. À chaque tour, le modèle relit toute la conversation. On lui donne une copie nettoyée des résultats d'outils : secrets masqués, ordres retirés, lignes de log regroupées. La même entrée donne toujours la même sortie : le début du prompt ne change pas, et le moteur peut réutiliser ce qu'il a déjà lu.</div></div><div class="morceau"><div class="lignes">lignes 110 à 147</div><div class="bloc"><pre><code>def construire_graphe(moteur, outils):
     &quot;&quot;&quot;La boucle ReAct : START → modele ⇄ outils → END.&quot;&quot;&quot;
-    from langchain_core.messages import HumanMessage
+    from langchain_core.messages import AIMessage, HumanMessage
     from langgraph.graph import END, START, MessagesState, StateGraph
     from langgraph.prebuilt import ToolNode
-    llm_outille, noms = moteur.bind_tools(outils), {t.name for t in outils}
+    llm_outille, noms, garde = moteur.bind_tools(outils), {t.name for t in outils}, boucle.Garde()
+
+    async def demander(messages: list):
+        if actif(&quot;boucle&quot;):
+            garde.verifier()
+        reponse = await llm_outille.ainvoke(_a_lire(messages))
+        garde.compter(reponse)
+        return recuperer_appels(reponse, noms)
 
     async def appeler_modele(etat: MessagesState) -&gt; dict:
-        reponse = recuperer_appels(await llm_outille.ainvoke(etat[&quot;messages&quot;]), noms)
+        reponse = await demander(etat[&quot;messages&quot;])
+        if actif(&quot;boucle&quot;) and garde.deja_faits(reponse, etat[&quot;messages&quot;]):
+            mesures.compter(&quot;appel_repete&quot;)
+            reponse = await demander([*etat[&quot;messages&quot;], HumanMessage(&quot;Tu as déjà ces réponses plus haut. Appelle un AUTRE outil, ou conclus.&quot;)])
+            if garde.deja_faits(reponse, etat[&quot;messages&quot;]):
+                reponse = AIMessage(&quot;CONCLUSION : le modèle tourne en rond, voir les faits lus.&quot;)
         if not reponse.tool_calls and (oublis := verifications_oubliees(etat[&quot;messages&quot;], noms)):
             # une consigne s&#x27;oublie : le code la rappelle, le modèle choisit l&#x27;outil et lit la réponse lui-même
             relance = [*etat[&quot;messages&quot;], reponse, HumanMessage(&quot;Avant de conclure, il te manque : &quot; + &quot; ; &quot;.join(oublis)
                                                                 + &quot;. Appelle les outils qui le donnent, puis conclus.&quot;)]
-            reponse = recuperer_appels(await llm_outille.ainvoke(relance), noms)
+            reponse = await demander(relance)
         return {&quot;messages&quot;: [reponse]}
 
     def suite(etat: MessagesState) -&gt; str:
@@ -776,11 +839,11 @@ def verifications_oubliees(messages: list, noms: set[str]) -&gt; list[str]:
     graphe.add_edge(START, &quot;modele&quot;)
     graphe.add_conditional_edges(&quot;modele&quot;, suite, [&quot;outils&quot;, END])
     graphe.add_edge(&quot;outils&quot;, &quot;modele&quot;)
-    return graphe.compile()</code></pre></div><div class="explication"><p>La boucle <b>ReAct</b>, la même qu'au TP2 : deux nœuds et trois arêtes.</p><ul><li><code>modele</code> : le modèle lit la conversation et décide.</li><li><code>outils</code> : <code>ToolNode</code> exécute les appels demandés sur le serveur MCP.</li><li><code>suite</code> : des outils demandés → <code>outils</code> ; sinon → <code>END</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 120 à 124</div><div class="bloc"><pre><code>def texte_de(contenu) -&gt; str:
+    return graphe.compile()</code></pre></div><div class="explication"><p>La boucle <b>ReAct</b>, la même qu'au TP2 : deux nœuds et trois arêtes.</p><ul><li><code>modele</code> : le modèle lit la conversation et décide.</li><li><code>outils</code> : <code>ToolNode</code> exécute les appels demandés sur le serveur MCP.</li><li><code>suite</code> : des outils demandés → <code>outils</code> ; sinon → <code>END</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 150 à 154</div><div class="bloc"><pre><code>def texte_de(contenu) -&gt; str:
     &quot;&quot;&quot;Le texte d&#x27;un message : une chaîne, ou une liste de blocs {&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: …} (format MCP).&quot;&quot;&quot;
     if isinstance(contenu, str):
         return contenu
-    return &quot;\n&quot;.join(b.get(&quot;text&quot;, &quot;&quot;) if isinstance(b, dict) else str(b) for b in contenu or [])</code></pre></div><div class="explication">Les résultats MCP arrivent en liste de blocs ; on en tire le texte.</div></div><div class="morceau"><div class="lignes">lignes 127 à 142</div><div class="bloc"><pre><code>FRANCAIS = re.compile(r&quot;\b(le|la|les|des|du|une|est|dans|par|sur|avec|cause que)\b|[éèêàçù]&quot;, re.I)
+    return &quot;\n&quot;.join(b.get(&quot;text&quot;, &quot;&quot;) if isinstance(b, dict) else str(b) for b in contenu or [])</code></pre></div><div class="explication">Les résultats MCP arrivent en liste de blocs ; on en tire le texte.</div></div><div class="morceau"><div class="lignes">lignes 157 à 172</div><div class="bloc"><pre><code>FRANCAIS = re.compile(r&quot;\b(le|la|les|des|du|une|est|dans|par|sur|avec|cause que)\b|[éèêàçù]&quot;, re.I)
 ANGLAIS = re.compile(r&quot;\b(the|we|is|are|was|has|of|to|so|need|should|likely|provide|already|let)\b&quot;, re.I)
 
 
@@ -795,7 +858,7 @@ def conclusion(texte: str) -&gt; str:
     for i, p in enumerate(phrases):
         if len(FRANCAIS.findall(p)) &gt; len(ANGLAIS.findall(p)):
             return &quot;&quot;.join(phrases[i:]).strip()
-    return texte</code></pre></div><div class="explication">Certains modèles (gpt-oss par exemple) écrivent leur réflexion avant la réponse, souvent en anglais. La méthode leur demande de commencer par <code>CONCLUSION :</code> ; <code>conclusion</code> garde ce qui suit. Si le modèle oublie le repère, on retire les phrases anglaises du début.</div></div><div class="morceau"><div class="lignes">lignes 145 à 155</div><div class="bloc"><pre><code>async def _outils_mcp(session) -&gt; list:
+    return texte</code></pre></div><div class="explication">Certains modèles (gpt-oss par exemple) écrivent leur réflexion avant la réponse, souvent en anglais. La méthode leur demande de commencer par <code>CONCLUSION :</code> ; <code>conclusion</code> garde ce qui suit. Si le modèle oublie le repère, on retire les phrases anglaises du début.</div></div><div class="morceau"><div class="lignes">lignes 175 à 185</div><div class="bloc"><pre><code>async def _outils_mcp(session) -&gt; list:
     &quot;&quot;&quot;Les outils que le serveur MCP annonce en lecture seule : l&#x27;enquête ne peut rien modifier.&quot;&quot;&quot;
     from langchain_mcp_adapters.tools import load_mcp_tools
     lecture = {t.name for t in (await session.list_tools()).tools if t.annotations and t.annotations.readOnlyHint}
@@ -805,12 +868,14 @@ def conclusion(texte: str) -&gt; str:
 def session_mcp():
     &quot;&quot;&quot;La connexion au serveur MCP du TP2 (adresse : page Intégrations de la console).&quot;&quot;&quot;
     from langchain_mcp_adapters.client import MultiServerMCPClient
-    return MultiServerMCPClient({&quot;k8s&quot;: {&quot;transport&quot;: &quot;streamable_http&quot;, &quot;url&quot;: config.adresse_mcp()}}).session(&quot;k8s&quot;)</code></pre></div><div class="explication">Demande au serveur la liste de ses outils (<code>tools/list</code>) et ne garde que ceux marqués en lecture seule. L'agent <b>enquête</b> par MCP, mais il <b>agit</b> toujours par le chemin du TP1 : garde-fous, puis accord humain.</div></div><div class="morceau"><div class="lignes">lignes 158 à 182</div><div class="bloc"><pre><code>async def _boucle(alerte: dict, r: dict, noter, rappels: list | None = None) -&gt; None:
+    return MultiServerMCPClient({&quot;k8s&quot;: {&quot;transport&quot;: &quot;streamable_http&quot;, &quot;url&quot;: config.adresse_mcp()}}).session(&quot;k8s&quot;)</code></pre></div><div class="explication">Demande au serveur la liste de ses outils (<code>tools/list</code>) et ne garde que ceux marqués en lecture seule. L'agent <b>enquête</b> par MCP, mais il <b>agit</b> toujours par le chemin du TP1 : garde-fous, puis accord humain.</div></div><div class="morceau"><div class="lignes">lignes 188 à 216</div><div class="bloc"><pre><code>async def _boucle(alerte: dict, r: dict, noter, rappels: list | None = None) -&gt; None:
     &quot;&quot;&quot;Fait tourner le graphe et transmet chaque étape à noter(dict).&quot;&quot;&quot;
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
     from langgraph.errors import GraphRecursionError
     async with session_mcp() as session:
         outils = await _outils_mcp(session)
+        if actif(&quot;outils&quot;):
+            outils = boucle.choisir_outils(alerte, outils)
         noter({&quot;type&quot;: &quot;outils&quot;, &quot;noms&quot;: sorted(t.name for t in outils)})
         graphe, vus, tours = construire_graphe(modele(r), outils), 2, int(r[&quot;mcp_tours&quot;])
         depart = {&quot;messages&quot;: [SystemMessage(methode(r)), HumanMessage(&quot;ALERTE:\n&quot; + json.dumps(alerte, ensure_ascii=False))]}
@@ -828,8 +893,10 @@ def session_mcp():
                         noter({&quot;type&quot;: &quot;resultat&quot;, &quot;id&quot;: m.tool_call_id, &quot;outil&quot;: m.name, &quot;caracteres&quot;: len(texte),
                                &quot;texte&quot;: texte[:TEXTE_MAX]})
                 vus = len(etat[&quot;messages&quot;])
+        except boucle.BudgetAtteint as e:
+            noter({&quot;type&quot;: &quot;limite&quot;, &quot;etapes&quot;: tours, &quot;raison&quot;: str(e)})
         except GraphRecursionError:
-            noter({&quot;type&quot;: &quot;limite&quot;, &quot;etapes&quot;: tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni</code></pre></div><div class="explication">Ouvre la session MCP, fait tourner le graphe et transmet chaque étape à <code>noter</code>. <code>recursion_limit</code> est le garde-fou de la boucle : au bout du nombre de tours réglé dans la console, on arrête et le diagnostic se fait avec ce qui a été trouvé.</div></div><div class="morceau"><div class="lignes">lignes 185 à 218</div><div class="bloc"><pre><code>def mener(alerte: dict, r: dict, suivre=lambda evenements: None, rappels: list | None = None) -&gt; dict:
+            noter({&quot;type&quot;: &quot;limite&quot;, &quot;etapes&quot;: tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni</code></pre></div><div class="explication">Ouvre la session MCP, fait tourner le graphe et transmet chaque étape à <code>noter</code>. <code>recursion_limit</code> est le garde-fou de la boucle : au bout du nombre de tours réglé dans la console, on arrête et le diagnostic se fait avec ce qui a été trouvé.</div></div><div class="morceau"><div class="lignes">lignes 219 à 252</div><div class="bloc"><pre><code>def mener(alerte: dict, r: dict, suivre=lambda evenements: None, rappels: list | None = None) -&gt; dict:
     &quot;&quot;&quot;L&#x27;enquête complète. suivre(evenements) est appelée à chaque étape (la console l&#x27;affiche en direct).
     rappels : observateurs LangChain (Langfuse, voir suivi.py).
 
@@ -862,10 +929,10 @@ def cause(e: BaseException) -&gt; str:
         e = e.exceptions[0]
     if isinstance(e, TimeoutError):
         return f&quot;enquête arrêtée après {config.MCP_DUREE_MAX_S} s&quot;
-    return f&quot;{type(e).__name__} : {str(e)[:200]}&quot;</code></pre></div><div class="explication">L'enquête complète, avec une durée maximale. <code>asyncio.run</code> fait le lien entre <code>main.py</code> (code classique) et les bibliothèques MCP (asynchrones). Si aucun outil n'a rien rapporté, la fonction lève une exception et <code>main.py</code> revient aux faits du TP1.</div></div><div class="morceau"><div class="lignes">lignes 221 à 224</div><div class="bloc"><pre><code>def compter_tours(evenements: list[dict]) -&gt; int:
+    return f&quot;{type(e).__name__} : {str(e)[:200]}&quot;</code></pre></div><div class="explication">L'enquête complète, avec une durée maximale. <code>asyncio.run</code> fait le lien entre <code>main.py</code> (code classique) et les bibliothèques MCP (asynchrones). Si aucun outil n'a rien rapporté, la fonction lève une exception et <code>main.py</code> revient aux faits du TP1.</div></div><div class="morceau"><div class="lignes">lignes 255 à 258</div><div class="bloc"><pre><code>def compter_tours(evenements: list[dict]) -&gt; int:
     &quot;&quot;&quot;Un tour commence quand un appel d&#x27;outil ne suit pas un autre appel.&quot;&quot;&quot;
     types = [e[&quot;type&quot;] for e in evenements]
-    return sum(t == &quot;appel&quot; and (i == 0 or types[i - 1] != &quot;appel&quot;) for i, t in enumerate(types))</code></pre></div><div class="explication">Un tour = une demande d'outils (un ou plusieurs) et ses résultats.</div></div><div class="morceau"><div class="lignes">lignes 227 à 239</div><div class="bloc"><pre><code>def observations(evenements: list[dict]) -&gt; list[dict]:
+    return sum(t == &quot;appel&quot; and (i == 0 or types[i - 1] != &quot;appel&quot;) for i, t in enumerate(types))</code></pre></div><div class="explication">Un tour = une demande d'outils (un ou plusieurs) et ses résultats.</div></div><div class="morceau"><div class="lignes">lignes 261 à 273</div><div class="bloc"><pre><code>def observations(evenements: list[dict]) -&gt; list[dict]:
     &quot;&quot;&quot;Chaque appel avec son résultat : ce que le diagnostic lira. Les plus anciens sont coupés si l&#x27;ensemble est trop long.&quot;&quot;&quot;
     appels = {e[&quot;id&quot;]: e for e in evenements if e[&quot;type&quot;] == &quot;appel&quot;}
     obs, reste = [], TOTAL_MAX
@@ -877,7 +944,7 @@ def cause(e: BaseException) -&gt; str:
         except ValueError:
             pass                           # du texte simple (logs), ou un résultat coupé
         obs.append({&quot;outil&quot;: e[&quot;outil&quot;], &quot;arguments&quot;: appels.get(e[&quot;id&quot;], {}).get(&quot;arguments&quot;, {}), &quot;resultat&quot;: texte})
-    return obs[::-1]</code></pre></div><div class="explication">Chaque appel d'outil avec son résultat. Si l'ensemble est trop long, ce sont les premiers résultats, les moins précis, qui sont raccourcis.</div></div><div class="morceau"><div class="lignes">lignes 242 à 247</div><div class="bloc"><pre><code>def faits_pour_diagnostic(enquete: dict, faits: dict) -&gt; dict:
+    return obs[::-1]</code></pre></div><div class="explication">Chaque appel d'outil avec son résultat. Si l'ensemble est trop long, ce sont les premiers résultats, les moins précis, qui sont raccourcis.</div></div><div class="morceau"><div class="lignes">lignes 276 à 281</div><div class="bloc"><pre><code>def faits_pour_diagnostic(enquete: dict, faits: dict) -&gt; dict:
     &quot;&quot;&quot;Ce que reçoit le diagnostic du TP1 : les observations de l&#x27;enquête à la place des faits choisis par le code.
     Le Deployment et les limites viennent toujours du code : les garde-fous s&#x27;en servent.&quot;&quot;&quot;
     cible = {k: faits[k] for k in (&quot;objet&quot;, &quot;nom&quot;, &quot;a_savoir&quot;) if faits.get(k)} or {&quot;pod&quot;: faits.get(&quot;pod&quot;)}
@@ -1058,7 +1125,7 @@ def incident(inc, modele: str):
     for lf in _clients.values():
         with contextlib.suppress(Exception):
             lf.shutdown()</code></pre></div><div class="explication">Les envois sont groupés. À l'arrêt du pod, on envoie ce qui attend encore.</div></div></div></details>
-<details class="fichier"><summary>agent/app/llm.py <span>— 211 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Demander un diagnostic au modèle et obtenir une réponse que le programme peut exploiter (du JSON), pas un texte libre.</p><div class="morceau"><div class="lignes">lignes 1 à 10</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.3 — demander un diagnostic structuré au modèle (Ollama).&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/llm.py <span>— 256 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Demander un diagnostic au modèle et obtenir une réponse que le programme peut exploiter (du JSON), pas un texte libre.</p><div class="morceau"><div class="lignes">lignes 1 à 11</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.3 — demander un diagnostic structuré au modèle (Ollama).&quot;&quot;&quot;
 import json
 import math
 import re
@@ -1067,7 +1134,8 @@ import time
 import httpx
 
 from . import config, runbooks as rag
-from .k8s import ACTIONS</code></pre></div><div class="explication"><code>httpx</code> envoie les requêtes HTTP vers Ollama. On importe <code>ACTIONS</code> depuis <code>k8s.py</code> pour que le prompt et la liste blanche ne puissent jamais diverger : ajouter une action dans <code>k8s.py</code> l'ajoute automatiquement au prompt.</div></div><div class="morceau"><div class="lignes">lignes 12 à 37</div><div class="bloc"><pre><code>SYSTEME = f&quot;&quot;&quot;Tu es un ingénieur SRE Kubernetes d&#x27;astreinte.
+from .k8s import ACTIONS
+from .optim import actif, allegement, gardes, mesures, routage, situer, sortie, souvenirs as memoire</code></pre></div><div class="explication"><code>httpx</code> envoie les requêtes HTTP vers Ollama. On importe <code>ACTIONS</code> depuis <code>k8s.py</code> pour que le prompt et la liste blanche ne puissent jamais diverger : ajouter une action dans <code>k8s.py</code> l'ajoute automatiquement au prompt.</div></div><div class="morceau"><div class="lignes">lignes 13 à 38</div><div class="bloc"><pre><code>SYSTEME = f&quot;&quot;&quot;Tu es un ingénieur SRE Kubernetes d&#x27;astreinte.
 On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQUEMENT en JSON :
 {{
   &quot;cause&quot;: &quot;la cause probable en une phrase, en français&quot;,
@@ -1092,19 +1160,31 @@ Règles :
   parametres = {{&quot;selecteur&quot;: {{&quot;clé&quot;: &quot;valeur&quot;}}}}, avec la clé du sélecteur actuel et la valeur LUE dans les labels des pods de la bonne application.
 - redemarrer : blocage temporaire sans changement de version.
 - aucune : erreur de configuration ou de code qu&#x27;aucune de ces actions ne corrige ; explique quoi corriger.
-&quot;&quot;&quot;</code></pre></div><div class="explication"><p>Le <b>prompt système</b> : il fixe le rôle, le format et les règles pour tous les appels. Points importants :</p><ul><li>C'est une f-string : <code>{list(ACTIONS)}</code> insère la liste des actions. Les accolades du JSON d'exemple sont doublées (<code>{{ }}</code>) pour ne pas être prises pour des variables.</li><li>Le format de réponse est imposé champ par champ : le code lira <code>cause</code>, <code>action</code> et <code>parametres</code>.</li><li>Une règle par action dit <i>quand</i> la choisir. Sans ces règles, un petit modèle propose « redémarrer » pour tout.</li><li>« Base-toi seulement sur les faits fournis » limite les hallucinations, mais ne les empêche pas. C'est pour ça que <code>valider</code> existe.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 40 à 44</div><div class="bloc"><pre><code>def prompt_systeme(consignes: str = &quot;&quot;) -&gt; str:
+&quot;&quot;&quot;</code></pre></div><div class="explication"><p>Le <b>prompt système</b> : il fixe le rôle, le format et les règles pour tous les appels. Points importants :</p><ul><li>C'est une f-string : <code>{list(ACTIONS)}</code> insère la liste des actions. Les accolades du JSON d'exemple sont doublées (<code>{{ }}</code>) pour ne pas être prises pour des variables.</li><li>Le format de réponse est imposé champ par champ : le code lira <code>cause</code>, <code>action</code> et <code>parametres</code>.</li><li>Une règle par action dit <i>quand</i> la choisir. Sans ces règles, un petit modèle propose « redémarrer » pour tout.</li><li>« Base-toi seulement sur les faits fournis » limite les hallucinations, mais ne les empêche pas. C'est pour ça que <code>valider</code> existe.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 41 à 45</div><div class="bloc"><pre><code>def prompt_systeme(consignes: str = &quot;&quot;) -&gt; str:
     &quot;&quot;&quot;Le prompt de base, suivi des consignes de l&#x27;équipe saisies dans la console.&quot;&quot;&quot;
     if not consignes.strip():
         return SYSTEME
-    return SYSTEME + &quot;\nConsignes de l&#x27;équipe (à appliquer en priorité : elles précisent les règles ci-dessus ; les garde-fous du code restent appliqués) :\n&quot; + consignes.strip()</code></pre></div><div class="explication">Assemble le prompt final : le prompt de base, puis les <b>consignes de l'équipe</b> saisies dans la console (partie 9). Sans consigne, le prompt de base est renvoyé tel quel. Les consignes sont ajoutées à la fin et non mélangées au texte de base : on peut ainsi les tester, les comparer et les retirer sans toucher au code. <code>strip()</code> retire les espaces et retours à la ligne en trop.</div></div><div class="morceau"><div class="lignes">lignes 47 à 100</div><div class="bloc"><pre><code>def _demande(messages: list[dict], modele: str, temperature: float) -&gt; str:
-    &quot;&quot;&quot;Un appel au moteur configuré (réglages en vigueur : format d&#x27;API, adresse, clé).&quot;&quot;&quot;
-    r = config.reglages()
-    if r[&quot;llm_api&quot;] == &quot;openai&quot;:
-        return demande_openai(messages, modele, temperature, r[&quot;llm_url&quot;], config.secret(&quot;llm_cle&quot;))
-    return demande_ollama(messages, modele, temperature, r[&quot;llm_url&quot;])
+    return SYSTEME + &quot;\nConsignes de l&#x27;équipe (à appliquer en priorité : elles précisent les règles ci-dessus ; les garde-fous du code restent appliqués) :\n&quot; + consignes.strip()</code></pre></div><div class="explication">Assemble le prompt final : le prompt de base, puis les <b>consignes de l'équipe</b> saisies dans la console (partie 9). Sans consigne, le prompt de base est renvoyé tel quel. Les consignes sont ajoutées à la fin et non mélangées au texte de base : on peut ainsi les tester, les comparer et les retirer sans toucher au code. <code>strip()</code> retire les espaces et retours à la ligne en trop.</div></div><div class="morceau"><div class="lignes">lignes 48 à 130</div><div class="bloc"><pre><code>def _demande(messages: list[dict], modele: str, temperature: float) -&gt; str:
+    &quot;&quot;&quot;L&#x27;appel du diagnostic : au bon modèle (TP7, routage), avec un schéma de réponse (TP7, sortie).&quot;&quot;&quot;
+    return demander(messages, routage.modele(modele), temperature, sortie.SCHEMA if actif(&quot;sortie&quot;) else None)
 
 
-def demande_ollama(messages: list[dict], modele: str, temperature: float, url: str) -&gt; str:
+def demander(messages: list[dict], modele: str, temperature: float, schema: dict | None = None) -&gt; str:
+    &quot;&quot;&quot;Un appel au moteur configuré (réglages en vigueur : format d&#x27;API, adresse, clé), compté dans tous les cas (TP7, mesures).&quot;&quot;&quot;
+    r, usage, debut = config.reglages(), {}, time.time()
+    try:
+        if r[&quot;llm_api&quot;] == &quot;openai&quot;:
+            texte = demande_openai(messages, modele, temperature, r[&quot;llm_url&quot;], config.secret(&quot;llm_cle&quot;), schema, usage)
+        else:
+            texte = demande_ollama(messages, modele, temperature, r[&quot;llm_url&quot;], schema, usage)
+    except Exception as e:
+        mesures.appel(modele, duree=time.time() - debut, resultat=type(e).__name__)
+        raise
+    mesures.appel(usage.pop(&quot;modele&quot;, &quot;&quot;) or modele, duree=time.time() - debut, **usage)      # le modèle qui a VRAIMENT répondu, secours compris
+    return texte
+
+
+def demande_ollama(messages: list[dict], modele: str, temperature: float, url: str, schema: dict | None = None, usage: dict | None = None) -&gt; str:
     options = {&quot;temperature&quot;: temperature}
     if sum(len(m[&quot;content&quot;]) for m in messages) &gt; 9000 or config.reglages()[&quot;mcp_actif&quot;]:
         # au-delà de son contexte (souvent 4096 tokens par défaut), Ollama coupe le message sans prévenir ;
@@ -1112,11 +1192,25 @@ def demande_ollama(messages: list[dict], modele: str, temperature: float, url: s
         options[&quot;num_ctx&quot;] = 8192
     r = httpx.post(
         f&quot;{url.rstrip(&#x27;/&#x27;)}/api/chat&quot;,
-        json={&quot;model&quot;: modele, &quot;messages&quot;: messages, &quot;stream&quot;: False, &quot;format&quot;: &quot;json&quot;, &quot;options&quot;: options},
+        json={&quot;model&quot;: modele, &quot;messages&quot;: messages, &quot;stream&quot;: False, &quot;format&quot;: schema or &quot;json&quot;, &quot;options&quot;: options},
         timeout=config.OLLAMA_TIMEOUT_S,
     )
     r.raise_for_status()
-    return r.json()[&quot;message&quot;][&quot;content&quot;]
+    d = r.json()
+    if usage is not None:
+        usage.update(entree=d.get(&quot;prompt_eval_count&quot;, 0), sortie=d.get(&quot;eval_count&quot;, 0))
+    return d[&quot;message&quot;][&quot;content&quot;]
+
+
+def _relever(usage: dict | None, r) -&gt; None:
+    &quot;&quot;&quot;Tokens et coût d&#x27;une réponse au format OpenAI. Le coût vient de l&#x27;en-tête de la passerelle LiteLLM ; sans elle, il reste à zéro.&quot;&quot;&quot;
+    u = r.json().get(&quot;usage&quot;) or {}
+    if usage is not None:
+        for cle, plus in ((&quot;entree&quot;, u.get(&quot;prompt_tokens&quot;)), (&quot;sortie&quot;, u.get(&quot;completion_tokens&quot;)),
+                          (&quot;cache&quot;, (u.get(&quot;prompt_tokens_details&quot;) or {}).get(&quot;cached_tokens&quot;)),
+                          (&quot;cout&quot;, float(getattr(r, &quot;headers&quot;, {}).get(&quot;x-litellm-response-cost&quot;) or 0))):
+            usage[cle] = usage.get(cle, 0) + (plus or 0)
+        usage[&quot;modele&quot;] = getattr(r, &quot;headers&quot;, {}).get(&quot;x-litellm-model-name&quot;) or &quot;&quot;
 
 
 def options_raisonnement(modele: str) -&gt; dict:
@@ -1125,14 +1219,15 @@ def options_raisonnement(modele: str) -&gt; dict:
     return {&quot;reasoning_effort&quot;: &quot;none&quot;} if re.search(r&quot;(^|/)gpt-(5\.6|6)&quot;, modele) else {}
 
 
-def demande_openai(messages: list[dict], modele: str, temperature: float, url: str, cle: str = &quot;&quot;) -&gt; str:
+def demande_openai(messages: list[dict], modele: str, temperature: float, url: str, cle: str = &quot;&quot;, schema: dict | None = None, usage: dict | None = None) -&gt; str:
     &quot;&quot;&quot;Même demande au format OpenAI : quatre différences seulement (adresse, format JSON, température, réponse).&quot;&quot;&quot;
     entetes = {&quot;Authorization&quot;: f&quot;Bearer {cle}&quot;} if cle else {}
 
     def appel(mode_json: bool):
         corps = {&quot;model&quot;: modele, &quot;messages&quot;: messages, &quot;temperature&quot;: temperature, **options_raisonnement(modele)}
         if mode_json:
-            corps[&quot;response_format&quot;] = {&quot;type&quot;: &quot;json_object&quot;}
+            corps[&quot;response_format&quot;] = ({&quot;type&quot;: &quot;json_schema&quot;, &quot;json_schema&quot;: {&quot;name&quot;: &quot;reponse&quot;, &quot;strict&quot;: True, &quot;schema&quot;: schema}} if schema
+                                        else {&quot;type&quot;: &quot;json_object&quot;})
         return httpx.post(f&quot;{url.rstrip(&#x27;/&#x27;)}/v1/chat/completions&quot;, headers=entetes, json=corps,
                           timeout=config.OLLAMA_TIMEOUT_S)
 
@@ -1142,19 +1237,21 @@ def demande_openai(messages: list[dict], modele: str, temperature: float, url: s
         # certains moteurs ou modèles refusent le mode JSON : le prompt l&#x27;exige déjà, la réponse est vérifiée ensuite
         mode_json, r = False, appel(False)
     r.raise_for_status()
+    _relever(usage, r)
     texte = sans_raisonnement(r.json()[&quot;choices&quot;][0][&quot;message&quot;][&quot;content&quot;] or &quot;&quot;)
-    if mode_json and not _json_valide(texte):
+    if mode_json and not schema and not _json_valide(texte):
         # gpt-oss sur Bedrock : avec le mode JSON, le modèle raisonne puis rend parfois un objet cassé ({&quot;{&quot;}) ;
         # sans l&#x27;option, il écrit le JSON demandé par le prompt. Mettre LLM_FORMAT_JSON=non évite ce second appel.
         r = appel(False)
         r.raise_for_status()
+        _relever(usage, r)
         texte = sans_raisonnement(r.json()[&quot;choices&quot;][0][&quot;message&quot;][&quot;content&quot;] or &quot;&quot;)
-    return texte</code></pre></div><div class="explication"><p><code>_demande</code> choisit le format d'après les réglages en vigueur, puis appelle <code>demande_ollama</code> ou <code>demande_openai</code> (comparées à l'exercice 8.6). L'appel à l'API <code>/api/chat</code> d'Ollama :</p><ul><li><code>"stream": False</code> : on veut la réponse entière d'un coup, pas mot par mot.</li><li><code>"format": "json"</code> : Ollama contraint la génération pour que la sortie soit du JSON valide.</li><li>Le modèle et la température sont des paramètres de la fonction : ils viennent des réglages en vigueur, ou du bac à sable de la console qui teste un brouillon.</li><li><code>"temperature": 0.1</code> (valeur par défaut) : presque pas de hasard. Pour un diagnostic, on veut la réponse la plus probable et la même à chaque fois.</li><li><code>raise_for_status()</code> lève une erreur si Ollama répond 404 (modèle absent) ou 500.</li></ul><p>La réponse d'Ollama ressemble à <code>{"message": {"role": "assistant", "content": "{...}"}}</code> : le JSON du diagnostic est une chaîne dans <code>content</code>. <code>options_raisonnement</code> règle un cas propre à OpenAI : GPT-5.6 et GPT-6 raisonnent par défaut et refusent alors la température et les outils sur cette API.</p></div></div><div class="morceau"><div class="lignes">lignes 103 à 108</div><div class="bloc"><pre><code>def _json_valide(texte: str) -&gt; bool:
+    return texte</code></pre></div><div class="explication"><p><code>_demande</code> choisit le format d'après les réglages en vigueur, puis appelle <code>demande_ollama</code> ou <code>demande_openai</code> (comparées à l'exercice 8.6). L'appel à l'API <code>/api/chat</code> d'Ollama :</p><ul><li><code>"stream": False</code> : on veut la réponse entière d'un coup, pas mot par mot.</li><li><code>"format": "json"</code> : Ollama contraint la génération pour que la sortie soit du JSON valide.</li><li>Le modèle et la température sont des paramètres de la fonction : ils viennent des réglages en vigueur, ou du bac à sable de la console qui teste un brouillon.</li><li><code>"temperature": 0.1</code> (valeur par défaut) : presque pas de hasard. Pour un diagnostic, on veut la réponse la plus probable et la même à chaque fois.</li><li><code>raise_for_status()</code> lève une erreur si Ollama répond 404 (modèle absent) ou 500.</li></ul><p>La réponse d'Ollama ressemble à <code>{"message": {"role": "assistant", "content": "{...}"}}</code> : le JSON du diagnostic est une chaîne dans <code>content</code>. <code>options_raisonnement</code> règle un cas propre à OpenAI : GPT-5.6 et GPT-6 raisonnent par défaut et refusent alors la température et les outils sur cette API.</p></div></div><div class="morceau"><div class="lignes">lignes 133 à 138</div><div class="bloc"><pre><code>def _json_valide(texte: str) -&gt; bool:
     try:
         d = json.loads(texte)
     except ValueError:
         return False
-    return isinstance(d, dict) and &quot;cause&quot; in d and &quot;action&quot; in d</code></pre></div><div class="explication"><p>Petit test utilisé par <code>demande_openai</code> : la réponse est-elle un objet JSON avec <code>cause</code> et <code>action</code> ? Avec le mode JSON (<code>response_format</code>), le modèle gpt-oss de Bedrock raisonne puis rend parfois un objet cassé comme <code>{"{"}</code> ; dans ce cas, <code>demande_openai</code> relance une fois sans l'option. La variable <code>LLM_FORMAT_JSON=non</code> supprime d'emblée l'option et économise cet appel.</p></div></div><div class="morceau"><div class="lignes">lignes 111 à 125</div><div class="bloc"><pre><code>def sans_raisonnement(texte: str) -&gt; str:
+    return isinstance(d, dict) and &quot;cause&quot; in d and &quot;action&quot; in d</code></pre></div><div class="explication"><p>Petit test utilisé par <code>demande_openai</code> : la réponse est-elle un objet JSON avec <code>cause</code> et <code>action</code> ? Avec le mode JSON (<code>response_format</code>), le modèle gpt-oss de Bedrock raisonne puis rend parfois un objet cassé comme <code>{"{"}</code> ; dans ce cas, <code>demande_openai</code> relance une fois sans l'option. La variable <code>LLM_FORMAT_JSON=non</code> supprime d'emblée l'option et économise cet appel.</p></div></div><div class="morceau"><div class="lignes">lignes 141 à 155</div><div class="bloc"><pre><code>def sans_raisonnement(texte: str) -&gt; str:
     &quot;&quot;&quot;Les modèles qui « raisonnent » (gpt-oss sur Bedrock, DeepSeek…) placent leur réflexion dans le contenu,
     entre balises &lt;reasoning&gt; ou &lt;think&gt;. On la retire, puis on garde le dernier objet JSON s&#x27;il reste du texte autour.&quot;&quot;&quot;
     texte = re.sub(r&quot;&lt;(reasoning|think)&gt;.*?&lt;/\1&gt;&quot;, &quot;&quot;, texte, flags=re.S).strip()
@@ -1168,7 +1265,7 @@ def demande_openai(messages: list[dict], modele: str, temperature: float, url: s
         profondeur += {&quot;}&quot;: 1, &quot;{&quot;: -1}.get(texte[i], 0)
         if profondeur == 0:
             return texte[i:fin + 1]
-    return texte</code></pre></div><div class="explication"><p>Certains modèles « raisonnent » avant de répondre et renvoient cette réflexion dans le contenu, entre balises <code>&lt;reasoning&gt;</code> (gpt-oss sur Amazon Bedrock) ou <code>&lt;think&gt;</code> (DeepSeek). Sans traitement, <code>json.loads</code> échouerait et l'agent enverrait « analyse impossible ».</p><ol><li><code>re.sub</code> supprime chaque bloc ; <code>\1</code> exige la même balise à la fermeture, et <code>re.S</code> laisse <code>.</code> traverser les retours à la ligne.</li><li>Si le texte restant est déjà un objet JSON, on le rend tel quel.</li><li>Sinon, on part de la dernière accolade fermante et on remonte en comptant les accolades jusqu'à l'ouvrante qui l'équilibre : on garde ainsi le dernier objet JSON complet, même s'il en contient d'autres (<code>parametres</code>).</li></ol><p>La vérification reste celle de <code>diagnostiquer</code> : ce nettoyage ne transforme jamais une mauvaise réponse en bonne.</p></div></div><div class="morceau"><div class="lignes">lignes 128 à 143</div><div class="bloc"><pre><code>def _mi(valeur) -&gt; float | None:
+    return texte</code></pre></div><div class="explication"><p>Certains modèles « raisonnent » avant de répondre et renvoient cette réflexion dans le contenu, entre balises <code>&lt;reasoning&gt;</code> (gpt-oss sur Amazon Bedrock) ou <code>&lt;think&gt;</code> (DeepSeek). Sans traitement, <code>json.loads</code> échouerait et l'agent enverrait « analyse impossible ».</p><ol><li><code>re.sub</code> supprime chaque bloc ; <code>\1</code> exige la même balise à la fermeture, et <code>re.S</code> laisse <code>.</code> traverser les retours à la ligne.</li><li>Si le texte restant est déjà un objet JSON, on le rend tel quel.</li><li>Sinon, on part de la dernière accolade fermante et on remonte en comptant les accolades jusqu'à l'ouvrante qui l'équilibre : on garde ainsi le dernier objet JSON complet, même s'il en contient d'autres (<code>parametres</code>).</li></ol><p>La vérification reste celle de <code>diagnostiquer</code> : ce nettoyage ne transforme jamais une mauvaise réponse en bonne.</p></div></div><div class="morceau"><div class="lignes">lignes 158 à 173</div><div class="bloc"><pre><code>def _mi(valeur) -&gt; float | None:
     &quot;&quot;&quot;« 64M », « 64Mi », « 1Gi » → nombre de Mi (None si illisible).&quot;&quot;&quot;
     m = re.match(r&quot;\s*(\d+(?:[.,]\d+)?)\s*([MG])&quot;, str(valeur or &quot;&quot;), re.I)
     return float(m.group(1).replace(&quot;,&quot;, &quot;.&quot;)) * (1024 if m.group(2).upper() == &quot;G&quot; else 1) if m else None
@@ -1183,13 +1280,13 @@ def ecart_memoire(d: dict) -&gt; str:
     attendu = math.ceil(besoin * 1.25)
     if attendu &lt;= memoire &lt;= attendu * 1.2:
         return &quot;&quot;
-    return f&quot;memoire {p[&#x27;memoire&#x27;]} ne suit pas la règle : besoin {p[&#x27;besoin&#x27;]} plus un quart = {attendu}Mi&quot;</code></pre></div><div class="explication">Un modèle de langage calcule mal, et une addition se vérifie : on la refait en code. Le modèle donne le <code>besoin</code> qu'il a lu et la <code>memoire</code> qu'il propose ; <code>ecart_memoire</code> compare avec « besoin plus un quart ». S'il y a un écart, <code>diagnostiquer</code> le renvoie une fois au modèle, qui corrige lui-même.</div></div><div class="morceau"><div class="lignes">lignes 146 à 151</div><div class="bloc"><pre><code>def oubli_selecteur(d: dict, faits: dict) -&gt; str:
+    return f&quot;memoire {p[&#x27;memoire&#x27;]} ne suit pas la règle : besoin {p[&#x27;besoin&#x27;]} plus un quart = {attendu}Mi&quot;</code></pre></div><div class="explication">Un modèle de langage calcule mal, et une addition se vérifie : on la refait en code. Le modèle donne le <code>besoin</code> qu'il a lu et la <code>memoire</code> qu'il propose ; <code>ecart_memoire</code> compare avec « besoin plus un quart ». S'il y a un écart, <code>diagnostiquer</code> le renvoie une fois au modèle, qui corrige lui-même.</div></div><div class="morceau"><div class="lignes">lignes 176 à 181</div><div class="bloc"><pre><code>def oubli_selecteur(d: dict, faits: dict) -&gt; str:
     &quot;&quot;&quot;Le modèle voit que le sélecteur est faux, mais répond « aucune » : on lui rappelle une fois que l&#x27;action existe. Il reste libre de confirmer.&quot;&quot;&quot;
     if faits.get(&quot;objet&quot;) != &quot;Service&quot; or d.get(&quot;action&quot;) != &quot;aucune&quot; or not re.search(r&quot;s[ée]lect|label&quot;, f&quot;{d[&#x27;cause&#x27;]} {d.get(&#x27;explication&#x27;)}&quot;, re.I):
         return &quot;&quot;
     return (&quot;tu décris un problème de sélecteur, et l&#x27;action corriger_selecteur existe. Compare le sélecteur du Service aux labels des pods : si une valeur est mal écrite, &quot;
-            &#x27;choisis corriger_selecteur avec parametres = {&quot;selecteur&quot;: {&quot;clé&quot;: &quot;valeur des pods&quot;}}. Sinon, garde « aucune »&#x27;)</code></pre></div><div class="explication"><p>Un petit modèle voit souvent la faute dans le sélecteur, puis répond quand même <code>aucune</code>. Cette fonction lui rappelle <b>une fois</b> que l'action existe. Elle ne donne pas la valeur : c'est au modèle de la lire dans les labels des pods. S'il répond encore <code>aucune</code>, on respecte son choix.</p></div></div><div class="morceau"><div class="lignes">lignes 154 à 211</div><div class="bloc"><pre><code>def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
-                  demande=None, runbooks: list[dict] | None = None) -&gt; dict:
+            &#x27;choisis corriger_selecteur avec parametres = {&quot;selecteur&quot;: {&quot;clé&quot;: &quot;valeur des pods&quot;}}. Sinon, garde « aucune »&#x27;)</code></pre></div><div class="explication"><p>Un petit modèle voit souvent la faute dans le sélecteur, puis répond quand même <code>aucune</code>. Cette fonction lui rappelle <b>une fois</b> que l'action existe. Elle ne donne pas la valeur : c'est au modèle de la lire dans les labels des pods. S'il répond encore <code>aucune</code>, on respecte son choix.</p></div></div><div class="morceau"><div class="lignes">lignes 184 à 256</div><div class="bloc"><pre><code>def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
+                  demande=None, runbooks: list[dict] | None = None, souvenirs: list[dict] | None = None, rappel: str = &quot;&quot;) -&gt; dict:
     &quot;&quot;&quot;Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n&#x27;est pas exploitable.
 
     reglages : modèle, température et consignes ; par défaut ceux en vigueur (config.reglages()).
@@ -1197,18 +1294,30 @@ def ecart_memoire(d: dict) -&gt; str:
     trace : si fourni, reçoit le prompt, les réponses brutes du modèle et la durée (fiche incident de la console).
     demande : fonction d&#x27;appel au modèle (par défaut _demande) ; le banc de test de la console en passe une autre.
     runbooks : extraits trouvés par le RAG (TP3), ajoutés après les faits ; le modèle doit citer celui qu&#x27;il suit.
+    souvenirs : incidents passés sur la même cible (TP7). rappel : pourquoi on redemande, quand un modèle plus fort prend la suite (TP7).
     &quot;&quot;&quot;
     r = reglages or config.reglages()
     faits = {**faits, &quot;memoire_max_autorisee&quot;: f&quot;{r.get(&#x27;memoire_max_mi&#x27;) or config.reglages()[&#x27;memoire_max_mi&#x27;]}Mi&quot;}
+    situer(etape=&quot;diagnostic&quot;)
+    if actif(&quot;gardes&quot;):
+        faits, retirees = gardes.nettoyer(faits)
+        if retirees and trace is not None:
+            trace[&quot;lignes_retirees&quot;] = retirees
+    if actif(&quot;compression&quot;):
+        faits = allegement.plafonner(allegement.alleger(faits))
     messages = [
-        {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: prompt_systeme(r.get(&quot;consignes&quot;, &quot;&quot;))},
+        {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: prompt_systeme(r.get(&quot;consignes&quot;, &quot;&quot;)) + (sortie.CONSIGNE if actif(&quot;sortie&quot;) else &quot;&quot;)},
         {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;ALERTE:\n&quot; + json.dumps(alerte, ensure_ascii=False)
-            + &quot;\n\nFAITS:\n&quot; + json.dumps(faits, ensure_ascii=False, default=str)},
+            + &quot;\n\nFAITS:\n&quot; + json.dumps(faits, ensure_ascii=False, default=str, separators=(&quot;,&quot;, &quot;:&quot;) if actif(&quot;compression&quot;) else None)},
     ]
     appeler = demande or _demande
     debut = time.time()
     if runbooks:
         messages[1][&quot;content&quot;] += &quot;\n\n&quot; + rag.pour_le_prompt(runbooks)
+    if souvenirs:
+        messages[1][&quot;content&quot;] += &quot;\n\n&quot; + memoire.pour_le_prompt(souvenirs)
+    if rappel:
+        messages[1][&quot;content&quot;] += f&quot;\n\nUN PREMIER DIAGNOSTIC N&#x27;A PAS SUFFI : {rappel}. Reprends les FAITS depuis le début.&quot;
     if r.get(&quot;consignes&quot;, &quot;&quot;).strip():
         # rappel en fin de message : un petit modèle (7B) suit mieux ce qu&#x27;il lit en dernier qu&#x27;une fin de prompt système
         messages[1][&quot;content&quot;] += &quot;\n\nCONSIGNES DE L&#x27;ÉQUIPE (à appliquer, elles priment sur les valeurs par défaut) :\n&quot; + r[&quot;consignes&quot;].strip()
@@ -1219,6 +1328,7 @@ def ecart_memoire(d: dict) -&gt; str:
     derniere_erreur, a_corriger = &quot;&quot;, None
     for _ in range(2):
         texte = appeler(messages, r[&quot;modele&quot;], float(r[&quot;temperature&quot;]))
+        situer(niveau=&quot;fort&quot;)                 # si cette réponse ne convient pas, la suivante viendra du modèle fort (sans effet sans routage)
         if trace is not None:
             trace[&quot;reponses&quot;].append(texte)
             trace[&quot;duree_s&quot;] = round(time.time() - debut, 2)
@@ -1226,6 +1336,8 @@ def ecart_memoire(d: dict) -&gt; str:
             d = json.loads(texte)
             if not isinstance(d, dict) or &quot;cause&quot; not in d or &quot;action&quot; not in d:
                 raise ValueError(&quot;champs cause/action absents&quot;)
+            if actif(&quot;sortie&quot;):
+                d = sortie.reconstruire(d)
             d.setdefault(&quot;parametres&quot;, {})
             d.setdefault(&quot;explication&quot;, &quot;&quot;)
             d.setdefault(&quot;commande_manuelle&quot;, &quot;&quot;)
@@ -1342,41 +1454,51 @@ def incident_resolu(inc: Incident) -&gt; None:
         f&quot;&lt;p&gt;&lt;b&gt;Cause retenue :&lt;/b&gt; {_e(inc.diagnostic.get(&#x27;cause&#x27;, &#x27;?&#x27;))}&lt;/p&gt;&quot;
         f&quot;&lt;p&gt;&lt;b&gt;Action :&lt;/b&gt; {_e(action)}&lt;/p&gt;&quot;,
     )</code></pre></div><div class="explication">Les trois autres emails. <code>analyse_impossible</code> garantit que l'astreinte est prévenue même si Ollama est en panne : l'IA est une aide, pas un point de défaillance de l'alerte. <code>incident_resolu</code> calcule la durée entre <code>debut</code> et <code>fin</code>, et rappelle la cause et l'action. <code>inc.action_appliquee or "aucune action de l'agent"</code> utilise le fait qu'une chaîne vide vaut « faux » en Python.</div></div></div></details>
-<details class="fichier"><summary>agent/app/main.py <span>— 412 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Le chef d'orchestre : l'application web FastAPI. Elle reçoit les alertes, enchaîne collecte → diagnostic → vérification → email, gère le clic « Appliquer » et la résolution. Les autres fichiers font le travail ; celui-ci décide de l'ordre.</p><div class="morceau"><div class="lignes">lignes 1 à 17</div><div class="bloc"><pre><code>&quot;&quot;&quot;Agent IA d&#x27;incidents Kubernetes : webhook Alertmanager → diagnostic → email → validation → résolution.&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/main.py <span>— 536 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Le chef d'orchestre : l'application web FastAPI. Elle reçoit les alertes, enchaîne collecte → diagnostic → vérification → email, gère le clic « Appliquer » et la résolution. Les autres fichiers font le travail ; celui-ci décide de l'ordre.</p><div class="morceau"><div class="lignes">lignes 1 à 21</div><div class="bloc"><pre><code>&quot;&quot;&quot;Agent IA d&#x27;incidents Kubernetes : webhook Alertmanager → diagnostic → email → validation → résolution.&quot;&quot;&quot;
 import hmac
+import contextvars
 import html
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
 from dataclasses import asdict
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
-from . import config, enquete, k8s, llm, mail, runbooks, store, suivi
+from . import config, enquete, k8s, llm, mail, optim, runbooks, store, suivi
+from .optim import base, cache, file, gardes, mesures, page, rag_plus, routage, souvenirs
 
 logging.basicConfig(level=logging.INFO, format=&quot;%(asctime)s %(levelname)s %(message)s&quot;)
-log = logging.getLogger(&quot;agent&quot;)</code></pre></div><div class="explication"><code>logging.basicConfig</code> règle le format des journaux (date, niveau, message), visibles avec <code>kubectl logs</code>. <code>%s</code> dans <code>log.info("... %s", valeur)</code> est remplacé par la valeur : on préfère cette forme aux f-strings dans les logs, car le texte n'est fabriqué que si le message est effectivement écrit.</div></div><div class="morceau"><div class="lignes">lignes 20 à 29</div><div class="bloc"><pre><code>@asynccontextmanager
+log = logging.getLogger(&quot;agent&quot;)</code></pre></div><div class="explication"><code>logging.basicConfig</code> règle le format des journaux (date, niveau, message), visibles avec <code>kubectl logs</code>. <code>%s</code> dans <code>log.info("... %s", valeur)</code> est remplacé par la valeur : on préfère cette forme aux f-strings dans les logs, car le texte n'est fabriqué que si le message est effectivement écrit.</div></div><div class="morceau"><div class="lignes">lignes 22 à 22</div><div class="bloc"><pre><code>DEMARRAGE = time.time()</code></pre></div><div class="explication">L'heure de démarrage de ce pod. Une analyse commencée avant est perdue si l'agent a redémarré : <code>recevoir</code> la relance au lieu de l'ignorer pour toujours.</div></div><div class="morceau"><div class="lignes">lignes 25 à 40</div><div class="bloc"><pre><code>@asynccontextmanager
 async def cycle_de_vie(_app):
     k8s.connecter()
     r = config.reglages()
-    log.info(&quot;agent prêt — modèle %s sur %s (API %s)&quot;, r[&quot;modele&quot;], r[&quot;llm_url&quot;], r[&quot;llm_api&quot;])
+    base.preparer()
+    if n := store.migrer():
+        log.info(&quot;%d incident(s) recopié(s) de SQLite vers PostgreSQL&quot;, n)
+    if optim.actif(&quot;file&quot;):
+        file.demarrer(analyser)
+    log.info(&quot;agent prêt — modèle %s sur %s (API %s) — optimisations : %s&quot;, r[&quot;modele&quot;], r[&quot;llm_url&quot;], r[&quot;llm_api&quot;], &quot;, &quot;.join(sorted(optim.actives())) or &quot;aucune&quot;)
     yield
+    file.arreter()
     suivi.fermer()
 
 
-app = FastAPI(title=&quot;Agent IA incidents Kubernetes&quot;, lifespan=cycle_de_vie)</code></pre></div><div class="explication"><code>cycle_de_vie</code> s'exécute au démarrage de l'application : tout ce qui est avant <code>yield</code> au démarrage, tout ce qui serait après à l'arrêt. On s'y connecte à Kubernetes une seule fois. <code>app = FastAPI(...)</code> crée l'application ; c'est elle que lance la commande <code>uvicorn app.main:app</code> du Dockerfile (fichier <code>app/main.py</code>, variable <code>app</code>).</div></div><div class="morceau"><div class="lignes">lignes 32 à 34</div><div class="bloc"><pre><code>@app.get(&quot;/sante&quot;)
+app = FastAPI(title=&quot;Agent IA incidents Kubernetes&quot;, lifespan=cycle_de_vie)</code></pre></div><div class="explication"><code>cycle_de_vie</code> s'exécute au démarrage de l'application : tout ce qui est avant <code>yield</code> au démarrage, tout ce qui serait après à l'arrêt. On s'y connecte à Kubernetes une seule fois. <code>app = FastAPI(...)</code> crée l'application ; c'est elle que lance la commande <code>uvicorn app.main:app</code> du Dockerfile (fichier <code>app/main.py</code>, variable <code>app</code>).</div></div><div class="morceau"><div class="lignes">lignes 43 à 45</div><div class="bloc"><pre><code>@app.get(&quot;/sante&quot;)
 def sante() -&gt; dict:
-    return {&quot;ok&quot;: True}</code></pre></div><div class="explication">Une route minimale pour la <code>readinessProbe</code> du Deployment : tant qu'elle ne répond pas 200, Kubernetes n'envoie pas de trafic au pod.</div></div><div class="morceau"><div class="lignes">lignes 41 à 48</div><div class="bloc"><pre><code>OBJETS = {&quot;Service&quot;: &quot;service&quot;, &quot;Certificat&quot;: &quot;service&quot;, &quot;Node&quot;: &quot;node&quot;, &quot;PersistentVolumeClaim&quot;: &quot;persistentvolumeclaim&quot;,
+    return {&quot;ok&quot;: True}</code></pre></div><div class="explication">Une route minimale pour la <code>readinessProbe</code> du Deployment : tant qu'elle ne répond pas 200, Kubernetes n'envoie pas de trafic au pod.</div></div><div class="morceau"><div class="lignes">lignes 52 à 59</div><div class="bloc"><pre><code>OBJETS = {&quot;Service&quot;: &quot;service&quot;, &quot;Certificat&quot;: &quot;service&quot;, &quot;Node&quot;: &quot;node&quot;, &quot;PersistentVolumeClaim&quot;: &quot;persistentvolumeclaim&quot;,
           &quot;Deployment&quot;: &quot;deployment&quot;, &quot;Job&quot;: &quot;job_name&quot;, &quot;CronJob&quot;: &quot;cronjob&quot;}
 
 
 def objet_en_cause(etiquettes: dict) -&gt; tuple[str, str]:
     &quot;&quot;&quot;(type, nom) de l&#x27;objet dont parle l&#x27;alerte.&quot;&quot;&quot;
     objet = etiquettes.get(&quot;objet&quot;, &quot;&quot;)
-    return (objet, etiquettes.get(OBJETS[objet], &quot;&quot;)) if objet in OBJETS else (&quot;Pod&quot;, etiquettes.get(&quot;pod&quot;, &quot;&quot;))</code></pre></div><div class="explication">De quoi parle l'alerte ? D'un pod par défaut. Si la règle porte le label <code>objet</code> (TP2, partie 3.4), on prend le nom dans le label correspondant. On ne devine pas ce type : les métriques de <code>kube-state-metrics</code> portent toutes un label <code>service</code> ou <code>node</code> qui désigne <code>kube-state-metrics</code> lui-même.</div></div><div class="morceau"><div class="lignes">lignes 51 à 73</div><div class="bloc"><pre><code>@app.post(&quot;/alertmanager&quot;)
+    return (objet, etiquettes.get(OBJETS[objet], &quot;&quot;)) if objet in OBJETS else (&quot;Pod&quot;, etiquettes.get(&quot;pod&quot;, &quot;&quot;))</code></pre></div><div class="explication">De quoi parle l'alerte ? D'un pod par défaut. Si la règle porte le label <code>objet</code> (TP2, partie 3.4), on prend le nom dans le label correspondant. On ne devine pas ce type : les métriques de <code>kube-state-metrics</code> portent toutes un label <code>service</code> ou <code>node</code> qui désigne <code>kube-state-metrics</code> lui-même.</div></div><div class="morceau"><div class="lignes">lignes 62 à 89</div><div class="bloc"><pre><code>@app.post(&quot;/alertmanager&quot;)
 def recevoir(paquet: dict, taches: BackgroundTasks) -&gt; dict:
     &quot;&quot;&quot;Alertmanager envoie un paquet d&#x27;alertes (status firing ou resolved).&quot;&quot;&quot;
     for alerte in paquet.get(&quot;alerts&quot;, []):
@@ -1390,15 +1512,20 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -&gt; dict:
             log.info(&quot;alerte %s ignorée : pas de pod, ni d&#x27;objet connu&quot;, etiquettes.get(&quot;alertname&quot;))
             continue
         connu = store.lire(empreinte)
-        if connu and connu.etat != &quot;resolu&quot;:
+        # une analyse commencée avant le démarrage de ce pod, et sans file, est perdue : on la refait au lieu de l&#x27;ignorer pour toujours
+        perdue = connu and connu.etat == &quot;en_analyse&quot; and connu.debut &lt; DEMARRAGE and not optim.actif(&quot;file&quot;)
+        if connu and connu.etat != &quot;resolu&quot; and not perdue:
             continue  # déjà en cours : Alertmanager renvoie les alertes actives régulièrement
         inc = store.Incident(empreinte=empreinte, alerte=etiquettes.get(&quot;alertname&quot;, &quot;?&quot;),
                              namespace=&quot;&quot; if objet == &quot;Node&quot; else etiquettes[&quot;namespace&quot;], pod=nom, objet=objet)
         inc.noter(&quot;alerte_recue&quot;, f&quot;{inc.alerte} sur {inc.cible}&quot;)
         store.sauver(inc)
         log.info(&quot;nouvel incident %s %s&quot;, inc.alerte, inc.cible)
-        taches.add_task(analyser, empreinte, alerte)
-    return {&quot;recu&quot;: len(paquet.get(&quot;alerts&quot;, []))}</code></pre></div><div class="explication"><p>Le point d'entrée des alertes. FastAPI convertit automatiquement le JSON reçu en dictionnaire <code>paquet</code>, et fournit <code>taches</code>, un objet qui exécute des fonctions <b>après</b> avoir répondu.</p><ol><li>Une boucle sur les alertes du paquet. Alertmanager peut en grouper plusieurs.</li><li><b>Empreinte</b> : l'identifiant stable de l'alerte, fourni par Alertmanager. Elle devient la clé de l'incident.</li><li><code>resolved</code> → on programme <code>resoudre</code> et on passe à l'alerte suivante (<code>continue</code>).</li><li>Pas de label <code>pod</code> → l'agent ne sait pas quoi analyser ; on journalise et on ignore.</li><li><b>Dédoublonnage</b> : si un incident non résolu existe déjà pour cette empreinte, on ignore. Alertmanager renvoie les alertes actives toutes les 30 s. Si l'ancien incident est résolu, la panne est revenue : on en crée un nouveau.</li><li>On crée et on enregistre l'incident <i>avant</i> l'analyse : si une deuxième notification arrive pendant les 30 secondes de réflexion du modèle, elle est déjà dédoublonnée.</li><li><code>taches.add_task(analyser, ...)</code> : l'analyse partira après la réponse. Alertmanager reçoit tout de suite <code>{"recu": 1}</code> ; s'il attendait 30 secondes, il considérerait l'envoi en échec et recommencerait.</li></ol></div></div><div class="morceau"><div class="lignes">lignes 78 à 89</div><div class="bloc"><pre><code>LIBELLES_EMAILS = {&quot;incident_ouvert&quot;: &quot;[INCIDENT] diagnostic et lien d&#x27;approbation&quot;, &quot;analyse_impossible&quot;: &quot;[INCIDENT] analyse impossible&quot;,
+        if optim.actif(&quot;file&quot;):
+            file.ajouter(empreinte, alerte)
+        else:
+            taches.add_task(analyser, empreinte, alerte)
+    return {&quot;recu&quot;: len(paquet.get(&quot;alerts&quot;, []))}</code></pre></div><div class="explication"><p>Le point d'entrée des alertes. FastAPI convertit automatiquement le JSON reçu en dictionnaire <code>paquet</code>, et fournit <code>taches</code>, un objet qui exécute des fonctions <b>après</b> avoir répondu.</p><ol><li>Une boucle sur les alertes du paquet. Alertmanager peut en grouper plusieurs.</li><li><b>Empreinte</b> : l'identifiant stable de l'alerte, fourni par Alertmanager. Elle devient la clé de l'incident.</li><li><code>resolved</code> → on programme <code>resoudre</code> et on passe à l'alerte suivante (<code>continue</code>).</li><li>Pas de label <code>pod</code> → l'agent ne sait pas quoi analyser ; on journalise et on ignore.</li><li><b>Dédoublonnage</b> : si un incident non résolu existe déjà pour cette empreinte, on ignore. Alertmanager renvoie les alertes actives toutes les 30 s. Si l'ancien incident est résolu, la panne est revenue : on en crée un nouveau.</li><li>On crée et on enregistre l'incident <i>avant</i> l'analyse : si une deuxième notification arrive pendant les 30 secondes de réflexion du modèle, elle est déjà dédoublonnée.</li><li><code>taches.add_task(analyser, ...)</code> : l'analyse partira après la réponse. Alertmanager reçoit tout de suite <code>{"recu": 1}</code> ; s'il attendait 30 secondes, il considérerait l'envoi en échec et recommencerait.</li></ol></div></div><div class="morceau"><div class="lignes">lignes 94 à 105</div><div class="bloc"><pre><code>LIBELLES_EMAILS = {&quot;incident_ouvert&quot;: &quot;[INCIDENT] diagnostic et lien d&#x27;approbation&quot;, &quot;analyse_impossible&quot;: &quot;[INCIDENT] analyse impossible&quot;,
                    &quot;action_appliquee&quot;: &quot;[ACTION] action appliquée&quot;, &quot;incident_resolu&quot;: &quot;[RÉSOLU] fin de l&#x27;incident&quot;}
 
 
@@ -1409,7 +1536,7 @@ def _envoyer(inc: store.Incident, fonction, *args) -&gt; None:
         inc.noter(&quot;email_envoye&quot;, f&quot;{LIBELLES_EMAILS.get(fonction.__name__, fonction.__name__)} → {config.reglages()[&#x27;mail_destinataire&#x27;]}&quot;)
     except Exception as e:
         log.error(&quot;email non envoyé : %s&quot;, e)
-        inc.noter(&quot;email_echec&quot;, f&quot;{fonction.__name__} : {e}&quot;)</code></pre></div><div class="explication">Partie 9. Un email qui ne part pas (serveur SMTP mal réglé) ne doit pas arrêter l'analyse : <code>_envoyer</code> attrape l'erreur et la note dans la chronologie (« Email non envoyé »), visible dans la fiche de la console. Sinon, il note « Email envoyé » avec un libellé lisible et le destinataire.</div></div><div class="morceau"><div class="lignes">lignes 108 à 138</div><div class="bloc"><pre><code>def _enqueter(inc: store.Incident, alerte: dict, rappels: list | None = None) -&gt; dict | None:
+        inc.noter(&quot;email_echec&quot;, f&quot;{fonction.__name__} : {e}&quot;)</code></pre></div><div class="explication">Partie 9. Un email qui ne part pas (serveur SMTP mal réglé) ne doit pas arrêter l'analyse : <code>_envoyer</code> attrape l'erreur et la note dans la chronologie (« Email non envoyé »), visible dans la fiche de la console. Sinon, il note « Email envoyé » avec un libellé lisible et le destinataire.</div></div><div class="morceau"><div class="lignes">lignes 125 à 155</div><div class="bloc"><pre><code>def _enqueter(inc: store.Incident, alerte: dict, rappels: list | None = None) -&gt; dict | None:
     &quot;&quot;&quot;TP2 : le modèle cherche lui-même les faits avec les outils MCP. En cas d&#x27;échec, on garde ceux du code (TP1).&quot;&quot;&quot;
     r = config.reglages()
     if not r[&quot;mcp_actif&quot;]:
@@ -1439,20 +1566,21 @@ def _envoyer(inc: store.Incident, fonction, *args) -&gt; None:
     inc.trace[&quot;enquete&quot;].update({k: v for k, v in res.items() if k != &quot;observations&quot;}, fin=time.time())
     inc.noter(&quot;enquete_terminee&quot;, f&quot;{res[&#x27;tours&#x27;]} tour(s), {len(res[&#x27;observations&#x27;])} appel(s) d&#x27;outils en {res[&#x27;duree_s&#x27;]} s&quot;
               + (f&quot; — {res[&#x27;erreur&#x27;]}&quot; if res[&quot;erreur&quot;] else &quot;&quot;))
-    return res</code></pre></div><div class="explication">Module MCP (TP2). Désactivé, la fonction renvoie <code>None</code> et l'agent suit le chemin du TP1. Activé, elle lance l'enquête et enregistre chaque étape : c'est ce qui permet à la console de la montrer en direct. Si l'enquête échoue (serveur MCP arrêté, modèle qui n'appelle aucun outil), on note pourquoi et le diagnostic se fait avec les faits collectés par le code.</div></div><div class="morceau"><div class="lignes">lignes 92 à 105</div><div class="bloc"><pre><code>def _chercher_runbooks(inc: store.Incident, faits: dict) -&gt; list[dict]:
+    return res</code></pre></div><div class="explication">Module MCP (TP2). Désactivé, la fonction renvoie <code>None</code> et l'agent suit le chemin du TP1. Activé, elle lance l'enquête et enregistre chaque étape : c'est ce qui permet à la console de la montrer en direct. Si l'enquête échoue (serveur MCP arrêté, modèle qui n'appelle aucun outil), on note pourquoi et le diagnostic se fait avec les faits collectés par le code.</div></div><div class="morceau"><div class="lignes">lignes 108 à 122</div><div class="bloc"><pre><code>def _chercher_runbooks(inc: store.Incident, faits: dict) -&gt; list[dict]:
     &quot;&quot;&quot;TP3 : les extraits de runbooks pour cet incident. Une base en panne ne doit jamais empêcher le diagnostic.&quot;&quot;&quot;
     r = config.reglages()
     if not r[&quot;rag_actif&quot;]:
         return []
     try:
-        extraits, remarque = runbooks.chercher(runbooks.requete({&quot;nom&quot;: inc.alerte}, faits), int(r[&quot;rag_nombre&quot;]), r)
+        chercher = rag_plus.chercher if optim.actif(&quot;rag&quot;) else runbooks.chercher
+        extraits, remarque = chercher(runbooks.requete({&quot;nom&quot;: inc.alerte}, faits), int(r[&quot;rag_nombre&quot;]), r)
     except Exception as e:
         log.warning(&quot;runbooks indisponibles : %s&quot;, e)
         inc.noter(&quot;runbooks_indisponibles&quot;, f&quot;diagnostic sans runbook : {type(e).__name__} : {str(e)[:200]}&quot;)
         return []
     sources = &quot;, &quot;.join(dict.fromkeys(x[&quot;source&quot;] for x in extraits)) or &quot;aucun extrait&quot;
     inc.noter(&quot;runbooks_cherches&quot;, sources + (f&quot; — {remarque}&quot; if remarque else &quot;&quot;))
-    return extraits</code></pre></div><div class="explication">9.12, après le TP3. Si la recherche est désactivée, la fonction renvoie une liste vide et rien ne change. Sinon, elle cherche et note le résultat dans la chronologie. Le <code>except Exception</code> large est voulu : base arrêtée, mauvais mot de passe, table absente… une aide au diagnostic en panne ne doit jamais empêcher le diagnostic lui-même.</div></div><div class="morceau"><div class="lignes">lignes 141 à 159</div><div class="bloc"><pre><code>def _progresser(inc: store.Incident) -&gt; None:
+    return extraits</code></pre></div><div class="explication">9.12, après le TP3. Si la recherche est désactivée, la fonction renvoie une liste vide et rien ne change. Sinon, elle cherche et note le résultat dans la chronologie. Le <code>except Exception</code> large est voulu : base arrêtée, mauvais mot de passe, table absente… une aide au diagnostic en panne ne doit jamais empêcher le diagnostic lui-même.</div></div><div class="morceau"><div class="lignes">lignes 158 à 176</div><div class="bloc"><pre><code>def _progresser(inc: store.Incident) -&gt; None:
     &quot;&quot;&quot;Enregistre l&#x27;analyse en cours, sauf si l&#x27;alerte s&#x27;est résolue entre-temps (ne pas rouvrir l&#x27;incident).&quot;&quot;&quot;
     en_base = store.lire(inc.empreinte)
     if not en_base or en_base.etat != &quot;resolu&quot;:
@@ -1470,10 +1598,11 @@ def _resolu_entre_temps(inc: store.Incident) -&gt; bool:
                                  key=lambda e: e[&quot;t&quot;])
     store.sauver(en_base)
     log.info(&quot;alerte résolue pendant l&#x27;analyse %s&quot;, inc.cible)
-    return True</code></pre></div><div class="explication">Une enquête peut durer plusieurs minutes, et l'alerte peut se résoudre entre-temps. Sans précaution, l'agent écraserait l'état « résolu » avec sa copie plus ancienne : l'incident serait rouvert pour toujours. <code>_progresser</code> n'écrit rien dans ce cas. <code>_resolu_entre_temps</code> garde le diagnostic pour l'historique, sans email ni bouton « Appliquer ».</div></div><div class="morceau"><div class="lignes">lignes 162 à 165</div><div class="bloc"><pre><code>def analyser(empreinte: str, alerte: dict) -&gt; None:
+    return True</code></pre></div><div class="explication">Une enquête peut durer plusieurs minutes, et l'alerte peut se résoudre entre-temps. Sans précaution, l'agent écraserait l'état « résolu » avec sa copie plus ancienne : l'incident serait rouvert pour toujours. <code>_progresser</code> n'écrit rien dans ce cas. <code>_resolu_entre_temps</code> garde le diagnostic pour l'historique, sans email ni bouton « Appliquer ».</div></div><div class="morceau"><div class="lignes">lignes 179 à 183</div><div class="bloc"><pre><code>def analyser(empreinte: str, alerte: dict) -&gt; None:
+    optim.nouveau(empreinte)
     inc = store.lire(empreinte)
     with suivi.incident(inc, config.reglages()[&quot;modele&quot;]) as s:      # module Langfuse (TP3) : sans effet s&#x27;il est éteint
-        _analyser(inc, alerte, s)</code></pre></div><div class="explication">Lit l'incident et ouvre sa trace Langfuse (9.13 ; sans effet si le module est éteint), puis lance l'analyse.</div></div><div class="morceau"><div class="lignes">lignes 168 à 231</div><div class="bloc"><pre><code>def _analyser(inc: store.Incident, alerte: dict, s: suivi.Suivi) -&gt; None:
+        _analyser(inc, alerte, s)</code></pre></div><div class="explication">Lit l'incident et ouvre sa trace Langfuse (9.13 ; sans effet si le module est éteint), puis lance l'analyse.</div></div><div class="morceau"><div class="lignes">lignes 186 à 250</div><div class="bloc"><pre><code>def _analyser(inc: store.Incident, alerte: dict, s: suivi.Suivi) -&gt; None:
     try:
         faits = (k8s.faits_du_pod(inc.namespace, inc.pod, int(config.reglages()[&quot;lignes_logs&quot;])) if inc.objet == &quot;Pod&quot;
                  else k8s.faits_d_un_objet(inc.objet, inc.namespace, inc.pod))
@@ -1489,16 +1618,9 @@ def _resolu_entre_temps(inc: store.Incident) -&gt; bool:
         except Exception as e:
             log.warning(&quot;historique du Deployment illisible : %s&quot;, e)
     trace = inc.trace = {&quot;faits&quot;: faits, **({&quot;langfuse&quot;: s.lien} if s.lien else {})}
-    res = _enqueter(inc, alerte, s.rappels)                              # module MCP (TP2) : les faits que le modèle a cherchés
-    vus = enquete.faits_pour_diagnostic(res, faits) if res else faits
-    trace[&quot;runbooks&quot;] = _chercher_runbooks(inc, faits)        # module RAG (TP3) : les règles de l&#x27;équipe
-    if trace[&quot;runbooks&quot;]:
-        s.etape(&quot;runbooks&quot;, &quot;retriever&quot;, output=trace[&quot;runbooks&quot;])
+    connu = _deja_vu(inc, faits)                              # cache (TP7) : la même panne, déjà diagnostiquée
     try:
-        d = llm.diagnostiquer({&quot;nom&quot;: inc.alerte, **alerte.get(&quot;annotations&quot;, {})}, vus, trace=trace,
-                              runbooks=trace[&quot;runbooks&quot;])
-        inc.noter(&quot;diagnostic&quot;, f&quot;{d.get(&#x27;cause&#x27;, &#x27;?&#x27;)} → {d.get(&#x27;action&#x27;, &#x27;?&#x27;)} &quot;
-                                f&quot;({trace.get(&#x27;duree_s&#x27;, &#x27;?&#x27;)} s, {len(trace.get(&#x27;reponses&#x27;, []))} appel(s) au modèle)&quot;)
+        d, vus = (dict(connu[&quot;diagnostic&quot;]), connu[&quot;vus&quot;]) if connu else _diagnostiquer(inc, alerte, faits, trace, s)
     except Exception as e:
         log.error(&quot;diagnostic impossible : %s&quot;, e)
         s.etape(&quot;diagnostic&quot;, &quot;generation&quot;, model=trace.get(&quot;modele&quot;), input=trace.get(&quot;message&quot;), level=&quot;ERROR&quot;, status_message=str(e)[:300])
@@ -1512,6 +1634,10 @@ def _resolu_entre_temps(inc: store.Incident) -&gt; bool:
     s.etape(&quot;diagnostic&quot;, &quot;generation&quot;, model=trace.get(&quot;modele&quot;), output=trace.get(&quot;reponses&quot;), metadata={&quot;duree_s&quot;: trace.get(&quot;duree_s&quot;)},
             input=[{&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: trace.get(&quot;prompt_systeme&quot;)}, {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: trace.get(&quot;message&quot;)}])
     calcul = str((d.get(&quot;parametres&quot;) or {}).get(&quot;calcul&quot;) or &quot;&quot;)[:200]
+    if optim.actif(&quot;gardes&quot;):
+        d = gardes.sortie(d)
+        if trace.get(&quot;lignes_retirees&quot;):
+            inc.noter(&quot;injection&quot;, f&quot;{trace[&#x27;lignes_retirees&#x27;]} ligne(s) retirée(s) des faits : elles donnaient un ordre à l&#x27;agent&quot;)
     try:  # garde-fous : le code vérifie ce que propose le modèle
         d[&quot;parametres&quot;] = k8s.valider(d.get(&quot;action&quot;, &quot;aucune&quot;), d.get(&quot;parametres&quot;) or {}, faits)
         if d.get(&quot;action&quot;) == &quot;revenir_version_precedente&quot;:
@@ -1531,12 +1657,83 @@ def _resolu_entre_temps(inc: store.Incident) -&gt; bool:
     inc.diagnostic = d
     s.etape(&quot;garde-fous&quot;, &quot;guardrail&quot;, input={&quot;action&quot;: d.get(&quot;action&quot;), &quot;parametres&quot;: d.get(&quot;parametres&quot;)}, output=d.get(&quot;refus&quot;) or &quot;acceptée&quot;)
     s.conclure(d)
+    trace[&quot;consommation&quot;] = mesures.bilan()
+    if optim.actif(&quot;cache&quot;) and not connu:
+        _essayer(inc, cache.ranger, inc.alerte, faits, vus, d, config.reglages(), inc.empreinte)
+    mesures.ANALYSE.observe(time.time() - inc.debut)
     if _resolu_entre_temps(inc):
         return
     inc.etat = &quot;ouvert&quot;
     _envoyer(inc, mail.incident_ouvert, faits)
     store.sauver(inc)
-    log.info(&quot;diagnostic envoyé : %s → %s&quot;, d.get(&quot;cause&quot;), d.get(&quot;action&quot;))</code></pre></div><div class="explication"><p>L'enchaînement complet, avec un <code>try</code> par étape qui peut échouer :</p><ol><li><b>Collecte des faits.</b> Si elle échoue (pod déjà supprimé, droits manquants), on continue avec des faits minimaux contenant l'erreur. Le modèle et l'humain sauront pourquoi le contexte est pauvre.</li><li><b>Diagnostic.</b> En cas d'échec (Ollama injoignable, JSON invalide deux fois), on envoie l'email de secours puis <code>return</code> : l'alerte n'est jamais perdue.</li><li><b>Vérification.</b> <code>k8s.valider</code> remplace les paramètres du modèle par les paramètres nettoyés, ou bien on note le refus dans <code>d["refus"]</code>. On attrape aussi <code>ValueError</code> et <code>TypeError</code> : le modèle peut renvoyer <code>"replicas": "deux"</code> ou une liste à la place d'un dictionnaire.</li><li>On ajoute le Deployment au diagnostic (il servira au clic), on passe l'incident à <code>ouvert</code>, on envoie l'email, on enregistre.</li></ol><p>À chaque étape, <code>inc.noter(...)</code> ajoute une ligne horodatée à la chronologie, et <code>trace</code> garde ce que le modèle a reçu et répondu.</p></div></div><div class="morceau"><div class="lignes">lignes 236 à 246</div><div class="bloc"><pre><code>@app.get(&quot;/approuver/{empreinte}&quot;, response_class=HTMLResponse)
+    log.info(&quot;diagnostic envoyé : %s → %s&quot;, d.get(&quot;cause&quot;), d.get(&quot;action&quot;))</code></pre></div><div class="explication"><p>L'enchaînement complet, avec un <code>try</code> par étape qui peut échouer :</p><ol><li><b>Collecte des faits.</b> Si elle échoue (pod déjà supprimé, droits manquants), on continue avec des faits minimaux contenant l'erreur. Le modèle et l'humain sauront pourquoi le contexte est pauvre.</li><li><b>Diagnostic.</b> En cas d'échec (Ollama injoignable, JSON invalide deux fois), on envoie l'email de secours puis <code>return</code> : l'alerte n'est jamais perdue.</li><li><b>Vérification.</b> <code>k8s.valider</code> remplace les paramètres du modèle par les paramètres nettoyés, ou bien on note le refus dans <code>d["refus"]</code>. On attrape aussi <code>ValueError</code> et <code>TypeError</code> : le modèle peut renvoyer <code>"replicas": "deux"</code> ou une liste à la place d'un dictionnaire.</li><li>On ajoute le Deployment au diagnostic (il servira au clic), on passe l'incident à <code>ouvert</code>, on envoie l'email, on enregistre.</li></ol><p>À chaque étape, <code>inc.noter(...)</code> ajoute une ligne horodatée à la chronologie, et <code>trace</code> garde ce que le modèle a reçu et répondu.</p></div></div><div class="morceau"><div class="lignes">lignes 253 à 320</div><div class="bloc"><pre><code>def _essayer(inc: store.Incident, fonction, *args):
+    &quot;&quot;&quot;Une optimisation en panne ne doit jamais empêcher un diagnostic : on le note, et l&#x27;agent continue sans elle.&quot;&quot;&quot;
+    try:
+        return fonction(*args)
+    except Exception as e:
+        log.warning(&quot;%s : %s&quot;, fonction.__module__, e)
+        inc.noter(&quot;optimisation_en_panne&quot;, f&quot;{fonction.__module__.split(&#x27;.&#x27;)[-1]} : {type(e).__name__} : {str(e)[:150]}&quot;)
+        return None
+
+
+def _deja_vu(inc: store.Incident, faits: dict) -&gt; dict | None:
+    if not optim.actif(&quot;cache&quot;):
+        return None
+    trouve, remarque = _essayer(inc, cache.chercher, inc.alerte, faits, config.reglages()) or (None, &quot;cache indisponible&quot;)
+    if not trouve:
+        inc.noter(&quot;cache&quot;, remarque)
+        return None
+    inc.trace[&quot;cache&quot;] = {&quot;origine&quot;: trouve[&quot;origine&quot;], &quot;score&quot;: trouve[&quot;score&quot;]}
+    inc.noter(&quot;cache&quot;, f&quot;même panne que l&#x27;incident {trouve[&#x27;origine&#x27;][:8]} (ressemblance {trouve[&#x27;score&#x27;]:.2f}) : diagnostic réutilisé, aucun appel au modèle&quot;)
+    return trouve
+
+
+def _diagnostiquer(inc: store.Incident, alerte: dict, faits: dict, trace: dict, s: suivi.Suivi) -&gt; tuple[dict, dict]:
+    &quot;&quot;&quot;Enquête, runbooks, diagnostic. Retourne le diagnostic et les faits que le modèle a lus.&quot;&quot;&quot;
+    if optim.actif(&quot;routage&quot;):
+        niveau, raison = routage.niveau(inc.objet, faits)
+        optim.situer(niveau=niveau)
+        inc.noter(&quot;routage&quot;, f&quot;modèle « {niveau} » : {raison}&quot;)
+    rappels = [*s.rappels, mesures.rappel()] if config.reglages()[&quot;mcp_actif&quot;] else s.rappels
+    if optim.actif(&quot;parallele&quot;):
+        # les runbooks se cherchent avec les faits du code : inutile d&#x27;attendre la fin de l&#x27;enquête
+        with ThreadPoolExecutor(1) as autre:
+            attendus = autre.submit(contextvars.copy_context().run, _chercher_runbooks, inc, faits)
+            res = _enqueter(inc, alerte, rappels)
+            trace[&quot;runbooks&quot;] = attendus.result()
+    else:
+        res = _enqueter(inc, alerte, rappels)                 # module MCP (TP2) : les faits que le modèle a cherchés
+        trace[&quot;runbooks&quot;] = _chercher_runbooks(inc, faits)    # module RAG (TP3) : les règles de l&#x27;équipe
+    vus = enquete.faits_pour_diagnostic(res, faits) if res else faits
+    if trace[&quot;runbooks&quot;]:
+        s.etape(&quot;runbooks&quot;, &quot;retriever&quot;, output=trace[&quot;runbooks&quot;])
+    passes = (_essayer(inc, souvenirs.chercher, inc, faits.get(&quot;deployment&quot;)) or []) if optim.actif(&quot;memoire&quot;) else []
+    if passes:
+        trace[&quot;souvenirs&quot;] = passes
+        inc.noter(&quot;memoire&quot;, f&quot;{len(passes)} incident(s) passé(s) sur la même cible : &quot; + &quot; ; &quot;.join(f&quot;{p[&#x27;date&#x27;]} {p[&#x27;action&#x27;]}&quot; for p in passes))
+    question = {&quot;nom&quot;: inc.alerte, **alerte.get(&quot;annotations&quot;, {})}
+    d = llm.diagnostiquer(question, vus, trace=trace, runbooks=trace[&quot;runbooks&quot;], souvenirs=passes)
+    inc.noter(&quot;diagnostic&quot;, f&quot;{d.get(&#x27;cause&#x27;, &#x27;?&#x27;)} → {d.get(&#x27;action&#x27;, &#x27;?&#x27;)} &quot;
+                            f&quot;({trace.get(&#x27;duree_s&#x27;, &#x27;?&#x27;)} s, {len(trace.get(&#x27;reponses&#x27;, []))} appel(s) au modèle)&quot;)
+    if optim.actif(&quot;routage&quot;) and niveau == &quot;simple&quot;:
+        raison = routage.a_escalader(d, _refus(d, faits, vus))
+        if raison:                                            # cascade : le petit modèle n&#x27;a pas suffi, le modèle fort reprend
+            mesures.compter(&quot;escalade&quot;)
+            optim.situer(niveau=&quot;fort&quot;)
+            d = llm.diagnostiquer(question, vus, trace=trace, runbooks=trace[&quot;runbooks&quot;], souvenirs=passes, rappel=raison)
+            inc.noter(&quot;escalade&quot;, f&quot;{raison} → le modèle fort répond : {d.get(&#x27;action&#x27;, &#x27;?&#x27;)}&quot;)
+    return d, vus
+
+
+def _refus(d: dict, faits: dict, vus: dict) -&gt; str:
+    &quot;&quot;&quot;Le même contrôle que les garde-fous, à blanc : sert à décider d&#x27;une escalade.&quot;&quot;&quot;
+    try:
+        p = k8s.valider(d.get(&quot;action&quot;, &quot;aucune&quot;), d.get(&quot;parametres&quot;) or {}, faits)
+        if d.get(&quot;action&quot;) == &quot;revenir_version_precedente&quot;:
+            k8s.verifier_lecture(p[&quot;images&quot;], vus)
+    except (k8s.ActionRefusee, ValueError, TypeError) as e:
+        return str(e)
+    return &quot;&quot;</code></pre></div><div class="explication"><p>TP7. Quatre fonctions, toutes facultatives :</p><ul><li><code>_essayer</code> : une optimisation en panne est notée dans la fiche, et le diagnostic continue sans elle ;</li><li><code>_deja_vu</code> : cherche la même panne dans le cache ;</li><li><code>_diagnostiquer</code> : choisit le modèle, enquête, cherche les runbooks (en parallèle si demandé), rappelle les incidents passés, puis passe au modèle fort si le petit n'a pas suffi ;</li><li><code>_refus</code> : le contrôle des garde-fous, à blanc, pour décider de ce passage.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 325 à 335</div><div class="bloc"><pre><code>@app.get(&quot;/approuver/{empreinte}&quot;, response_class=HTMLResponse)
 def approuver(empreinte: str, jeton: str) -&gt; str:
     inc = store.lire(empreinte)
     if not inc or jeton != inc.jeton:
@@ -1546,11 +1743,17 @@ def approuver(empreinte: str, jeton: str) -&gt; str:
     if time.time() - inc.debut &gt; config.VALIDITE_APPROBATION_S:
         raise HTTPException(410, &quot;lien expiré&quot;)
     resultat = _executer(inc, par=&quot;lien de l&#x27;email&quot;)
-    return f&quot;&lt;h2&gt;Action appliquée&lt;/h2&gt;&lt;p&gt;{html.escape(resultat)}&lt;/p&gt;&lt;p&gt;Un email suivra quand l&#x27;alerte sera résolue.&lt;/p&gt;&quot;</code></pre></div><div class="explication"><p>Appelée quand vous cliquez sur le bouton de l'email (une requête GET dans votre navigateur). Les vérifications se font dans un ordre précis :</p><ol><li>Incident inconnu ou jeton faux → <b>403</b>. On ne dit pas lequel des deux, pour ne rien apprendre à un attaquant.</li><li>Incident plus dans l'état <code>ouvert</code> (déjà appliqué, résolu) → message neutre. C'est ce qui rend le lien <b>utilisable une seule fois</b>.</li><li>Plus d'une heure depuis le début → <b>410</b> (« plus disponible »). Le cluster a pu changer entre-temps.</li><li>Pas d'action applicable → <b>400</b>.</li><li>On applique l'action. En cas d'erreur de l'API (droits RBAC, Deployment supprimé), on renvoie <b>500</b> avec le message.</li><li>On passe à <code>action_appliquee</code>, on enregistre, on envoie l'email [ACTION] et on affiche une page de confirmation.</li></ol><p><code>HTTPException(code, message)</code> arrête la fonction et renvoie ce code HTTP au navigateur.</p></div></div><div class="morceau"><div class="lignes">lignes 249 à 269</div><div class="bloc"><pre><code>def _executer(inc: store.Incident, par: str) -&gt; str:
+    return f&quot;&lt;h2&gt;Action appliquée&lt;/h2&gt;&lt;p&gt;{html.escape(resultat)}&lt;/p&gt;&lt;p&gt;Un email suivra quand l&#x27;alerte sera résolue.&lt;/p&gt;&quot;</code></pre></div><div class="explication"><p>Appelée quand vous cliquez sur le bouton de l'email (une requête GET dans votre navigateur). Les vérifications se font dans un ordre précis :</p><ol><li>Incident inconnu ou jeton faux → <b>403</b>. On ne dit pas lequel des deux, pour ne rien apprendre à un attaquant.</li><li>Incident plus dans l'état <code>ouvert</code> (déjà appliqué, résolu) → message neutre. C'est ce qui rend le lien <b>utilisable une seule fois</b>.</li><li>Plus d'une heure depuis le début → <b>410</b> (« plus disponible »). Le cluster a pu changer entre-temps.</li><li>Pas d'action applicable → <b>400</b>.</li><li>On applique l'action. En cas d'erreur de l'API (droits RBAC, Deployment supprimé), on renvoie <b>500</b> avec le message.</li><li>On passe à <code>action_appliquee</code>, on enregistre, on envoie l'email [ACTION] et on affiche une page de confirmation.</li></ol><p><code>HTTPException(code, message)</code> arrête la fonction et renvoie ce code HTTP au navigateur.</p></div></div><div class="morceau"><div class="lignes">lignes 338 à 367</div><div class="bloc"><pre><code>def _executer(inc: store.Incident, par: str) -&gt; str:
     &quot;&quot;&quot;Applique l&#x27;action proposée, après approbation humaine (email ou console).&quot;&quot;&quot;
     d = inc.diagnostic
     if d.get(&quot;refus&quot;) or d.get(&quot;action&quot;) in (None, &quot;aucune&quot;):
         raise HTTPException(400, &quot;aucune action applicable&quot;)
+    if optim.actif(&quot;gardes&quot;) and gardes.trop_d_actions(inc.namespace, d[&quot;deployment&quot;], time.time()):
+        raise HTTPException(429, f&quot;déjà {gardes.ACTIONS_PAR_HEURE} actions en une heure sur {d[&#x27;deployment&#x27;]} : l&#x27;agent tourne en rond, un humain doit regarder&quot;)
+    if optim.actif(&quot;revalider&quot;) and inc.objet == &quot;Pod&quot;:
+        change = k8s.change_depuis(inc.namespace, d[&quot;deployment&quot;], inc.trace.get(&quot;faits&quot;, {}))
+        if change:
+            raise HTTPException(409, f&quot;le Deployment a changé depuis le diagnostic ({change}) : l&#x27;action n&#x27;est plus sûre, attendez la prochaine analyse&quot;)
     inc.decision = {&quot;decision&quot;: &quot;approuvee&quot;, &quot;par&quot;: par, &quot;raison&quot;: &quot;&quot;, &quot;t&quot;: time.time()}
     inc.noter(&quot;approuvee&quot;, f&quot;par {par}&quot;)
     suivi.noter(inc, &quot;approuvee&quot;, 1)
@@ -1563,10 +1766,13 @@ def approuver(empreinte: str, jeton: str) -&gt; str:
     inc.etat = &quot;action_appliquee&quot;
     inc.action_appliquee = resultat
     inc.noter(&quot;action_appliquee&quot;, resultat)
+    if optim.actif(&quot;cache&quot;):
+        for origine in {inc.empreinte, (inc.trace.get(&quot;cache&quot;) or {}).get(&quot;origine&quot;, inc.empreinte)}:
+            _essayer(inc, cache.appliquer, origine)
     _envoyer(inc, mail.action_appliquee, resultat)
     store.sauver(inc)
     log.info(&quot;action appliquée : %s&quot;, resultat)
-    return resultat</code></pre></div><div class="explication">L'action elle-même, partagée par le lien de l'email et par la console : une seule fonction, donc les mêmes vérifications et la même trace (« Approuvée par … », « Action appliquée »), quel que soit le chemin.</div></div><div class="morceau"><div class="lignes">lignes 274 à 361</div><div class="bloc"><pre><code>def _verifier_jeton(jeton: str | None) -&gt; None:
+    return resultat</code></pre></div><div class="explication">L'action elle-même, partagée par le lien de l'email et par la console : une seule fonction, donc les mêmes vérifications et la même trace (« Approuvée par … », « Action appliquée »), quel que soit le chemin.</div></div><div class="morceau"><div class="lignes">lignes 372 à 469</div><div class="bloc"><pre><code>def _verifier_jeton(jeton: str | None) -&gt; None:
     &quot;&quot;&quot;Les appels d&#x27;écriture de la console portent un jeton partagé (Secret agent-ia-console-jeton).&quot;&quot;&quot;
     if not config.JETON_CONSOLE:
         raise HTTPException(403, &quot;décisions depuis la console désactivées : CONSOLE_JETON absent dans l&#x27;agent&quot;)
@@ -1579,6 +1785,13 @@ def _incident_ou_404(empreinte: str) -&gt; store.Incident:
     if not inc:
         raise HTTPException(404, &quot;incident inconnu&quot;)
     return inc
+
+
+def _oublier(inc: store.Incident) -&gt; None:
+    &quot;&quot;&quot;Un humain dit que c&#x27;est faux : ce diagnostic ne doit plus jamais sortir du cache.&quot;&quot;&quot;
+    if optim.actif(&quot;cache&quot;):
+        for origine in {inc.empreinte, (inc.trace.get(&quot;cache&quot;) or {}).get(&quot;origine&quot;, inc.empreinte)}:
+            _essayer(inc, cache.oublier, origine)
 
 
 class Decision(BaseModel):
@@ -1601,6 +1814,7 @@ def decider(empreinte: str, d: Decision, x_jeton_console: str | None = Header(de
     inc.decision = {&quot;decision&quot;: &quot;refusee&quot;, &quot;par&quot;: d.par, &quot;raison&quot;: d.raison.strip(), &quot;t&quot;: time.time()}
     inc.noter(&quot;refusee&quot;, f&quot;par {d.par} : {d.raison.strip()}&quot;)
     suivi.noter(inc, &quot;approuvee&quot;, 0, d.raison.strip())
+    _oublier(inc)
     store.sauver(inc)
     return {&quot;etat&quot;: &quot;refuse&quot;}
 
@@ -1618,6 +1832,8 @@ def noter_diagnostic(empreinte: str, a: Avis, x_jeton_console: str | None = Head
     inc = _incident_ou_404(empreinte)
     inc.avis = {**a.model_dump(), &quot;t&quot;: time.time()}
     suivi.noter(inc, &quot;diagnostic_juste&quot;, (a.note + 1) / 2, a.vraie_cause)
+    if a.note &lt; 0:
+        _oublier(inc)
     inc.noter(&quot;avis&quot;, (&quot;👍&quot; if a.note &gt; 0 else &quot;👎&quot; if a.note &lt; 0 else &quot;neutre&quot;) + (f&quot; — vraie cause : {a.vraie_cause}&quot; if a.vraie_cause else &quot;&quot;))
     store.sauver(inc)
     return {&quot;enregistre&quot;: True}
@@ -1653,7 +1869,7 @@ def email_test(x_jeton_console: str | None = Header(default=None)) -&gt; dict:
                       f&quot;&lt;p&gt;Email de test envoyé par l&#x27;agent via {html.escape(r[&#x27;smtp_hote&#x27;])}:{r[&#x27;smtp_port&#x27;]}.&lt;/p&gt;&quot;)
     except Exception as e:
         raise HTTPException(502, f&quot;échec de l&#x27;envoi : {e}&quot;)
-    return {&quot;envoye&quot;: True, &quot;destinataire&quot;: r[&quot;mail_destinataire&quot;]}</code></pre></div><div class="explication"><p>Partie 9 : ce que la console peut demander à l'agent.</p><ul><li>Toutes les écritures exigent l'en-tête <code>X-Jeton-Console</code>, comparé avec <code>hmac.compare_digest</code> (comparaison en temps constant : on ne peut pas deviner le jeton caractère par caractère en mesurant le temps de réponse). Sans <code>CONSOLE_JETON</code>, ces routes sont désactivées.</li><li><code>decider</code> : approuver (même chemin que l'email) ou refuser, avec une raison obligatoire. Un incident qui n'est plus <code>ouvert</code> répond <b>409</b> : une seule décision, par l'email ou par la console.</li><li><code>noter_diagnostic</code> enregistre l'avis d'un humain (👍 ou 👎, vraie cause, action attendue). Les classes <code>Decision</code> et <code>Avis</code> (pydantic) refusent toute valeur hors bornes avant même la fonction.</li><li><code>evaluation</code> transforme les incidents notés en jeu d'évaluation : si le diagnostic était juste, la réponse attendue est la sienne ; sinon, celle donnée par l'humain.</li><li><code>email_test</code> envoie un email avec les réglages en vigueur (bouton de la page Paramètres).</li></ul></div></div><div class="morceau"><div class="lignes">lignes 366 à 375</div><div class="bloc"><pre><code>def resoudre(empreinte: str) -&gt; None:
+    return {&quot;envoye&quot;: True, &quot;destinataire&quot;: r[&quot;mail_destinataire&quot;]}</code></pre></div><div class="explication"><p>Partie 9 : ce que la console peut demander à l'agent.</p><ul><li>Toutes les écritures exigent l'en-tête <code>X-Jeton-Console</code>, comparé avec <code>hmac.compare_digest</code> (comparaison en temps constant : on ne peut pas deviner le jeton caractère par caractère en mesurant le temps de réponse). Sans <code>CONSOLE_JETON</code>, ces routes sont désactivées.</li><li><code>decider</code> : approuver (même chemin que l'email) ou refuser, avec une raison obligatoire. Un incident qui n'est plus <code>ouvert</code> répond <b>409</b> : une seule décision, par l'email ou par la console.</li><li><code>noter_diagnostic</code> enregistre l'avis d'un humain (👍 ou 👎, vraie cause, action attendue). Les classes <code>Decision</code> et <code>Avis</code> (pydantic) refusent toute valeur hors bornes avant même la fonction.</li><li><code>evaluation</code> transforme les incidents notés en jeu d'évaluation : si le diagnostic était juste, la réponse attendue est la sienne ; sinon, celle donnée par l'humain.</li><li><code>email_test</code> envoie un email avec les réglages en vigueur (bouton de la page Paramètres).</li></ul></div></div><div class="morceau"><div class="lignes">lignes 474 à 483</div><div class="bloc"><pre><code>def resoudre(empreinte: str) -&gt; None:
     inc = store.lire(empreinte)
     if not inc or inc.etat == &quot;resolu&quot;:
         return
@@ -1662,7 +1878,7 @@ def email_test(x_jeton_console: str | None = Header(default=None)) -&gt; dict:
     inc.noter(&quot;resolue&quot;, &quot;alerte résolue dans Prometheus&quot;)
     _envoyer(inc, mail.incident_resolu)
     store.sauver(inc)
-    log.info(&quot;incident résolu %s&quot;, inc.cible)</code></pre></div><div class="explication">Appelée quand Alertmanager signale que l'alerte a disparu. On ignore une résolution inconnue ou déjà traitée : Alertmanager peut envoyer la même plusieurs fois. Sinon, on note l'heure de fin, on envoie l'email [RÉSOLU] et on enregistre.</div></div><div class="morceau"><div class="lignes">lignes 380 à 398</div><div class="bloc"><pre><code>@app.get(&quot;/api/incidents&quot;)
+    log.info(&quot;incident résolu %s&quot;, inc.cible)</code></pre></div><div class="explication">Appelée quand Alertmanager signale que l'alerte a disparu. On ignore une résolution inconnue ou déjà traitée : Alertmanager peut envoyer la même plusieurs fois. Sinon, on note l'heure de fin, on envoie l'email [RÉSOLU] et on enregistre.</div></div><div class="morceau"><div class="lignes">lignes 488 à 506</div><div class="bloc"><pre><code>@app.get(&quot;/api/incidents&quot;)
 def api_incidents() -&gt; list[dict]:
     &quot;&quot;&quot;Tous les incidents, sans le jeton d&#x27;approbation (secret) ni la trace (volumineuse : voir la fiche).&quot;&quot;&quot;
     return [{k: v for k, v in asdict(i).items() if k not in (&quot;jeton&quot;, &quot;trace&quot;)} for i in store.tous()]
@@ -1680,7 +1896,20 @@ def api_etat() -&gt; dict:
     r = config.reglages()
     return {&quot;reglages&quot;: r, &quot;ollama&quot;: r[&quot;llm_url&quot;], &quot;fichier_reglages&quot;: config.FICHIER_REGLAGES,
             &quot;secrets&quot;: {nom: bool(config.secret(nom)) for nom in config.SECRETS},   # présents ou non, jamais leur valeur
-            &quot;decisions_console&quot;: bool(config.JETON_CONSOLE)}</code></pre></div><div class="explication">Deux routes JSON lues par la console de la partie 9. <code>api_incidents</code> renvoie tous les incidents <b>sans le jeton</b> : la console n'a pas besoin du secret qui autorise une action, donc on ne le lui donne pas. La compréhension de dictionnaire <code>{k: v for k, v in ... if k != "jeton"}</code> recopie toutes les clés sauf celle-là. <code>api_incident</code> renvoie la fiche complète d'un incident, avec sa trace (volumineuse, donc absente de la liste). <code>api_etat</code> montre les réglages que l'agent lit <i>en ce moment</i> : la console s'en sert pour savoir si une modification enregistrée est déjà prise en compte. Pour les secrets, seulement s'ils sont présents, jamais leur valeur.</div></div><div class="morceau"><div class="lignes">lignes 401 à 412</div><div class="bloc"><pre><code>@app.get(&quot;/&quot;, response_class=HTMLResponse)
+            &quot;decisions_console&quot;: bool(config.JETON_CONSOLE)}</code></pre></div><div class="explication">Deux routes JSON lues par la console de la partie 9. <code>api_incidents</code> renvoie tous les incidents <b>sans le jeton</b> : la console n'a pas besoin du secret qui autorise une action, donc on ne le lui donne pas. La compréhension de dictionnaire <code>{k: v for k, v in ... if k != "jeton"}</code> recopie toutes les clés sauf celle-là. <code>api_incident</code> renvoie la fiche complète d'un incident, avec sa trace (volumineuse, donc absente de la liste). <code>api_etat</code> montre les réglages que l'agent lit <i>en ce moment</i> : la console s'en sert pour savoir si une modification enregistrée est déjà prise en compte. Pour les secrets, seulement s'ils sont présents, jamais leur valeur.</div></div><div class="morceau"><div class="lignes">lignes 509 à 522</div><div class="bloc"><pre><code>@app.get(&quot;/metrics&quot;)
+def metriques() -&gt; Response:
+    &quot;&quot;&quot;Pour Prometheus (TP7).&quot;&quot;&quot;
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get(&quot;/api/optimisations&quot;)
+def api_optimisations() -&gt; dict:
+    return page.etat()
+
+
+@app.get(&quot;/optimisations&quot;, response_class=HTMLResponse)
+def optimisations() -&gt; str:
+    return page.html_page()</code></pre></div><div class="explication">TP7. <code>/metrics</code> pour Prometheus, <code>/api/optimisations</code> en JSON, et <code>/optimisations</code> : la page qui montre ce que chaque étape a consommé.</div></div><div class="morceau"><div class="lignes">lignes 525 à 536</div><div class="bloc"><pre><code>@app.get(&quot;/&quot;, response_class=HTMLResponse)
 def tableau() -&gt; str:
     lignes = &quot;&quot;.join(
         f&quot;&lt;tr&gt;&lt;td&gt;{time.strftime(&#x27;%d/%m %H:%M&#x27;, time.localtime(i.debut))}&lt;/td&gt;&lt;td&gt;{html.escape(i.alerte)}&lt;/td&gt;&quot;
@@ -2011,25 +2240,20 @@ kubectl -n agent-ia set env deploy/agent-ia --from=secret/agent-ia-smtp   # red�
 <h3 id="s8-5">8.5 Mesurer l'agent</h3>
 <p>Un agent en production se supervise comme n'importe quel service : combien d'incidents, combien d'actions approuvées (si on n'en approuve aucune, l'agent ne sert à rien), en combien de temps les pannes se résolvent.</p>
 
-<label class="etape"><input type="checkbox"><span>Exposer /metrics</span></label>
-<p>Ajoutez <code>prometheus-client</code> à <code>requirements.txt</code>, puis dans <code>main.py</code> trois métriques et une route :</p>
+<label class="etape"><input type="checkbox"><span>Ajouter vos métriques à /metrics</span></label>
+<p>La bibliothèque <code>prometheus-client</code> et la route <code>/metrics</code> sont déjà dans l'agent : le TP7 y compte les tokens. Ajoutez dans <code>main.py</code> les trois métriques de votre équipe :</p>
 <table>
 <tr><th>Métrique</th><th>Type</th><th>Où l'incrémenter</th></tr>
 <tr><td><code>agent_ia_incidents_total{alerte}</code></td><td>Counter</td><td><code>recevoir</code>, à la création d'un incident</td></tr>
 <tr><td><code>agent_ia_actions_approuvees_total{action}</code></td><td>Counter</td><td><code>approuver</code>, après l'action</td></tr>
 <tr><td><code>agent_ia_resolution_secondes</code></td><td>Histogram</td><td><code>resoudre</code>, avec <code>fin - debut</code></td></tr>
 </table>
-<details class="reponse"><summary>Correction</summary><pre><code>from fastapi.responses import HTMLResponse, Response
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+<details class="reponse"><summary>Correction</summary><pre><code>from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 INCIDENTS = Counter("agent_ia_incidents", "Incidents ouverts par l'agent", ["alerte"])
 ACTIONS_APPROUVEES = Counter("agent_ia_actions_approuvees", "Actions approuvées puis appliquées", ["action"])
 RESOLUTION = Histogram("agent_ia_resolution_secondes", "Durée entre ouverture et résolution",
                        buckets=(60, 120, 300, 600, 1200, 1800, 3600, 7200))
-
-@app.get("/metrics")
-def metriques() -&gt; Response:
-    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 # recevoir()  : INCIDENTS.labels(alerte=inc.alerte).inc()
 # approuver() : ACTIONS_APPROUVEES.labels(action=d["action"]).inc()
@@ -2087,6 +2311,7 @@ kubectl -n agent-ia set env deploy/agent-ia --from=secret/agent-ia-llm
 kubectl -n agent-ia set env deploy/agent-ia LLM_API=openai \
   OLLAMA_URL=http://IP_VLLM:8000 OLLAMA_MODELE=Qwen/Qwen2.5-7B-Instruct
 # OpenRouter : OLLAMA_URL=https://openrouter.ai/api  OLLAMA_MODELE=&lt;nom exact du modèle&gt;</code></pre></div>
+<div class="note"><b>Et en production ?</b> Le <a href="optimisation.html"><b>TP7</b></a> place une passerelle devant les modèles : secours, budget par jour, secrets masqués, coût par incident.</div>
 <div class="note"><b>Et avec AWS ?</b> Amazon Bedrock parle aussi l'API compatible OpenAI. L'annexe <a href="bedrock.html"><b>Brancher l'agent sur Amazon Bedrock</b></a> décrit toute la configuration dans la console AWS (région, modèle, clé d'API, budget, journalisation), puis le suivi de chaque incident dans CloudWatch, CloudTrail et la facturation. Les scripts sont dans le dossier <code>bedrock/</code> du dépôt.</div>
 <p>Rejouez les trois pannes du TP et comparez avec Ollama : temps d'analyse (heure de l'alerte et heure de l'email), cause trouvée, action proposée. La page <b>Paramètres</b> de la console (partie 9) fait la même chose à chaud, et son <b>banc de test</b> compare deux moteurs sur toutes les pannes.</p>
 <div class="question"><b>Question.</b> Qu'est-ce qui n'a pas changé entre Ollama et vLLM ? Et que faudrait-il vérifier avant de passer à une API en ligne ?</div>

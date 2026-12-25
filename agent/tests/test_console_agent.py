@@ -107,7 +107,7 @@ def test_reglages_a_chaud_llm_et_smtp(monkeypatch, tmp_path):
     (secrets / "smtp_mot_de_passe").write_text("abcd efgh")
     vus = {}
 
-    def faux_openai(messages, modele, temperature, url, cle=""):
+    def faux_openai(messages, modele, temperature, url, cle="", *_):
         vus.update(url=url, cle=cle)
         return "{}"
     monkeypatch.setattr(llm, "demande_openai", faux_openai)

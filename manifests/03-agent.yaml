@@ -80,6 +80,9 @@ spec:
           imagePullPolicy: Always
           envFrom:
             - configMapRef: {name: agent-ia}
+            # TP7 : options d'optimisation et adresse de PostgreSQL (absents avant le TP7)
+            - configMapRef: {name: agent-ia-optimisations, optional: true}
+            - secretRef: {name: agent-ia-base, optional: true}
           env:
             # partie 9 : jeton partagé avec la console (approuver, refuser, noter depuis la console) ; facultatif
             - name: CONSOLE_JETON
@@ -123,6 +126,7 @@ kind: Service
 metadata:
   name: agent-ia
   namespace: agent-ia
+  labels: {app: agent-ia}        # c'est par ce label que Prometheus trouve le Service (8.5 et TP7)
 spec:
   type: NodePort
   selector: {app: agent-ia}

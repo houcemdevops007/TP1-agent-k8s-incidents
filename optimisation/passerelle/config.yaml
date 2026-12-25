@@ -1,0 +1,44 @@
+# La passerelle LLM : un seul point d'entrée pour l'agent et pour n8n. Les clients demandent un NOM ; ce fichier décide quel modèle répond.
+#   …-simple : Ollama du lab, gratuit      …-fort : fournisseur payant, avec un budget par jour
+# Un nom par client : la dépense de l'agent et celle de n8n se lisent séparément dans Prometheus.
+model_list:
+  - &simple
+    model_name: agent-simple
+    litellm_params:
+      model: ollama_chat/qwen2.5:7b            # À ADAPTER : un modèle de « ollama list »
+      api_base: http://172.16.3.60:11434       # À ADAPTER : votre Ollama
+      num_ctx: 8192                            # toujours la même taille : Ollama ne recharge pas le modèle entre deux appels
+      keep_alive: 30m                          # le modèle reste en mémoire, avec le début du prompt déjà lu
+      timeout: 600                             # sans GPU, une réponse peut prendre plusieurs minutes
+  - &fort
+    model_name: agent-fort
+    litellm_params:
+      model: openai/gpt-6-luna
+      api_key: os.environ/OPENAI_API_KEY
+      reasoning_effort: none                   # sans quoi OpenAI refuse la température et les outils sur cette API
+      timeout: 90
+      max_budget: 0.50                         # dollars par jour. Atteint : la passerelle bascule sur le modèle local
+      budget_duration: 1d
+  - <<: *simple
+    model_name: n8n-simple
+  - <<: *fort
+    model_name: n8n-fort
+
+router_settings:
+  num_retries: 2                 # avec une attente croissante entre deux essais
+  allowed_fails: 2               # disjoncteur : au-delà, le fournisseur est mis à l'écart…
+  cooldown_time: 60              # …pendant 60 s
+  fallbacks:                     # et le modèle local prend le relais
+    - agent-fort: [agent-simple]
+    - n8n-fort: [n8n-simple]
+  redis_host: os.environ/REDIS_HOST          # garde les dépenses du jour quand le pod redémarre
+  redis_port: 6379
+  redis_password: os.environ/REDIS_PASSWORD
+
+litellm_settings:
+  callbacks: [prometheus, masquage.instance]
+  drop_params: true              # un paramètre inconnu d'un modèle est retiré, au lieu de provoquer une erreur
+  turn_off_message_logging: true # ni prompts ni réponses dans les journaux de la passerelle
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

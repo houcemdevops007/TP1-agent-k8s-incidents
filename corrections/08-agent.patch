@@ -19,7 +19,7 @@ index e925469..06555a9 100644
          # moteur LLM et messagerie : modifiables à chaud depuis la page Paramètres de la console
          "llm_api": LLM_API,
 diff --git a/agent/app/k8s.py b/agent/app/k8s.py
-index b20181b..7513b9d 100644
+index e863b0b..1fde64a 100644
 --- a/agent/app/k8s.py
 +++ b/agent/app/k8s.py
 @@ -142,7 +142,7 @@ def verifier_lecture(valeurs: dict, vus: dict, quoi: str = "version") -> None:
@@ -81,7 +81,7 @@ index b20181b..7513b9d 100644
      if action == "ajuster_replicas":
          n = int(parametres.get("replicas", -1))
          if not 1 <= n <= r["replicas_max"]:
-@@ -255,6 +291,10 @@ def appliquer(action: str, parametres: dict, namespace: str, deployment: str) ->
+@@ -270,6 +306,10 @@ def appliquer(action: str, parametres: dict, namespace: str, deployment: str) ->
          conteneurs = [{"name": parametres["conteneur"], "resources": {"limits": {"memory": parametres["memoire"]}}}]
          apps.patch_namespaced_deployment(deployment, namespace, {"spec": {"template": {"spec": {"containers": conteneurs}}}})
          return f"Limite mémoire de {parametres['conteneur']} portée à {parametres['memoire']}"
@@ -93,10 +93,10 @@ index b20181b..7513b9d 100644
          apps.patch_namespaced_deployment_scale(deployment, namespace, {"spec": {"replicas": parametres["replicas"]}})
          return f"Deployment {namespace}/{deployment} passé à {parametres['replicas']} réplicas"
 diff --git a/agent/app/llm.py b/agent/app/llm.py
-index 8c70879..4c4595b 100644
+index 87d3a23..2220b9d 100644
 --- a/agent/app/llm.py
 +++ b/agent/app/llm.py
-@@ -30,6 +30,9 @@ Règles :
+@@ -31,6 +31,9 @@ Règles :
    ajoute alors dans parametres "besoin": "200Mi" et "calcul": "200Mi (d'où il vient) + 50Mi de marge = 250Mi" ;
    jamais au-delà de la mémoire maximale autorisée).
  - ajuster_replicas : parametres = {{"replicas": 2}}.
@@ -107,20 +107,19 @@ index 8c70879..4c4595b 100644
    parametres = {{"selecteur": {{"clé": "valeur"}}}}, avec la clé du sélecteur actuel et la valeur LUE dans les labels des pods de la bonne application.
  - redemarrer : blocage temporaire sans changement de version.
 diff --git a/agent/app/main.py b/agent/app/main.py
-index 4633f1a..48d27f0 100644
+index 1e2d698..da06ac1 100644
 --- a/agent/app/main.py
 +++ b/agent/app/main.py
-@@ -8,7 +8,8 @@ from contextlib import asynccontextmanager
- from dataclasses import asdict
+@@ -11,7 +11,7 @@ from dataclasses import asdict
  
  from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
--from fastapi.responses import HTMLResponse
-+from fastapi.responses import HTMLResponse, Response
+ from fastapi.responses import HTMLResponse, Response
+-from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 +from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
  from pydantic import BaseModel, Field
  
- from . import config, enquete, k8s, llm, mail, runbooks, store, suivi
-@@ -29,6 +30,18 @@ async def cycle_de_vie(_app):
+ from . import config, enquete, k8s, llm, mail, optim, runbooks, store, suivi
+@@ -38,6 +38,18 @@ async def cycle_de_vie(_app):
  app = FastAPI(title="Agent IA incidents Kubernetes", lifespan=cycle_de_vie)
  
  
@@ -139,7 +138,7 @@ index 4633f1a..48d27f0 100644
  @app.get("/sante")
  def sante() -> dict:
      return {"ok": True}
-@@ -51,12 +64,25 @@ def objet_en_cause(etiquettes: dict) -> tuple[str, str]:
+@@ -60,12 +72,25 @@ def objet_en_cause(etiquettes: dict) -> tuple[str, str]:
  @app.post("/alertmanager")
  def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
      """Alertmanager envoie un paquet d'alertes (status firing ou resolved)."""
@@ -169,13 +168,16 @@ index 4633f1a..48d27f0 100644
          objet, nom = objet_en_cause(etiquettes)
          if not nom or not (etiquettes.get("namespace") or objet == "Node"):
              log.info("alerte %s ignorée : pas de pod, ni d'objet connu", etiquettes.get("alertname"))
-@@ -68,9 +94,18 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
+@@ -79,12 +104,21 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
                               namespace="" if objet == "Node" else etiquettes["namespace"], pod=nom, objet=objet)
          inc.noter("alerte_recue", f"{inc.alerte} sur {inc.cible}")
          store.sauver(inc)
 +        INCIDENTS.labels(alerte=inc.alerte).inc()
          log.info("nouvel incident %s %s", inc.alerte, inc.cible)
-         taches.add_task(analyser, empreinte, alerte)
+         if optim.actif("file"):
+             file.ajouter(empreinte, alerte)
+         else:
+             taches.add_task(analyser, empreinte, alerte)
 -    return {"recu": len(paquet.get("alerts", []))}
 +    return {"recu": len(alertes)}
 +
@@ -189,15 +191,15 @@ index 4633f1a..48d27f0 100644
  
  
  # ---------------------------------------------------------------- étapes 4.2 à 4.4 : analyser et prévenir
-@@ -263,6 +298,7 @@ def _executer(inc: store.Incident, par: str) -> str:
-     inc.etat = "action_appliquee"
-     inc.action_appliquee = resultat
-     inc.noter("action_appliquee", resultat)
+@@ -359,6 +393,7 @@ def _executer(inc: store.Incident, par: str) -> str:
+     if optim.actif("cache"):
+         for origine in {inc.empreinte, (inc.trace.get("cache") or {}).get("origine", inc.empreinte)}:
+             _essayer(inc, cache.appliquer, origine)
 +    ACTIONS_APPROUVEES.labels(action=d["action"]).inc()
      _envoyer(inc, mail.action_appliquee, resultat)
      store.sauver(inc)
      log.info("action appliquée : %s", resultat)
-@@ -370,6 +406,7 @@ def resoudre(empreinte: str) -> None:
+@@ -476,6 +511,7 @@ def resoudre(empreinte: str) -> None:
      inc.etat = "resolu"
      inc.fin = time.time()
      inc.noter("resolue", "alerte résolue dans Prometheus")
@@ -205,15 +207,19 @@ index 4633f1a..48d27f0 100644
      _envoyer(inc, mail.incident_resolu)
      store.sauver(inc)
      log.info("incident résolu %s", inc.cible)
-diff --git a/agent/requirements.txt b/agent/requirements.txt
-index d63fa13..e1dfb2f 100644
---- a/agent/requirements.txt
-+++ b/agent/requirements.txt
-@@ -14,3 +14,4 @@ fastapi==0.168.3
- uvicorn==0.58.0
- kubernetes==37.0.3
- httpx==0.29.0
-+prometheus-client==0.27.0
+@@ -504,12 +540,6 @@ def api_etat() -> dict:
+             "decisions_console": bool(config.JETON_CONSOLE)}
+ 
+ 
+-@app.get("/metrics")
+-def metriques() -> Response:
+-    """Pour Prometheus (TP7)."""
+-    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+-
+-
+ @app.get("/api/optimisations")
+ def api_optimisations() -> dict:
+     return page.etat()
 diff --git a/agent/tests/test_aller_plus_loin.py b/agent/tests/test_aller_plus_loin.py
 new file mode 100644
 index 0000000..2761576

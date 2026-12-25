@@ -1,28 +1,39 @@
 """Agent IA d'incidents Kubernetes : webhook Alertmanager → diagnostic → email → validation → résolution."""
 import hmac
+import contextvars
 import html
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
 from dataclasses import asdict
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
-from . import config, enquete, k8s, llm, mail, runbooks, store, suivi
+from . import config, enquete, k8s, llm, mail, optim, runbooks, store, suivi
+from .optim import base, cache, file, gardes, mesures, page, rag_plus, routage, souvenirs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("agent")
+DEMARRAGE = time.time()
 
 
 @asynccontextmanager
 async def cycle_de_vie(_app):
     k8s.connecter()
     r = config.reglages()
-    log.info("agent prêt — modèle %s sur %s (API %s)", r["modele"], r["llm_url"], r["llm_api"])
+    base.preparer()
+    if n := store.migrer():
+        log.info("%d incident(s) recopié(s) de SQLite vers PostgreSQL", n)
+    if optim.actif("file"):
+        file.demarrer(analyser)
+    log.info("agent prêt — modèle %s sur %s (API %s) — optimisations : %s", r["modele"], r["llm_url"], r["llm_api"], ", ".join(sorted(optim.actives())) or "aucune")
     yield
+    file.arreter()
     suivi.fermer()
 
 
@@ -62,14 +73,19 @@ def recevoir(paquet: dict, taches: BackgroundTasks) -> dict:
             log.info("alerte %s ignorée : pas de pod, ni d'objet connu", etiquettes.get("alertname"))
             continue
         connu = store.lire(empreinte)
-        if connu and connu.etat != "resolu":
+        # une analyse commencée avant le démarrage de ce pod, et sans file, est perdue : on la refait au lieu de l'ignorer pour toujours
+        perdue = connu and connu.etat == "en_analyse" and connu.debut < DEMARRAGE and not optim.actif("file")
+        if connu and connu.etat != "resolu" and not perdue:
             continue  # déjà en cours : Alertmanager renvoie les alertes actives régulièrement
         inc = store.Incident(empreinte=empreinte, alerte=etiquettes.get("alertname", "?"),
                              namespace="" if objet == "Node" else etiquettes["namespace"], pod=nom, objet=objet)
         inc.noter("alerte_recue", f"{inc.alerte} sur {inc.cible}")
         store.sauver(inc)
         log.info("nouvel incident %s %s", inc.alerte, inc.cible)
-        taches.add_task(analyser, empreinte, alerte)
+        if optim.actif("file"):
+            file.ajouter(empreinte, alerte)
+        else:
+            taches.add_task(analyser, empreinte, alerte)
     return {"recu": len(paquet.get("alerts", []))}
 
 
@@ -95,7 +111,8 @@ def _chercher_runbooks(inc: store.Incident, faits: dict) -> list[dict]:
     if not r["rag_actif"]:
         return []
     try:
-        extraits, remarque = runbooks.chercher(runbooks.requete({"nom": inc.alerte}, faits), int(r["rag_nombre"]), r)
+        chercher = rag_plus.chercher if optim.actif("rag") else runbooks.chercher
+        extraits, remarque = chercher(runbooks.requete({"nom": inc.alerte}, faits), int(r["rag_nombre"]), r)
     except Exception as e:
         log.warning("runbooks indisponibles : %s", e)
         inc.noter("runbooks_indisponibles", f"diagnostic sans runbook : {type(e).__name__} : {str(e)[:200]}")
@@ -160,6 +177,7 @@ def _resolu_entre_temps(inc: store.Incident) -> bool:
 
 
 def analyser(empreinte: str, alerte: dict) -> None:
+    optim.nouveau(empreinte)
     inc = store.lire(empreinte)
     with suivi.incident(inc, config.reglages()["modele"]) as s:      # module Langfuse (TP3) : sans effet s'il est éteint
         _analyser(inc, alerte, s)
@@ -181,16 +199,9 @@ def _analyser(inc: store.Incident, alerte: dict, s: suivi.Suivi) -> None:
         except Exception as e:
             log.warning("historique du Deployment illisible : %s", e)
     trace = inc.trace = {"faits": faits, **({"langfuse": s.lien} if s.lien else {})}
-    res = _enqueter(inc, alerte, s.rappels)                              # module MCP (TP2) : les faits que le modèle a cherchés
-    vus = enquete.faits_pour_diagnostic(res, faits) if res else faits
-    trace["runbooks"] = _chercher_runbooks(inc, faits)        # module RAG (TP3) : les règles de l'équipe
-    if trace["runbooks"]:
-        s.etape("runbooks", "retriever", output=trace["runbooks"])
+    connu = _deja_vu(inc, faits)                              # cache (TP7) : la même panne, déjà diagnostiquée
     try:
-        d = llm.diagnostiquer({"nom": inc.alerte, **alerte.get("annotations", {})}, vus, trace=trace,
-                              runbooks=trace["runbooks"])
-        inc.noter("diagnostic", f"{d.get('cause', '?')} → {d.get('action', '?')} "
-                                f"({trace.get('duree_s', '?')} s, {len(trace.get('reponses', []))} appel(s) au modèle)")
+        d, vus = (dict(connu["diagnostic"]), connu["vus"]) if connu else _diagnostiquer(inc, alerte, faits, trace, s)
     except Exception as e:
         log.error("diagnostic impossible : %s", e)
         s.etape("diagnostic", "generation", model=trace.get("modele"), input=trace.get("message"), level="ERROR", status_message=str(e)[:300])
@@ -204,6 +215,10 @@ def _analyser(inc: store.Incident, alerte: dict, s: suivi.Suivi) -> None:
     s.etape("diagnostic", "generation", model=trace.get("modele"), output=trace.get("reponses"), metadata={"duree_s": trace.get("duree_s")},
             input=[{"role": "system", "content": trace.get("prompt_systeme")}, {"role": "user", "content": trace.get("message")}])
     calcul = str((d.get("parametres") or {}).get("calcul") or "")[:200]
+    if optim.actif("gardes"):
+        d = gardes.sortie(d)
+        if trace.get("lignes_retirees"):
+            inc.noter("injection", f"{trace['lignes_retirees']} ligne(s) retirée(s) des faits : elles donnaient un ordre à l'agent")
     try:  # garde-fous : le code vérifie ce que propose le modèle
         d["parametres"] = k8s.valider(d.get("action", "aucune"), d.get("parametres") or {}, faits)
         if d.get("action") == "revenir_version_precedente":
@@ -223,12 +238,86 @@ def _analyser(inc: store.Incident, alerte: dict, s: suivi.Suivi) -> None:
     inc.diagnostic = d
     s.etape("garde-fous", "guardrail", input={"action": d.get("action"), "parametres": d.get("parametres")}, output=d.get("refus") or "acceptée")
     s.conclure(d)
+    trace["consommation"] = mesures.bilan()
+    if optim.actif("cache") and not connu:
+        _essayer(inc, cache.ranger, inc.alerte, faits, vus, d, config.reglages(), inc.empreinte)
+    mesures.ANALYSE.observe(time.time() - inc.debut)
     if _resolu_entre_temps(inc):
         return
     inc.etat = "ouvert"
     _envoyer(inc, mail.incident_ouvert, faits)
     store.sauver(inc)
     log.info("diagnostic envoyé : %s → %s", d.get("cause"), d.get("action"))
+
+
+def _essayer(inc: store.Incident, fonction, *args):
+    """Une optimisation en panne ne doit jamais empêcher un diagnostic : on le note, et l'agent continue sans elle."""
+    try:
+        return fonction(*args)
+    except Exception as e:
+        log.warning("%s : %s", fonction.__module__, e)
+        inc.noter("optimisation_en_panne", f"{fonction.__module__.split('.')[-1]} : {type(e).__name__} : {str(e)[:150]}")
+        return None
+
+
+def _deja_vu(inc: store.Incident, faits: dict) -> dict | None:
+    if not optim.actif("cache"):
+        return None
+    trouve, remarque = _essayer(inc, cache.chercher, inc.alerte, faits, config.reglages()) or (None, "cache indisponible")
+    if not trouve:
+        inc.noter("cache", remarque)
+        return None
+    inc.trace["cache"] = {"origine": trouve["origine"], "score": trouve["score"]}
+    inc.noter("cache", f"même panne que l'incident {trouve['origine'][:8]} (ressemblance {trouve['score']:.2f}) : diagnostic réutilisé, aucun appel au modèle")
+    return trouve
+
+
+def _diagnostiquer(inc: store.Incident, alerte: dict, faits: dict, trace: dict, s: suivi.Suivi) -> tuple[dict, dict]:
+    """Enquête, runbooks, diagnostic. Retourne le diagnostic et les faits que le modèle a lus."""
+    if optim.actif("routage"):
+        niveau, raison = routage.niveau(inc.objet, faits)
+        optim.situer(niveau=niveau)
+        inc.noter("routage", f"modèle « {niveau} » : {raison}")
+    rappels = [*s.rappels, mesures.rappel()] if config.reglages()["mcp_actif"] else s.rappels
+    if optim.actif("parallele"):
+        # les runbooks se cherchent avec les faits du code : inutile d'attendre la fin de l'enquête
+        with ThreadPoolExecutor(1) as autre:
+            attendus = autre.submit(contextvars.copy_context().run, _chercher_runbooks, inc, faits)
+            res = _enqueter(inc, alerte, rappels)
+            trace["runbooks"] = attendus.result()
+    else:
+        res = _enqueter(inc, alerte, rappels)                 # module MCP (TP2) : les faits que le modèle a cherchés
+        trace["runbooks"] = _chercher_runbooks(inc, faits)    # module RAG (TP3) : les règles de l'équipe
+    vus = enquete.faits_pour_diagnostic(res, faits) if res else faits
+    if trace["runbooks"]:
+        s.etape("runbooks", "retriever", output=trace["runbooks"])
+    passes = (_essayer(inc, souvenirs.chercher, inc, faits.get("deployment")) or []) if optim.actif("memoire") else []
+    if passes:
+        trace["souvenirs"] = passes
+        inc.noter("memoire", f"{len(passes)} incident(s) passé(s) sur la même cible : " + " ; ".join(f"{p['date']} {p['action']}" for p in passes))
+    question = {"nom": inc.alerte, **alerte.get("annotations", {})}
+    d = llm.diagnostiquer(question, vus, trace=trace, runbooks=trace["runbooks"], souvenirs=passes)
+    inc.noter("diagnostic", f"{d.get('cause', '?')} → {d.get('action', '?')} "
+                            f"({trace.get('duree_s', '?')} s, {len(trace.get('reponses', []))} appel(s) au modèle)")
+    if optim.actif("routage") and niveau == "simple":
+        raison = routage.a_escalader(d, _refus(d, faits, vus))
+        if raison:                                            # cascade : le petit modèle n'a pas suffi, le modèle fort reprend
+            mesures.compter("escalade")
+            optim.situer(niveau="fort")
+            d = llm.diagnostiquer(question, vus, trace=trace, runbooks=trace["runbooks"], souvenirs=passes, rappel=raison)
+            inc.noter("escalade", f"{raison} → le modèle fort répond : {d.get('action', '?')}")
+    return d, vus
+
+
+def _refus(d: dict, faits: dict, vus: dict) -> str:
+    """Le même contrôle que les garde-fous, à blanc : sert à décider d'une escalade."""
+    try:
+        p = k8s.valider(d.get("action", "aucune"), d.get("parametres") or {}, faits)
+        if d.get("action") == "revenir_version_precedente":
+            k8s.verifier_lecture(p["images"], vus)
+    except (k8s.ActionRefusee, ValueError, TypeError) as e:
+        return str(e)
+    return ""
 
 
 # ---------------------------------------------------------------- étape 4.5 : validation humaine
@@ -251,6 +340,12 @@ def _executer(inc: store.Incident, par: str) -> str:
     d = inc.diagnostic
     if d.get("refus") or d.get("action") in (None, "aucune"):
         raise HTTPException(400, "aucune action applicable")
+    if optim.actif("gardes") and gardes.trop_d_actions(inc.namespace, d["deployment"], time.time()):
+        raise HTTPException(429, f"déjà {gardes.ACTIONS_PAR_HEURE} actions en une heure sur {d['deployment']} : l'agent tourne en rond, un humain doit regarder")
+    if optim.actif("revalider") and inc.objet == "Pod":
+        change = k8s.change_depuis(inc.namespace, d["deployment"], inc.trace.get("faits", {}))
+        if change:
+            raise HTTPException(409, f"le Deployment a changé depuis le diagnostic ({change}) : l'action n'est plus sûre, attendez la prochaine analyse")
     inc.decision = {"decision": "approuvee", "par": par, "raison": "", "t": time.time()}
     inc.noter("approuvee", f"par {par}")
     suivi.noter(inc, "approuvee", 1)
@@ -263,6 +358,9 @@ def _executer(inc: store.Incident, par: str) -> str:
     inc.etat = "action_appliquee"
     inc.action_appliquee = resultat
     inc.noter("action_appliquee", resultat)
+    if optim.actif("cache"):
+        for origine in {inc.empreinte, (inc.trace.get("cache") or {}).get("origine", inc.empreinte)}:
+            _essayer(inc, cache.appliquer, origine)
     _envoyer(inc, mail.action_appliquee, resultat)
     store.sauver(inc)
     log.info("action appliquée : %s", resultat)
@@ -286,6 +384,13 @@ def _incident_ou_404(empreinte: str) -> store.Incident:
     return inc
 
 
+def _oublier(inc: store.Incident) -> None:
+    """Un humain dit que c'est faux : ce diagnostic ne doit plus jamais sortir du cache."""
+    if optim.actif("cache"):
+        for origine in {inc.empreinte, (inc.trace.get("cache") or {}).get("origine", inc.empreinte)}:
+            _essayer(inc, cache.oublier, origine)
+
+
 class Decision(BaseModel):
     decision: str = Field(pattern="^(approuver|refuser)$")
     raison: str = Field(default="", max_length=1000)
@@ -306,6 +411,7 @@ def decider(empreinte: str, d: Decision, x_jeton_console: str | None = Header(de
     inc.decision = {"decision": "refusee", "par": d.par, "raison": d.raison.strip(), "t": time.time()}
     inc.noter("refusee", f"par {d.par} : {d.raison.strip()}")
     suivi.noter(inc, "approuvee", 0, d.raison.strip())
+    _oublier(inc)
     store.sauver(inc)
     return {"etat": "refuse"}
 
@@ -323,6 +429,8 @@ def noter_diagnostic(empreinte: str, a: Avis, x_jeton_console: str | None = Head
     inc = _incident_ou_404(empreinte)
     inc.avis = {**a.model_dump(), "t": time.time()}
     suivi.noter(inc, "diagnostic_juste", (a.note + 1) / 2, a.vraie_cause)
+    if a.note < 0:
+        _oublier(inc)
     inc.noter("avis", ("👍" if a.note > 0 else "👎" if a.note < 0 else "neutre") + (f" — vraie cause : {a.vraie_cause}" if a.vraie_cause else ""))
     store.sauver(inc)
     return {"enregistre": True}
@@ -396,6 +504,22 @@ def api_etat() -> dict:
     return {"reglages": r, "ollama": r["llm_url"], "fichier_reglages": config.FICHIER_REGLAGES,
             "secrets": {nom: bool(config.secret(nom)) for nom in config.SECRETS},   # présents ou non, jamais leur valeur
             "decisions_console": bool(config.JETON_CONSOLE)}
+
+
+@app.get("/metrics")
+def metriques() -> Response:
+    """Pour Prometheus (TP7)."""
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get("/api/optimisations")
+def api_optimisations() -> dict:
+    return page.etat()
+
+
+@app.get("/optimisations", response_class=HTMLResponse)
+def optimisations() -> str:
+    return page.html_page()
 
 
 @app.get("/", response_class=HTMLResponse)

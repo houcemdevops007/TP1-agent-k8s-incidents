@@ -1,4 +1,4 @@
-"""Étape 4.6 — mémoire des incidents (SQLite) : un incident = une alerte (fingerprint)."""
+"""Étape 4.6 — mémoire des incidents : un incident = une alerte (fingerprint). SQLite, ou PostgreSQL si BASE_URL est défini (TP7)."""
 import json
 import secrets
 import sqlite3
@@ -7,6 +7,7 @@ import time
 from dataclasses import asdict, dataclass, field
 
 from . import config
+from .optim import base
 
 _verrou = threading.Lock()
 
@@ -47,17 +48,43 @@ def _cnx() -> sqlite3.Connection:
 
 
 def sauver(inc: Incident) -> None:
+    if base.url():
+        with base.cnx() as c:       # jsonb refuse le caractère nul qu'un log peut contenir
+            c.execute("INSERT INTO incidents VALUES (%s, %s) ON CONFLICT (empreinte) DO UPDATE SET donnees = excluded.donnees",
+                      (inc.empreinte, json.dumps(asdict(inc), default=str).replace("\\u0000", "")))
+        return
     with _verrou, _cnx() as c:
         c.execute("INSERT OR REPLACE INTO incidents VALUES (?, ?)", (inc.empreinte, json.dumps(asdict(inc))))
 
 
 def lire(empreinte: str) -> Incident | None:
+    if base.url():
+        with base.cnx() as c:
+            ligne = c.execute("SELECT donnees FROM incidents WHERE empreinte = %s", (empreinte,)).fetchone()
+        return Incident(**ligne[0]) if ligne else None
     with _verrou, _cnx() as c:
         ligne = c.execute("SELECT donnees FROM incidents WHERE empreinte = ?", (empreinte,)).fetchone()
     return Incident(**json.loads(ligne[0])) if ligne else None
 
 
 def tous() -> list[Incident]:
+    if base.url():
+        with base.cnx() as c:
+            return [Incident(**l[0]) for l in c.execute("SELECT donnees FROM incidents ORDER BY (donnees->>'debut')::float DESC").fetchall()]
     with _verrou, _cnx() as c:
         lignes = c.execute("SELECT donnees FROM incidents").fetchall()
     return sorted((Incident(**json.loads(l[0])) for l in lignes), key=lambda i: i.debut, reverse=True)
+
+
+def migrer() -> int:
+    """TP7 : au premier démarrage avec PostgreSQL, l'historique SQLite est recopié. Rien n'est effacé de l'ancienne base."""
+    if not base.url():
+        return 0
+    with _verrou, _cnx() as c:
+        lignes = c.execute("SELECT donnees FROM incidents").fetchall()
+    with base.cnx() as c:
+        if c.execute("SELECT EXISTS (SELECT 1 FROM incidents)").fetchone()[0]:
+            return 0
+        for l in lignes:
+            c.execute("INSERT INTO incidents VALUES (%s, %s) ON CONFLICT DO NOTHING", (json.loads(l[0])["empreinte"], l[0].replace("\\u0000", "")))
+    return len(lignes)

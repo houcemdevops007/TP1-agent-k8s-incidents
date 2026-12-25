@@ -5,3 +5,5 @@ httpx==0.29.0
 kopf==1.45.2
 cryptography==51.0.1
 psycopg[binary]==3.3.10
+# le code de l'agent, partagé avec la console, compte ses appels au modèle
+prometheus-client==0.27.0

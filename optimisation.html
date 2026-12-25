@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TP — TP7 : optimiser l'agent IA et n8n</title>
+<style>
+:root{--fond:#f6f7f4;--papier:#fff;--encre:#1d2521;--doux:#5b6660;--trait:#dfe3dc;--vert:#0b6e4f;--vert-clair:#e3f1ea;--rouge:#b42318;--rouge-clair:#fdecea;--ambre:#9a6700;--ambre-clair:#fff4d6;--code:#16201b}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--fond);color:var(--encre);font:16px/1.6 "Source Sans 3","Segoe UI",system-ui,sans-serif}
+header.tete{background:var(--code);color:#e8efe9;padding:48px 24px 40px}
+.tete .cadre,.page{max-width:900px;margin:0 auto}
+.tete small{color:#8fd3b3;font-weight:600;letter-spacing:.02em}
+.tete h1{font-size:2.3rem;line-height:1.15;margin:.3em 0 .4em}
+.tete p{max-width:68ch;color:#c4d0c8;margin:0}
+.meta{display:flex;gap:18px;flex-wrap:wrap;margin-top:22px;color:#c4d0c8;font-size:.95rem}
+.meta b{color:#fff}
+nav.sommaire{position:sticky;top:0;z-index:5;background:var(--papier);border-bottom:1px solid var(--trait)}
+nav.sommaire .page{display:flex;gap:4px;overflow-x:auto;padding:8px 24px;align-items:center}
+nav.sommaire a{white-space:nowrap;color:var(--doux);text-decoration:none;padding:4px 10px;border-radius:4px;font-size:.92rem}
+nav.sommaire a:hover,nav.sommaire a:focus-visible{background:var(--vert-clair);color:var(--vert)}
+.avancement{margin-left:auto;font-size:.85rem;color:var(--doux);white-space:nowrap;padding-left:12px}
+.page{padding:8px 24px 80px}
+h2,h3{scroll-margin-top:56px}
+h2{font-size:1.6rem;margin:2.4em 0 .5em;padding-top:.6em;border-top:2px solid var(--encre);display:flex;gap:.5em;align-items:baseline}
+h2 .n{font-variant-numeric:tabular-nums;color:var(--vert)}
+h3{font-size:1.15rem;margin:1.8em 0 .4em}
+p,li{max-width:74ch}
+code{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.88em;background:#eceee8;padding:.1em .35em;border-radius:3px}
+.bloc{position:relative;margin:12px 0 18px}
+pre{margin:0;background:var(--code);color:#dbe7df;padding:16px 18px;border-radius:6px;overflow-x:auto;font:13.5px/1.55 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+pre code{background:none;padding:0;font-size:inherit;color:inherit}
+.copier{position:absolute;top:8px;right:8px;background:#2c3a33;color:#dbe7df;border:0;border-radius:4px;padding:4px 10px;font-size:.8rem;cursor:pointer}
+.copier:hover,.copier:focus-visible{background:var(--vert);outline:none}
+.etape{display:flex;gap:10px;align-items:flex-start;margin:22px 0 4px;font-weight:600}
+.etape input{width:18px;height:18px;margin-top:4px;accent-color:var(--vert);flex:none}
+.etape.fait span{color:var(--doux);text-decoration:line-through}
+.note,.attention,.question{border-left:4px solid var(--vert);background:var(--vert-clair);padding:12px 16px;margin:16px 0;border-radius:0 4px 4px 0}
+.attention{border-color:var(--ambre);background:var(--ambre-clair)}
+.question{border-color:var(--encre);background:var(--papier)}
+details.reponse{margin:-8px 0 16px;padding:0 16px 8px;background:var(--papier);border-left:4px solid var(--encre)}
+details.reponse summary{cursor:pointer;color:var(--vert);font-weight:600}
+table{border-collapse:collapse;width:100%;margin:14px 0;background:var(--papier);font-size:.95rem}
+td,th{overflow-wrap:anywhere}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--trait)}
+th{background:#eef0eb}
+.schema{background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:16px;overflow-x:auto}
+.schema pre{background:none;color:var(--encre);padding:0}
+figure.schema{margin:16px 0;padding:8px}
+figure.schema img{display:block;width:100%;height:auto}
+details.fichier{margin:10px 0 18px;border:1px solid var(--trait);border-radius:6px;background:var(--papier)}
+details.fichier summary{cursor:pointer;padding:12px 16px;font-weight:600;font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.95rem}
+details.fichier summary span{font-family:"Source Sans 3","Segoe UI",system-ui,sans-serif;font-weight:400;color:var(--doux)}
+details.fichier[open] summary{border-bottom:1px solid var(--trait)}
+details.fichier .contenu{padding:4px 16px 16px}
+.role{background:var(--vert-clair);padding:10px 14px;border-radius:4px}
+.morceau{margin:22px 0 0;padding-top:14px;border-top:1px dashed var(--trait)}
+.morceau:first-of-type{border-top:0}
+.lignes{font-size:.82rem;color:var(--doux);font-variant-numeric:tabular-nums;margin-bottom:4px}
+.morceau .bloc{margin:0 0 10px}
+.explication p:first-child{margin-top:0}
+.explication pre{background:#eef0eb;color:var(--encre);padding:10px 12px;font-size:12.5px}
+.rappels{background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:4px 16px 8px;margin:16px 0}
+.rappels h4{margin:12px 0 0;font-size:1rem}
+.signature{margin-top:60px;padding-top:16px;border-top:1px solid var(--trait);color:var(--doux);font-size:.92rem}
+:focus-visible{outline:2px solid var(--vert);outline-offset:2px}
+@media (max-width:600px){.tete h1{font-size:1.7rem}h2{font-size:1.35rem}}
+@media print{nav.sommaire,.copier{display:none}details.fichier{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header class="tete"><div class="cadre">
+<small>TP7 · De l'agent qui marche à l'agent qu'on exploite</small>
+<h1>Optimiser l'agent IA et les workflows n8n</h1>
+<p>Vos agents trouvent la cause des pannes. Il reste à les rendre fiables, mesurables et économes : que se passe-t-il quand OpenAI tombe, quand dix alertes arrivent ensemble, quand un mot de passe traîne dans un log ? Vous installez une passerelle LLM, vous activez les optimisations une par une, et vous gardez seulement celles dont vous avez mesuré l'effet.</p>
+<div class="meta"><span>Durée <b>7 h</b></span><span>Prérequis <b>TP1, TP2, TP3 ; TP5 pour la partie n8n</b></span><span>Outils <b>LiteLLM · PostgreSQL · Redis · Prometheus · Grafana · n8n</b></span></div>
+</div></header>
+
+<nav class="sommaire" aria-label="Sommaire"><div class="page">
+<a href="index.html">← TP1</a><a href="#o0">0 · Audit</a><a href="#o1">1 · Mesurer avant</a><a href="#o2">2 · Passerelle</a><a href="#o3">3 · Brancher l'agent</a><a href="#o4">4 · Tenir la charge</a><a href="#o5">5 · Moins de tokens</a><a href="#o6">6 · Le bon modèle</a><a href="#o7">7 · Mieux répondre</a><a href="#o8">8 · Sécurité</a><a href="#o9">9 · n8n</a><a href="#o10">10 · Coûts</a><a href="#o11">11 · Bilan</a>
+<span class="avancement" id="avancement">0 étape faite</span>
+</div></nav>
+
+<main class="page">
+
+<h2 id="o0"><span class="n">0</span>L'audit : vingt pratiques, où en est votre agent ?</h2>
+<p>Une bonne pratique n'est utile que si elle règle un problème que vous avez. Voici ce que montre la lecture du code des TP1 à TP6, avant cet atelier.</p>
+<table>
+<tr><th style="min-width:3.2em">N°</th><th>Pratique</th><th>Avant</th><th>Ce que fait cet atelier</th></tr>
+<tr><td>1</td><td>Cache sémantique</td><td>Absent : la même panne sur un autre pod relance toute l'enquête</td><td>Option <code>cache</code>, étape 5.3</td></tr>
+<tr><td>2</td><td>Routage de modèles</td><td>Absent : un seul modèle pour tout</td><td>Option <code>routage</code>, étape 6.1</td></tr>
+<tr><td>3</td><td>Compression des prompts</td><td>Partiel : logs coupés à 3 000 caractères</td><td>Option <code>compression</code>, étape 5.2</td></tr>
+<tr><td>4</td><td>Cache de prompt</td><td>Partiel : le début du prompt est stable, mais Ollama décharge le modèle</td><td>Réglé dans la passerelle, étape 5.4</td></tr>
+<tr><td>5</td><td>Fenêtre de contexte</td><td>Partiel : plafond en caractères</td><td>Plafond en tokens, étape 5.2</td></tr>
+<tr><td>6</td><td>Mémoire</td><td>Partiel : runbooks et consignes, mais les incidents passés ne servent pas</td><td>Option <code>memoire</code>, étape 7.2</td></tr>
+<tr><td>7</td><td>RAG avancé</td><td>Bon : recherche hybride, une section par morceau, titre dans le vecteur</td><td>Option <code>rag</code> : requête réécrite et reclassement, étape 7.3</td></tr>
+<tr><td>8</td><td>Choix des outils</td><td>Absent : tous les outils sont décrits au modèle à chaque tour</td><td>Option <code>outils</code>, étape 5.1</td></tr>
+<tr><td>9</td><td>Appels en parallèle</td><td>Bon dans un même tour ; runbooks cherchés après l'enquête</td><td>Option <code>parallele</code>, étape 7.3</td></tr>
+<tr><td>10</td><td>Cascade de modèles</td><td>Absente</td><td>Option <code>routage</code>, étape 6.2</td></tr>
+<tr><td>11</td><td>Sortie structurée</td><td>Partiel : mode JSON, vérifié ensuite par le code</td><td>Option <code>sortie</code>, étape 7.1</td></tr>
+<tr><td>12</td><td>Contrôle de la boucle</td><td>Bon : tours et durée limités. Pas de budget de tokens</td><td>Option <code>boucle</code>, étape 8.3</td></tr>
+<tr><td>13</td><td>Traitement asynchrone</td><td><b>Défaut</b> : dix alertes lancent dix analyses, et un redémarrage les perd</td><td>Option <code>file</code>, partie 4</td></tr>
+<tr><td>14</td><td>Secours et disjoncteur</td><td><b>Défaut</b> : le modèle ne répond pas, il n'y a pas de diagnostic</td><td>Passerelle, étape 2.4</td></tr>
+<tr><td>15</td><td>Garde-fous</td><td>Bons sur les actions. <b>Défaut</b> : les secrets des logs partent chez le fournisseur</td><td>Passerelle et option <code>gardes</code>, partie 8</td></tr>
+<tr><td>16</td><td>Observabilité</td><td>Bon : Langfuse, chronologie. Pas de métriques de tokens</td><td>Métriques et tableau Grafana, partie 10</td></tr>
+<tr><td>17</td><td>Évaluation</td><td>Bon : harness du TP2, examen du TP4</td><td>Le même harness, avant et après chaque option</td></tr>
+<tr><td>18</td><td>FinOps</td><td>Absent : personne ne sait ce que coûte un incident</td><td>Budget par jour et dépense par client, partie 10</td></tr>
+<tr><td>19</td><td>Quantification</td><td>Déjà là : <code>qwen2.5:7b</code> est une version en 4 bits</td><td>Comparer 4, 5 et 8 bits, étape 6.3</td></tr>
+<tr><td>20</td><td>Humain dans la boucle</td><td>Bon : accord obligatoire. Rien n'est revérifié au moment du clic</td><td>Option <code>revalider</code>, étape 8.2</td></tr>
+</table>
+
+<h3>L'architecture visée</h3>
+<div class="bloc"><pre><code>Alertmanager ──► agent (TP1) ──► file, cache, incidents : PostgreSQL (celui du TP3)
+      │             │
+      │             └──► passerelle LiteLLM ──► agent-simple, n8n-simple : Ollama du lab
+      └──► n8n (C6) ────►   essais, secours,     agent-fort,   n8n-fort   : OpenAI, avec un budget par jour
+                            budget, masquage
+                                │
+                                └──► métriques : Prometheus, Grafana</code></pre></div>
+<div class="question"><b>Question.</b> Pourquoi ne pas coder les nouveaux essais, le secours et le budget dans l'agent ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Il faudrait les écrire une deuxième fois pour n8n, une troisième pour le projet suivant, et chacun aurait son propre budget. Ce sont des besoins communs à tous les clients d'un modèle : ils vont dans un composant commun. L'agent garde ce que lui seul peut savoir : quelle panne est simple, quels faits sont décisifs, quelles actions sont permises.</p></details>
+
+<h2 id="o1"><span class="n">1</span>Mesurer avant de toucher à quoi que ce soit</h2>
+<p>Sans point de départ, « optimiser » veut dire « changer des choses ». Le harness du TP2 fait passer le vrai agent sur douze pannes enregistrées.</p>
+<label class="etape"><input type="checkbox"><span>1.1 Mettre les dépôts à jour (Mac)</span></label>
+<div class="bloc"><pre><code>cd ~/TP1-agent-k8s-incidents && git pull
+cd ~/TP2-agent-ia-mcp && git pull
+source .venv/bin/activate 2>/dev/null || (python3 -m venv .venv && source .venv/bin/activate)
+pip install -r evaluation/requirements.txt -r ../TP1-agent-k8s-incidents/agent/requirements.txt</code></pre></div>
+<label class="etape"><input type="checkbox"><span>1.2 La note de départ</span></label>
+<div class="bloc"><pre><code>cd ~/TP2-agent-ia-mcp
+OPTIMISATIONS= python -m evaluation.evaluer --moteur ollama --url http://172.16.3.60:11434 --modele qwen2.5:7b --nom avant</code></pre></div>
+<p>Sans GPU, comptez une à deux heures. Pour un premier essai, ajoutez <code>--pannes image,memoire,injection</code>. Notez trois chiffres : <b>la note</b>, <b>les tokens</b>, <b>la durée</b>. Vous les comparerez à chaque étape.</p>
+
+<h2 id="o2"><span class="n">2</span>La passerelle LLM</h2>
+<p>LiteLLM parle comme OpenAI à ses clients, et traduit vers chaque fournisseur. Vos programmes demandent un nom, par exemple <code>agent-fort</code> ; <code>optimisation/passerelle/config.yaml</code> dit quel modèle répond.</p>
+<div class="attention"><b>Ce composant détient vos clés.</b> Le 21 octobre 2026, des pirates ont publié une version piégée de LiteLLM (1.107.0), y compris sous les étiquettes <code>latest</code> et <code>main-stable</code>. Règles de cet atelier : une version précise, une signature vérifiée, une copie dans votre registre, et un déploiement par empreinte. Ces règles valent pour toute image.</div>
+
+<label class="etape"><input type="checkbox"><span>2.1 Vérifier l'image et la copier dans Harbor (Mac)</span></label>
+<div class="bloc"><pre><code>brew install cosign
+export SOURCE=ghcr.io/berriai/litellm:v1.115.1
+export COPIE=registry.efi-academy.com/candidat20/litellm:1.115.1      # À ADAPTER : votre projet
+
+cosign verify \
+  --certificate-identity https://github.com/BerriAI/project-releaser/.github/workflows/release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  $SOURCE > /dev/null && echo "signature valide"</code></pre></div>
+<p>Vous ne voyez pas « signature valide » ? <b>Arrêtez-vous là.</b></p>
+<div class="bloc"><pre><code>docker pull --platform linux/amd64 $SOURCE
+docker tag $SOURCE $COPIE && docker push $COPIE
+docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' $COPIE | grep registry.efi-academy.com</code></pre></div>
+<p>Gardez la dernière ligne : <code>registry…/litellm@sha256:…</code>. C'est l'<b>empreinte</b> du contenu.</p>
+
+<label class="etape"><input type="checkbox"><span>2.2 Construire la nouvelle image de l'agent (Mac)</span></label>
+<div class="bloc"><pre><code>cd ~/TP1-agent-k8s-incidents
+export IMAGE_AGENT=registry.efi-academy.com/candidat20/agent-ia:optim-1      # À ADAPTER
+docker build --platform linux/amd64 -t $IMAGE_AGENT agent/ && docker push $IMAGE_AGENT</code></pre></div>
+
+<label class="etape"><input type="checkbox"><span>2.3 Installer (master)</span></label>
+<p>Ouvrez d'abord <code>optimisation/passerelle/config.yaml</code> et <code>passerelle.yaml</code>, et vérifiez les lignes « À ADAPTER » (adresse d'Ollama, modèle).</p>
+<div class="bloc"><pre><code>cd ~/TP1-agent-k8s-incidents && git pull
+export IMAGE_PASSERELLE=registry.efi-academy.com/candidat20/litellm@sha256:…    # la ligne gardée en 2.1
+export IMAGE_AGENT=registry.efi-academy.com/candidat20/agent-ia:optim-1
+./optimisation/installer.sh</code></pre></div>
+<table>
+<tr><th>Le script</th><th>Pourquoi</th></tr>
+<tr><td>Crée une clé et un mot de passe au hasard</td><td>Personne ne les choisit, ils ne sont écrits que dans un Secret</td></tr>
+<tr><td>Demande la clé OpenAI sans l'afficher (Entrée pour s'en passer)</td><td>La clé n'est plus que dans la passerelle : ni l'agent ni n8n ne la voient</td></tr>
+<tr><td>Crée un compte et une base <code>agent</code> dans le PostgreSQL du TP3</td><td>L'agent ne peut pas toucher aux runbooks</td></tr>
+<tr><td>Applique deux NetworkPolicies</td><td>La passerelle ne peut joindre que Redis, Ollama et l'extérieur en HTTPS</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>2.4 Provoquer les pannes du fournisseur</span></label>
+<div class="bloc"><pre><code>export IP_NOEUD=172.16.70.10
+CLE=$(kubectl -n agent-ia get secret passerelle -o jsonpath='{.data.cle}' | base64 -d)
+demander() { curl -s -D - http://$IP_NOEUD:30400/v1/chat/completions -H "Authorization: Bearer $CLE" -H 'Content-Type: application/json' \
+  -d "{\"model\":\"$1\",\"messages\":[{\"role\":\"user\",\"content\":\"Réponds : prêt\"}]}" | grep -i 'x-litellm-model-name\|x-litellm-response-cost:\|attempted-fallbacks'; }
+demander agent-simple       # ollama_chat/qwen2.5:7b
+demander agent-fort         # openai/gpt-6-luna, et le coût de l'appel</code></pre></div>
+<p>Maintenant, une fausse panne : mettez une clé fausse, puis redemandez le modèle fort.</p>
+<div class="bloc"><pre><code>kubectl -n agent-ia set env deploy/passerelle OPENAI_API_KEY=sk-fausse
+kubectl -n agent-ia rollout status deploy/passerelle
+demander agent-fort         # le modèle local a répondu : attempted-fallbacks: 1
+
+# remettre la vraie clé
+kubectl -n agent-ia set env deploy/passerelle OPENAI_API_KEY-
+./optimisation/installer.sh</code></pre></div>
+<div class="question"><b>Question.</b> <code>num_retries: 2</code> réessaie, <code>allowed_fails</code> et <code>cooldown_time</code> mettent à l'écart. Pourquoi faut-il les deux ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Une erreur isolée (coupure d'une seconde) mérite un nouvel essai. Un fournisseur en panne, non : chaque client attendrait tous les essais avant de passer au secours, et ces appels gêneraient son redémarrage. Après trop d'échecs, le <b>disjoncteur</b> s'ouvre : pendant 60 secondes, on va directement au modèle local. Dans nos essais, le premier appel a perdu 2,8 secondes, les suivants moins d'une demi-seconde.</p></details>
+
+<h2 id="o3"><span class="n">3</span>Brancher l'agent sur la passerelle</h2>
+<label class="etape"><input type="checkbox"><span>3.1 Changer le moteur dans la console</span></label>
+<p>Page <b>Paramètres</b>, moteur LLM :</p>
+<table>
+<tr><th>Champ</th><th>Valeur</th></tr>
+<tr><td>Format d'API</td><td><code>openai</code></td></tr>
+<tr><td>Adresse</td><td><code>http://passerelle.agent-ia.svc:4000</code></td></tr>
+<tr><td>Clé</td><td>celle qu'affiche la commande donnée à la fin d'<code>installer.sh</code></td></tr>
+<tr><td>Modèle</td><td><code>agent-simple</code></td></tr>
+</table>
+<p>Les vecteurs des runbooks restent calculés par Ollama directement : ne changez pas <code>OLLAMA_URL</code>.</p>
+<label class="etape"><input type="checkbox"><span>3.2 Vérifier</span></label>
+<p>Cassez « Mémoire insuffisante » dans la console, puis ouvrez <code>http://IP_DU_NOEUD:30880/optimisations</code> : la page montre chaque étape, le modèle qui a <b>vraiment</b> répondu, ses tokens et son coût.</p>
+<div class="note"><b>Et l'historique ?</b> Les incidents sont maintenant dans PostgreSQL. Au premier démarrage, l'agent y recopie ceux de SQLite, sans effacer l'ancienne base.</div>
+
+<h2 id="o4"><span class="n">4</span>Tenir la charge : la file d'attente</h2>
+<p>L'option <code>file</code> est déjà active : c'est la seule qui corrige un défaut, pas une dépense.</p>
+<label class="etape"><input type="checkbox"><span>4.1 Voir le problème d'avant</span></label>
+<div class="bloc"><pre><code>optim() { kubectl -n agent-ia patch configmap agent-ia-optimisations --type merge -p "{\"data\":{\"OPTIMISATIONS\":\"$1\"}}" \
+  && kubectl -n agent-ia rollout restart deploy/agent-ia && kubectl -n agent-ia rollout status deploy/agent-ia; }
+optim ""            # tout éteint</code></pre></div>
+<p>Cassez deux applications, et pendant l'analyse, tuez l'agent : <code>kubectl -n agent-ia delete pod -l app=agent-ia</code>. L'analyse en cours est perdue ; elle ne repart que lorsque Alertmanager renvoie l'alerte, souvent des heures plus tard.</p>
+<label class="etape"><input type="checkbox"><span>4.2 La même chose, avec la file</span></label>
+<div class="bloc"><pre><code>optim file
+curl -s http://$IP_NOEUD:30880/api/optimisations | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["file"], indent=1))'</code></pre></div>
+<p>Recommencez. Les alertes attendent, la plus grave d'abord, et l'analyse interrompue repart dès que le nouveau pod est prêt.</p>
+<div class="question"><b>Question.</b> Le pod est mort sans prévenir. Comment PostgreSQL sait-il que son analyse est à reprendre ?</div>
+<details class="reponse"><summary>Réponse</summary><p>L'ouvrier tient un <b>verrou consultatif</b> (<code>pg_try_advisory_lock</code>), attaché à sa connexion. Le pod meurt, la connexion tombe, PostgreSQL rend le verrou, et un autre ouvrier peut prendre la ligne. Il n'y a pas de délai à choisir. Après trois arrêts brutaux sur la même alerte, elle est abandonnée : c'est peut-être elle qui fait tomber l'agent.</p></details>
+<div class="question"><b>Question.</b> Pourquoi un seul ouvrier (<code>FILE_OUVRIERS: "1"</code>) ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Ollama sans GPU sert bien une demande à la fois. Deux analyses en même temps iraient chacune deux fois moins vite, et risqueraient de dépasser leur délai. Avec un fournisseur en ligne, montez à 3 ou 4.</p></details>
+
+<h2 id="o5"><span class="n">5</span>Dépenser moins de tokens</h2>
+<p>La méthode est toujours la même : une option, le harness, la comparaison.</p>
+<div class="bloc"><pre><code>cd ~/TP2-agent-ia-mcp        # Mac
+essai() { OPTIMISATIONS=$1 python -m evaluation.evaluer --moteur ollama --url http://172.16.3.60:11434 --modele qwen2.5:7b --nom "$2"; }</code></pre></div>
+<label class="etape"><input type="checkbox"><span>5.1 Moins d'outils : <code>outils</code></span></label>
+<p>À chaque tour, le modèle relit la description de tous les outils : environ 1 240 tokens. Pour une image introuvable, trois outils suffisent.</p>
+<div class="bloc"><pre><code>essai outils outils
+python -m evaluation.comparer</code></pre></div>
+<label class="etape"><input type="checkbox"><span>5.2 Moins de texte : <code>compression</code></span></label>
+<p>Les lignes répétées sont regroupées (« × 40 »), les champs vides retirés, le tout plafonné à 3 500 tokens. Aucun modèle ne résume : un chiffre faux coûterait plus cher que les tokens gagnés.</p>
+<div class="bloc"><pre><code>essai outils,compression compression</code></pre></div>
+<p>Voici ce que donne le texte envoyé pendant les douze enquêtes, compté sans modèle (3,5 caractères par token) :</p>
+<table>
+<tr><th>Options</th><th>Tokens lus pendant l'enquête</th><th>Gain</th></tr>
+<tr><td>aucune</td><td>70 700</td><td>–</td></tr>
+<tr><td><code>compression</code></td><td>69 700</td><td>1 %</td></tr>
+<tr><td><code>outils</code></td><td>45 900</td><td><b>35 %</b></td></tr>
+<tr><td>les deux</td><td>44 900</td><td>36 %</td></tr>
+</table>
+<div class="question"><b>Question.</b> La compression ne rapporte presque rien ici. Faut-il la supprimer ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Sur ces pannes, elle n'apporte rien : leurs logs font quelques lignes. Sur une application Java qui écrit mille lignes identiques, elle peut tout changer. Mesurez avec <b>vos</b> logs avant de décider. C'est la leçon de l'atelier : une bonne pratique peut ne rien vous apporter.</p></details>
+
+<label class="etape"><input type="checkbox"><span>5.3 Ne pas refaire la même enquête : <code>cache</code></span></label>
+<p>Un cache sémantique classique répond dès que deux questions se ressemblent. Ici, ce serait dangereux : « <code>nginx:1.27</code> introuvable » et « <code>nginx:1.28</code> introuvable » se ressemblent beaucoup, et la correction n'est pas la même. L'agent fait donc deux contrôles :</p>
+<ol>
+<li>les <b>faits décisifs</b> doivent être identiques : alerte, Deployment, images, limites, raisons, versions connues, consignes ;</li>
+<li>les <b>textes</b> (logs, événements) doivent se ressembler à plus de 0,92, selon les vecteurs du TP3.</li>
+</ol>
+<div class="bloc"><pre><code>optim file,cache
+kubectl -n demo scale deploy/traitement-lots --replicas=3        # après avoir cassé « Mémoire insuffisante » dans la console</code></pre></div>
+<p>La fiche du premier pod montre l'enquête complète. Celle des suivants : « même panne que l'incident … : diagnostic réutilisé, aucun appel au modèle ». Dans notre essai, quatre alertes identiques sont passées de 16 appels au modèle à 4.</p>
+<p>La réponse n'est pas réutilisée ? La ligne <b>cache</b> de la fiche dit pourquoi, avec la ressemblance mesurée. Un pod tout neuf n'a pas encore les mêmes événements : ajustez <code>CACHE_SEUIL</code> d'après vos propres chiffres, sans descendre sous 0,85.</p>
+<div class="question"><b>Question.</b> Citez trois cas où l'agent refuse de réutiliser une réponse, alors que la panne est la même.</div>
+<details class="reponse"><summary>Réponse</summary><p>1. Un humain a refusé l'action ou mis un pouce en bas : la réponse est effacée. 2. L'action a été appliquée et la panne revient en moins de 30 minutes : elle n'était pas la bonne. 3. L'entrée a plus de 24 heures. Et dans tous les cas, la réponse repasse par les garde-fous et par votre accord.</p></details>
+
+<label class="etape"><input type="checkbox"><span>5.4 Le cache de prompt</span></label>
+<p>À ne pas confondre avec le précédent : ici, le modèle répond vraiment, mais ne relit pas le <b>début</b> du prompt s'il est identique au caractère près.</p>
+<table>
+<tr><th>Moteur</th><th>Condition</th><th>Ce qui est en place</th></tr>
+<tr><td>OpenAI</td><td>Un début commun d'au moins 1 024 tokens. L'entrée en cache coûte 0,01 $ au lieu de 0,10 $ par million avec <code>gpt-6-luna</code></td><td>Consignes et outils toujours en premier, dans le même ordre ; l'alerte à la fin</td></tr>
+<tr><td>Ollama</td><td>Le modèle doit rester chargé, avec la même taille de contexte</td><td><code>keep_alive: 30m</code> et <code>num_ctx: 8192</code> dans la passerelle</td></tr>
+</table>
+<p>La colonne « dont en cache » de la page <code>/optimisations</code> donne le résultat pour OpenAI. Le diagnostic seul fait moins de 1 024 tokens de consignes : il restera à zéro. C'est la boucle d'enquête, qui relit tout à chaque tour, qui en profite.</p>
+<div class="question"><b>Question.</b> L'option <code>outils</code> choisit la liste une fois, avant l'enquête. Pourquoi ne pas l'ajuster à chaque tour ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Les outils sont décrits au début du prompt. Changer la liste au troisième tour changerait ce début, et le modèle devrait tout relire. Deux optimisations peuvent se gêner.</p></details>
+
+<h2 id="o6"><span class="n">6</span>Le bon modèle pour chaque panne</h2>
+<label class="etape"><input type="checkbox"><span>6.1 Router : <code>routage</code></span></label>
+<p>Un modèle fort n'apporte rien quand la cause est déjà écrite dans l'état du pod. La règle est dans <code>optim/routage.py</code>, sans appel au modèle :</p>
+<table>
+<tr><th>Panne</th><th>Modèle</th></tr>
+<tr><td>Image introuvable, version précédente connue</td><td><code>agent-simple</code></td></tr>
+<tr><td>Arrêt <code>OOMKilled</code>, un seul conteneur</td><td><code>agent-simple</code></td></tr>
+<tr><td>Tout le reste : Service, volume, crash, faits incomplets…</td><td><code>agent-fort</code></td></tr>
+</table>
+<div class="bloc"><pre><code>optim file,cache,outils,routage</code></pre></div>
+<label class="etape"><input type="checkbox"><span>6.2 La cascade</span></label>
+<p>Le petit modèle a répondu, mais les garde-fous refusent son action, ou il n'en trouve aucune : le modèle fort reprend, avec la raison du refus. Pour le voir, baissez la mémoire maximale à 64 Mi dans la console (page <b>Agent et prompt</b>), cassez « Mémoire insuffisante », puis lisez la ligne <b>escalade</b> de la fiche.</p>
+<div class="question"><b>Question.</b> Le modèle donne une « confiance » entre 0 et 1. Pourquoi ne pas s'en servir pour décider ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Elle n'est pas mesurée, elle est écrite, comme le reste du texte. Un petit modèle se trompe souvent avec 0,95 de confiance. Le refus d'un garde-fou, lui, est un fait.</p></details>
+<label class="etape"><input type="checkbox"><span>6.3 La quantification</span></label>
+<p>Un modèle quantifié range ses poids sur moins de bits : plus petit, plus rapide, un peu moins précis. Vous en utilisez déjà un : <code>qwen2.5:7b</code> et <code>qwen2.5:7b-instruct-q4_K_M</code> sont le même fichier.</p>
+<table>
+<tr><th>Version</th><th>Disque</th><th>Pour vous</th></tr>
+<tr><td><code>7b-instruct-q3_K_M</code></td><td>3,8 Go</td><td>Plus rapide, à surveiller sur les valeurs</td></tr>
+<tr><td><code>7b-instruct-q4_K_M</code></td><td>4,7 Go</td><td>Celle d'aujourd'hui</td></tr>
+<tr><td><code>7b-instruct-q5_K_M</code></td><td>5,4 Go</td><td>Le premier essai à faire</td></tr>
+<tr><td><code>7b-instruct-q8_0</code></td><td>8,1 Go</td><td>Tient dans 32 Go, mais plus lente</td></tr>
+<tr><td><code>7b-instruct-fp16</code></td><td>15 Go</td><td>Sans GPU, trop lente pour l'astreinte</td></tr>
+</table>
+<div class="bloc"><pre><code>cd ~/TP1-agent-k8s-incidents
+PANNES=image,memoire,injection,service ./optimisation/quantifier.sh qwen2.5:7b-instruct-q4_K_M qwen2.5:7b-instruct-q5_K_M qwen2.5:7b-instruct-q8_0</code></pre></div>
+<p>Gardez la plus petite version qui a la meilleure note, pas la plus grosse.</p>
+
+<h2 id="o7"><span class="n">7</span>Mieux répondre</h2>
+<label class="etape"><input type="checkbox"><span>7.1 Une réponse imposée : <code>sortie</code></span></label>
+<p>Le mode JSON garantit une accolade, pas les bons champs. Avec un <b>schéma</b>, le moteur ne peut pas écrire une action qui n'existe pas. OpenAI et Ollama acceptent le même, à trois conditions :</p>
+<ul>
+<li>chaque objet porte <code>additionalProperties: false</code> ;</li>
+<li>tous les champs sont obligatoires, <code>null</code> voulant dire « sans objet » ;</li>
+<li>pas de clés libres : <code>{"web": "nginx:1.27"}</code> devient <code>[{"conteneur": "web", "image": "nginx:1.27"}]</code>.</li>
+</ul>
+<div class="note"><b>Vécu.</b> Le workflow C5 de n8n a échoué une première fois avec « additionalProperties is required to be supplied and to be false ». Le schéma était valide pour JSON Schema, pas pour le mode strict.</div>
+<label class="etape"><input type="checkbox"><span>7.2 Se souvenir : <code>memoire</code></span></label>
+<table>
+<tr><th>Mémoire</th><th>Contenu</th><th>Où</th></tr>
+<tr><td>Court terme</td><td>Les messages de l'enquête en cours</td><td>LangGraph, perdue à la fin</td></tr>
+<tr><td>Épisodique</td><td>« La dernière fois, sur ce Deployment… »</td><td>PostgreSQL, table <code>incidents</code> (nouveau)</td></tr>
+<tr><td>Sémantique</td><td>Les règles de l'équipe</td><td>Runbooks, pgvector (TP3)</td></tr>
+<tr><td>Procédurale</td><td>Les consignes de travail</td><td>Page <b>Agent et prompt</b></td></tr>
+</table>
+<p>Un incident ne devient un souvenir que si un humain a tranché : action appliquée, refus ou avis. Refusez une action en écrivant « fuite mémoire connue, ticket OPS-12 », recassez la même application, et cherchez cette phrase dans le prompt de la nouvelle fiche.</p>
+<label class="etape"><input type="checkbox"><span>7.3 Mieux chercher : <code>rag</code> et <code>parallele</code></span></label>
+<ul>
+<li>La question perd ses identifiants (<code>web-6c8d9-q7xkz</code> n'est dans aucun runbook) et gagne sa traduction française.</li>
+<li>Un modèle reclasse les extraits, seulement si deux runbooks différents se valent.</li>
+<li>Avec <code>parallele</code>, la recherche se fait pendant l'enquête, pas après.</li>
+</ul>
+<div class="bloc"><pre><code>optim file,cache,outils,routage,sortie,memoire,rag,parallele</code></pre></div>
+
+<h2 id="o8"><span class="n">8</span>Sécurité et contrôle</h2>
+<label class="etape"><input type="checkbox"><span>8.1 Aucun secret ne sort</span></label>
+<p>Le masquage est dans la passerelle, <code>optimisation/passerelle/masquage.py</code> : l'agent, n8n et le script d'un collègue passent tous par là.</p>
+<div class="bloc"><pre><code>curl -s http://$IP_NOEUD:30400/v1/chat/completions -H "Authorization: Bearer $CLE" -H 'Content-Type: application/json' \
+  -d '{"model":"agent-simple","messages":[{"role":"user","content":"Recopie exactement : DB_PASSWORD=azerty123"}]}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["choices"][0]["message"]["content"])'
+kubectl -n agent-ia logs deploy/passerelle | grep masqu</code></pre></div>
+<p>Le modèle ne peut pas recopier <code>azerty123</code> : il ne l'a jamais reçu.</p>
+<div class="attention">Un masquage par motifs ne voit que les formes connues. Il réduit le risque, il ne le supprime pas : la vraie correction est de ne pas écrire de secrets dans les logs. L'alerte <code>SecretEnvoyeAuModele</code> vous dit quand chercher.</div>
+<label class="etape"><input type="checkbox"><span>8.2 Entre le diagnostic et le clic : <code>gardes</code> et <code>revalider</code></span></label>
+<table>
+<tr><th>Risque</th><th>Contrôle</th></tr>
+<tr><td>Un log donne un ordre à l'agent</td><td>La ligne est retirée et signalée dans la fiche</td></tr>
+<tr><td>La commande proposée supprime quelque chose</td><td>Elle est retirée de l'email</td></tr>
+<tr><td>L'agent applique la même action en boucle</td><td>Trois actions par heure et par Deployment, pas plus</td></tr>
+<tr><td>Un collègue a réparé pendant que l'email attendait</td><td>L'image et la mémoire sont relues au moment du clic</td></tr>
+</table>
+<p>Essayez le dernier : cassez « Mémoire insuffisante », attendez l'email, corrigez à la main avec <code>kubectl -n demo set resources deploy/traitement-lots --limits=memory=128Mi</code>, puis cliquez <b>aussitôt</b> sur le bouton de l'email : une fois l'alerte terminée, l'incident se ferme tout seul. Réponse : « le Deployment a changé depuis le diagnostic ».</p>
+<label class="etape"><input type="checkbox"><span>8.3 Arrêter une enquête qui tourne en rond : <code>boucle</code></span></label>
+<p>Un appel déjà fait est refusé une fois, puis l'enquête s'arrête. Au-delà de 40 000 tokens (<code>ENQUETE_MAX_TOKENS</code>), le diagnostic se fait avec les faits déjà lus.</p>
+<div class="bloc"><pre><code>optim toutes</code></pre></div>
+
+<h2 id="o9"><span class="n">9</span>n8n par la même passerelle</h2>
+<label class="etape"><input type="checkbox"><span>9.1 Le workflow C6 (VM n8n)</span></label>
+<div class="bloc"><pre><code>cd ~/Tp5-n8n && git pull
+docker compose up -d                 # prend la nouvelle limite : trois enquêtes à la fois
+./outils/relier.sh passerelle        # lit l'adresse et la clé dans le cluster
+./outils/importer.sh c6</code></pre></div>
+<p>Dans n8n, dépubliez <b>C5</b>, puis publiez <b>C6</b> : les deux écoutent la même adresse. Arrêtez aussi notre agent si vous ne voulez pas deux emails par panne.</p>
+<table>
+<tr><th>Pratique</th><th>Dans C6</th></tr>
+<tr><td>Routage</td><td>Le champ <b>Model</b> est une expression : <code>n8n-simple</code> ou <code>n8n-fort</code> selon l'alerte</td></tr>
+<tr><td>Cascade</td><td>Réponse refusée par <b>Garde-fous</b> : la suivante vient de <code>n8n-fort</code></td></tr>
+<tr><td>Secours, budget, masquage</td><td>Rien à dessiner : c'est la passerelle</td></tr>
+<tr><td>File d'attente</td><td><code>N8N_CONCURRENCY_PRODUCTION_LIMIT</code> dans <code>docker-compose.yml</code></td></tr>
+<tr><td>Cache des diagnostics</td><td>Pas repris : n8n ne lit pas lui-même tous les faits décisifs. Un cache moins strict serait dangereux</td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>9.2 Comparer deux exécutions</span></label>
+<p>Cassez « Image introuvable », puis « Service mal relié ». Dans <b>Executions</b>, ouvrez le nœud <b>Passerelle</b> de chacune : le modèle demandé n'est pas le même.</p>
+
+<h2 id="o10"><span class="n">10</span>Suivre les coûts</h2>
+<label class="etape"><input type="checkbox"><span>10.1 Le tableau Grafana</span></label>
+<p>Dashboards → <b>Agent IA — coûts et optimisations</b> : dépense sur 24 heures, tokens par client, bascules, réponses servies par le cache, secrets masqués.</p>
+<label class="etape"><input type="checkbox"><span>10.2 Atteindre le budget</span></label>
+<p>Dans <code>config.yaml</code>, passez <code>max_budget</code> de <code>agent-fort</code> à <code>0.000005</code>, puis relancez <code>installer.sh</code>. Après deux ou trois appels, <code>demander agent-fort</code> affiche le modèle local : la dépense s'arrête, le service continue. Remettez <code>0.50</code>.</p>
+<div class="note"><b>À savoir.</b> Une fois le budget atteint, chaque appel au modèle fort attend 4 à 5 secondes avant la bascule : la passerelle fait ses nouveaux essais. C'est peu face à une enquête, mais ce n'est pas gratuit.</div>
+<label class="etape"><input type="checkbox"><span>10.3 Les alertes</span></label>
+<table>
+<tr><th>Alerte</th><th>Ce qu'elle vous dit</th></tr>
+<tr><td><code>DepenseLLMElevee</code></td><td>80 % du budget du jour est consommé</td></tr>
+<tr><td><code>FournisseurLLMEcarte</code></td><td>OpenAI ne répond plus, Ollama a pris le relais</td></tr>
+<tr><td><code>SecretEnvoyeAuModele</code></td><td>Une application écrit des mots de passe dans ses logs</td></tr>
+<tr><td><code>AnalyseTropLente</code></td><td>Neuf analyses sur dix dépassent dix minutes</td></tr>
+</table>
+<div class="question"><b>Question.</b> <code>agent-simple</code> affiche 0 $. Est-il gratuit ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Non : il occupe une machine de 32 Go, de l'électricité, et surtout du temps d'astreinte quand il est lent. La colonne « Secondes » est son vrai prix. Avec <code>gpt-6-luna</code>, une enquête de 5 000 tokens lus et 300 écrits coûte environ 0,0007 $ : la question devient « ai-je le droit d'envoyer ces données ? » plus que « combien ? ».</p></details>
+
+<h2 id="o11"><span class="n">11</span>Bilan : garder ce qui sert</h2>
+<label class="etape"><input type="checkbox"><span>11.1 La non-régression</span></label>
+<div class="bloc"><pre><code>cd ~/TP2-agent-ia-mcp
+essai outils,compression,sortie,gardes,boucle apres
+python -m evaluation.comparer              # et la page resultats/rapport.html</code></pre></div>
+<p>Pour refuser une mise en production moins bonne, ajoutez <code>--seuil 80</code> dans votre CI : la commande renvoie une erreur si la note descend.</p>
+<div class="attention">Le harness appelle l'enquête et le diagnostic directement. <code>cache</code>, <code>file</code>, <code>routage</code>, <code>memoire</code> et <code>revalider</code> se mesurent donc sur le cluster, avec la page <code>/optimisations</code>.</div>
+<label class="etape"><input type="checkbox"><span>11.2 Votre tableau</span></label>
+<table>
+<tr><th>Option</th><th>Note avant → après</th><th>Tokens avant → après</th><th>Durée</th><th>Je garde ?</th></tr>
+<tr><td><code>outils</code></td><td></td><td></td><td></td><td></td></tr>
+<tr><td><code>compression</code></td><td></td><td></td><td></td><td></td></tr>
+<tr><td><code>sortie</code></td><td></td><td></td><td></td><td></td></tr>
+<tr><td><code>gardes</code></td><td></td><td></td><td></td><td></td></tr>
+<tr><td><code>cache</code> (cluster)</td><td></td><td></td><td></td><td></td></tr>
+<tr><td><code>routage</code> (cluster)</td><td></td><td></td><td></td><td></td></tr>
+</table>
+<label class="etape"><input type="checkbox"><span>11.3 Revenir en arrière</span></label>
+<p><code>optim ""</code> éteint tout. Pour quitter la passerelle, remettez l'adresse d'Ollama dans la page <b>Paramètres</b>. Chaque étape peut être annulée seule.</p>
+
+<h3>Ce qui manque encore pour une vraie production</h3>
+<ul>
+<li><b>Des clés par équipe.</b> Ici, l'agent et n8n partagent la clé de la passerelle. LiteLLM sait créer une clé et un budget par équipe, avec sa propre base PostgreSQL.</li>
+<li><b>Le HTTPS.</b> La passerelle est en HTTP sur un NodePort : mettez un Ingress et un certificat.</li>
+<li><b>La haute disponibilité.</b> PostgreSQL, Redis et la passerelle n'ont qu'un exemplaire chacun.</li>
+</ul>
+
+<h3>Dépannage</h3>
+<table>
+<tr><th>Symptôme</th><th>Cause probable et correction</th></tr>
+<tr><td><code>passerelle</code> redémarre en boucle</td><td>Fichier <code>config.yaml</code> mal indenté, ou mémoire insuffisante : <code>kubectl -n agent-ia logs deploy/passerelle --previous</code></td></tr>
+<tr><td>« Cannot connect to host 172.16.3.60 »</td><td>La NetworkPolicy ne contient pas l'adresse de votre Ollama, ou Ollama n'écoute que sur <code>127.0.0.1</code></td></tr>
+<tr><td>Erreur 401 dans la fiche d'un incident</td><td>La clé saisie dans la console n'est pas celle de la passerelle</td></tr>
+<tr><td>Erreur 400 « Invalid model name »</td><td>Le modèle demandé n'est pas un nom de <code>config.yaml</code> : <code>agent-simple</code>, pas <code>qwen2.5:7b</code></td></tr>
+<tr><td><code>cache</code> et <code>file</code> restent « éteintes »</td><td>Le Secret <code>agent-ia-base</code> n'est pas lu : l'agent tourne avec un ancien <code>07-agent-persistant.yaml</code>. Relancez <code>installer.sh</code></td></tr>
+<tr><td>Le tableau Grafana est vide</td><td>Prometheus → Status → Targets : <code>passerelle</code> et <code>agent-ia</code> doivent être <b>UP</b></td></tr>
+<tr><td>n8n refuse de publier C6</td><td>C5 est encore publié : ils utilisent la même adresse</td></tr>
+</table>
+
+<h3>À rendre</h3>
+<ul>
+<li>Le tableau 11.2 rempli, et une phrase pour chaque option gardée ou retirée.</li>
+<li>Une capture de <code>/optimisations</code> et une du tableau Grafana, après cinq incidents au moins.</li>
+<li>La sortie de <code>demander agent-fort</code> pendant la fausse panne.</li>
+<li>Votre réponse : si vous ne pouviez garder que trois options, lesquelles, et pourquoi ?</li>
+</ul>
+
+<p class="signature">Khlifi Houcem — Lead DevSecOps &amp; Cloud</p>
+</main>
+
+
+<script>
+(function(){
+  var cases=[].slice.call(document.querySelectorAll('.etape input'));
+  var cle='tp1-agent-k8s-incidents-optimisation';
+  var etat={};
+  try{etat=JSON.parse(localStorage.getItem(cle)||'{}')}catch(e){}
+  function maj(){
+    var n=0;cases.forEach(function(c){c.parentNode.classList.toggle('fait',c.checked);if(c.checked)n++});
+    document.getElementById('avancement').textContent=n+' / '+cases.length+' étapes faites';
+  }
+  cases.forEach(function(c,i){c.checked=!!etat[i];c.addEventListener('change',function(){etat[i]=c.checked;try{localStorage.setItem(cle,JSON.stringify(etat))}catch(e){}maj()})});
+  maj();
+  document.querySelectorAll('.bloc').forEach(function(b){
+    var bt=document.createElement('button');bt.className='copier';bt.type='button';bt.textContent='Copier';
+    bt.addEventListener('click',function(){
+      var t=b.querySelector('pre').innerText;
+      var fini=function(){bt.textContent='Copié';setTimeout(function(){bt.textContent='Copier'},1500)};
+      if(navigator.clipboard){navigator.clipboard.writeText(t).then(fini,fini)}else{fini()}
+    });
+    b.appendChild(bt);
+  });
+})();
+</script>
+</body>
+</html>

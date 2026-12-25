@@ -1,0 +1,339 @@
+# Prometheus lit la passerelle et l'agent, alerte sur la dépense et les pannes, et Grafana affiche le tout.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: {name: passerelle, namespace: agent-ia}
+spec:
+  selector: {matchLabels: {app: passerelle}}
+  endpoints:
+    - port: http
+      path: /metrics/
+      interval: 30s
+      authorization: {type: Bearer, credentials: {name: passerelle, key: cle}}
+---
+# Le même objet qu'à l'exercice 8.5 : si vous l'avez déjà, rien ne change
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: {name: agent-ia, namespace: agent-ia}
+spec:
+  selector: {matchLabels: {app: agent-ia}}
+  endpoints:
+    - {port: http, path: /metrics, interval: 30s}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: {name: agent-ia-optimisations, namespace: monitoring}
+spec:
+  groups:
+    - name: agent-ia.llm
+      rules:
+        - alert: DepenseLLMElevee
+          expr: sum by (requested_model) (increase(litellm_spend_metric_total[24h])) > 0.40
+          labels: {severity: warning}
+          annotations: {summary: "{{ $labels.requested_model }} : {{ $value | printf \"%.2f\" }} $ en 24 h, budget de 0,50 $ bientôt atteint"}
+        - alert: FournisseurLLMEcarte
+          expr: increase(litellm_deployment_cooled_down_total[10m]) > 0
+          labels: {severity: warning}
+          annotations: {summary: "{{ $labels.litellm_model_name }} mis à l'écart (erreur {{ $labels.exception_status }}) : le modèle local répond à sa place"}
+        - alert: SecretEnvoyeAuModele
+          expr: sum by (modele) (increase(passerelle_secrets_masques_total[1h])) > 0
+          labels: {severity: info}
+          annotations: {summary: "La passerelle a masqué des secrets destinés à {{ $labels.modele }} : une application écrit des mots de passe dans ses logs"}
+        - alert: AnalyseTropLente
+          expr: histogram_quantile(0.9, sum by (le) (rate(agent_ia_analyse_secondes_bucket[1h]))) > 600
+          for: 10m
+          labels: {severity: warning}
+          annotations: {summary: "9 analyses sur 10 dépassent 10 minutes entre l'alerte et le diagnostic"}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tableau-agent-optimisations
+  namespace: monitoring
+  labels: {grafana_dashboard: "1"}
+data:
+  agent-optimisations.json: |
+    {
+     "title": "Agent IA — coûts et optimisations",
+     "uid": "agent-ia-llm",
+     "schemaVersion": 39,
+     "time": {
+      "from": "now-6h",
+      "to": "now"
+     },
+     "refresh": "30s",
+     "panels": [
+      {
+       "id": 1,
+       "title": "Dépense sur 24 h",
+       "type": "stat",
+       "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "fieldConfig": {
+        "defaults": {
+         "unit": "currencyUSD",
+         "min": 0
+        },
+        "overrides": []
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "sum(increase(litellm_spend_metric_total[24h]))",
+         "legendFormat": "total",
+         "instant": true
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "none"
+       }
+      },
+      {
+       "id": 2,
+       "title": "Diagnostics servis par le cache, 24 h",
+       "type": "stat",
+       "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 5
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "fieldConfig": {
+        "defaults": {
+         "unit": "short",
+         "min": 0
+        },
+        "overrides": []
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "sum(increase(agent_ia_evenements_total{nom=\"cache_trouve\"}[24h])) or vector(0)",
+         "legendFormat": "cache",
+         "instant": true
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "none"
+       }
+      },
+      {
+       "id": 3,
+       "title": "Alerte → diagnostic (médiane)",
+       "type": "stat",
+       "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 5
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "fieldConfig": {
+        "defaults": {
+         "unit": "s",
+         "min": 0
+        },
+        "overrides": []
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "histogram_quantile(0.5, sum by (le) (rate(agent_ia_analyse_secondes_bucket[6h])))",
+         "legendFormat": "médiane",
+         "instant": true
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "none"
+       }
+      },
+      {
+       "id": 4,
+       "title": "Secrets masqués, 24 h",
+       "type": "stat",
+       "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 5
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "fieldConfig": {
+        "defaults": {
+         "unit": "short",
+         "min": 0
+        },
+        "overrides": []
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "sum(increase(passerelle_secrets_masques_total[24h])) or vector(0)",
+         "legendFormat": "secrets",
+         "instant": true
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "none"
+       }
+      },
+      {
+       "id": 5,
+       "title": "Tokens par client et par modèle",
+       "type": "timeseries",
+       "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 8
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "fieldConfig": {
+        "defaults": {
+         "unit": "short",
+         "min": 0
+        },
+        "overrides": []
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "sum by (requested_model, model) (rate(litellm_total_tokens_metric_total[5m])) * 60",
+         "legendFormat": "{{requested_model}} → {{model}}"
+        }
+       ]
+      },
+      {
+       "id": 6,
+       "title": "Tokens de l'agent par étape",
+       "type": "timeseries",
+       "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 8
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "fieldConfig": {
+        "defaults": {
+         "unit": "short",
+         "min": 0
+        },
+        "overrides": []
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "sum by (etape, sens) (rate(agent_ia_tokens_total[5m])) * 60",
+         "legendFormat": "{{etape}} · {{sens}}"
+        }
+       ]
+      },
+      {
+       "id": 7,
+       "title": "Pannes de fournisseur et bascules",
+       "type": "timeseries",
+       "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "fieldConfig": {
+        "defaults": {
+         "unit": "short",
+         "min": 0
+        },
+        "overrides": []
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "sum by (litellm_model_name) (increase(litellm_deployment_cooled_down_total[5m]))",
+         "legendFormat": "{{litellm_model_name}} écarté"
+        },
+        {
+         "refId": "B",
+         "expr": "sum by (requested_model, fallback_model) (increase(litellm_deployment_successful_fallbacks_total[5m]))",
+         "legendFormat": "{{requested_model}} → {{fallback_model}}"
+        }
+       ]
+      },
+      {
+       "id": 8,
+       "title": "Ce que les optimisations ont fait",
+       "type": "timeseries",
+       "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "fieldConfig": {
+        "defaults": {
+         "unit": "short",
+         "min": 0
+        },
+        "overrides": []
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "sum by (nom) (increase(agent_ia_evenements_total[5m]))",
+         "legendFormat": "{{nom}}"
+        }
+       ]
+      }
+     ]
+    }
