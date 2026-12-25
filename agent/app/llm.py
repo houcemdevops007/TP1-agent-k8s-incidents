@@ -8,7 +8,6 @@ import httpx
 
 from . import config, runbooks as rag
 from .k8s import ACTIONS
-from .optim import actif, allegement, gardes, mesures, routage, situer, sortie, souvenirs as memoire
 
 SYSTEME = f"""Tu es un ingénieur SRE Kubernetes d'astreinte.
 On te donne une alerte et des FAITS collectés sur le cluster. Tu réponds UNIQUEMENT en JSON :
@@ -46,26 +45,14 @@ def prompt_systeme(consignes: str = "") -> str:
 
 
 def _demande(messages: list[dict], modele: str, temperature: float) -> str:
-    """L'appel du diagnostic : au bon modèle (TP7, routage), avec un schéma de réponse (TP7, sortie)."""
-    return demander(messages, routage.modele(modele), temperature, sortie.SCHEMA if actif("sortie") else None)
+    """Un appel au moteur configuré (réglages en vigueur : format d'API, adresse, clé)."""
+    r = config.reglages()
+    if r["llm_api"] == "openai":
+        return demande_openai(messages, modele, temperature, r["llm_url"], config.secret("llm_cle"))
+    return demande_ollama(messages, modele, temperature, r["llm_url"])
 
 
-def demander(messages: list[dict], modele: str, temperature: float, schema: dict | None = None) -> str:
-    """Un appel au moteur configuré (réglages en vigueur : format d'API, adresse, clé), compté dans tous les cas (TP7, mesures)."""
-    r, usage, debut = config.reglages(), {}, time.time()
-    try:
-        if r["llm_api"] == "openai":
-            texte = demande_openai(messages, modele, temperature, r["llm_url"], config.secret("llm_cle"), schema, usage)
-        else:
-            texte = demande_ollama(messages, modele, temperature, r["llm_url"], schema, usage)
-    except Exception as e:
-        mesures.appel(modele, duree=time.time() - debut, resultat=type(e).__name__)
-        raise
-    mesures.appel(usage.pop("modele", "") or modele, duree=time.time() - debut, **usage)      # le modèle qui a VRAIMENT répondu, secours compris
-    return texte
-
-
-def demande_ollama(messages: list[dict], modele: str, temperature: float, url: str, schema: dict | None = None, usage: dict | None = None) -> str:
+def demande_ollama(messages: list[dict], modele: str, temperature: float, url: str) -> str:
     options = {"temperature": temperature}
     if sum(len(m["content"]) for m in messages) > 9000 or config.reglages()["mcp_actif"]:
         # au-delà de son contexte (souvent 4096 tokens par défaut), Ollama coupe le message sans prévenir ;
@@ -73,25 +60,11 @@ def demande_ollama(messages: list[dict], modele: str, temperature: float, url: s
         options["num_ctx"] = 8192
     r = httpx.post(
         f"{url.rstrip('/')}/api/chat",
-        json={"model": modele, "messages": messages, "stream": False, "format": schema or "json", "options": options},
+        json={"model": modele, "messages": messages, "stream": False, "format": "json", "options": options},
         timeout=config.OLLAMA_TIMEOUT_S,
     )
     r.raise_for_status()
-    d = r.json()
-    if usage is not None:
-        usage.update(entree=d.get("prompt_eval_count", 0), sortie=d.get("eval_count", 0))
-    return d["message"]["content"]
-
-
-def _relever(usage: dict | None, r) -> None:
-    """Tokens et coût d'une réponse au format OpenAI. Le coût vient de l'en-tête de la passerelle LiteLLM ; sans elle, il reste à zéro."""
-    u = r.json().get("usage") or {}
-    if usage is not None:
-        for cle, plus in (("entree", u.get("prompt_tokens")), ("sortie", u.get("completion_tokens")),
-                          ("cache", (u.get("prompt_tokens_details") or {}).get("cached_tokens")),
-                          ("cout", float(getattr(r, "headers", {}).get("x-litellm-response-cost") or 0))):
-            usage[cle] = usage.get(cle, 0) + (plus or 0)
-        usage["modele"] = getattr(r, "headers", {}).get("x-litellm-model-name") or ""
+    return r.json()["message"]["content"]
 
 
 def options_raisonnement(modele: str) -> dict:
@@ -100,15 +73,14 @@ def options_raisonnement(modele: str) -> dict:
     return {"reasoning_effort": "none"} if re.search(r"(^|/)gpt-(5\.6|6)", modele) else {}
 
 
-def demande_openai(messages: list[dict], modele: str, temperature: float, url: str, cle: str = "", schema: dict | None = None, usage: dict | None = None) -> str:
+def demande_openai(messages: list[dict], modele: str, temperature: float, url: str, cle: str = "") -> str:
     """Même demande au format OpenAI : quatre différences seulement (adresse, format JSON, température, réponse)."""
     entetes = {"Authorization": f"Bearer {cle}"} if cle else {}
 
     def appel(mode_json: bool):
         corps = {"model": modele, "messages": messages, "temperature": temperature, **options_raisonnement(modele)}
         if mode_json:
-            corps["response_format"] = ({"type": "json_schema", "json_schema": {"name": "reponse", "strict": True, "schema": schema}} if schema
-                                        else {"type": "json_object"})
+            corps["response_format"] = {"type": "json_object"}
         return httpx.post(f"{url.rstrip('/')}/v1/chat/completions", headers=entetes, json=corps,
                           timeout=config.OLLAMA_TIMEOUT_S)
 
@@ -118,14 +90,12 @@ def demande_openai(messages: list[dict], modele: str, temperature: float, url: s
         # certains moteurs ou modèles refusent le mode JSON : le prompt l'exige déjà, la réponse est vérifiée ensuite
         mode_json, r = False, appel(False)
     r.raise_for_status()
-    _relever(usage, r)
     texte = sans_raisonnement(r.json()["choices"][0]["message"]["content"] or "")
-    if mode_json and not schema and not _json_valide(texte):
+    if mode_json and not _json_valide(texte):
         # gpt-oss sur Bedrock : avec le mode JSON, le modèle raisonne puis rend parfois un objet cassé ({"{"}) ;
         # sans l'option, il écrit le JSON demandé par le prompt. Mettre LLM_FORMAT_JSON=non évite ce second appel.
         r = appel(False)
         r.raise_for_status()
-        _relever(usage, r)
         texte = sans_raisonnement(r.json()["choices"][0]["message"]["content"] or "")
     return texte
 
@@ -182,7 +152,7 @@ def oubli_selecteur(d: dict, faits: dict) -> str:
 
 
 def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
-                  demande=None, runbooks: list[dict] | None = None, souvenirs: list[dict] | None = None, rappel: str = "") -> dict:
+                  demande=None, runbooks: list[dict] | None = None) -> dict:
     """Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n'est pas exploitable.
 
     reglages : modèle, température et consignes ; par défaut ceux en vigueur (config.reglages()).
@@ -190,30 +160,18 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
     trace : si fourni, reçoit le prompt, les réponses brutes du modèle et la durée (fiche incident de la console).
     demande : fonction d'appel au modèle (par défaut _demande) ; le banc de test de la console en passe une autre.
     runbooks : extraits trouvés par le RAG (TP3), ajoutés après les faits ; le modèle doit citer celui qu'il suit.
-    souvenirs : incidents passés sur la même cible (TP7). rappel : pourquoi on redemande, quand un modèle plus fort prend la suite (TP7).
     """
     r = reglages or config.reglages()
     faits = {**faits, "memoire_max_autorisee": f"{r.get('memoire_max_mi') or config.reglages()['memoire_max_mi']}Mi"}
-    situer(etape="diagnostic")
-    if actif("gardes"):
-        faits, retirees = gardes.nettoyer(faits)
-        if retirees and trace is not None:
-            trace["lignes_retirees"] = retirees
-    if actif("compression"):
-        faits = allegement.plafonner(allegement.alleger(faits))
     messages = [
-        {"role": "system", "content": prompt_systeme(r.get("consignes", "")) + (sortie.CONSIGNE if actif("sortie") else "")},
+        {"role": "system", "content": prompt_systeme(r.get("consignes", ""))},
         {"role": "user", "content": "ALERTE:\n" + json.dumps(alerte, ensure_ascii=False)
-            + "\n\nFAITS:\n" + json.dumps(faits, ensure_ascii=False, default=str, separators=(",", ":") if actif("compression") else None)},
+            + "\n\nFAITS:\n" + json.dumps(faits, ensure_ascii=False, default=str)},
     ]
     appeler = demande or _demande
     debut = time.time()
     if runbooks:
         messages[1]["content"] += "\n\n" + rag.pour_le_prompt(runbooks)
-    if souvenirs:
-        messages[1]["content"] += "\n\n" + memoire.pour_le_prompt(souvenirs)
-    if rappel:
-        messages[1]["content"] += f"\n\nUN PREMIER DIAGNOSTIC N'A PAS SUFFI : {rappel}. Reprends les FAITS depuis le début."
     if r.get("consignes", "").strip():
         # rappel en fin de message : un petit modèle (7B) suit mieux ce qu'il lit en dernier qu'une fin de prompt système
         messages[1]["content"] += "\n\nCONSIGNES DE L'ÉQUIPE (à appliquer, elles priment sur les valeurs par défaut) :\n" + r["consignes"].strip()
@@ -224,7 +182,6 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
     derniere_erreur, a_corriger = "", None
     for _ in range(2):
         texte = appeler(messages, r["modele"], float(r["temperature"]))
-        situer(niveau="fort")                 # si cette réponse ne convient pas, la suivante viendra du modèle fort (sans effet sans routage)
         if trace is not None:
             trace["reponses"].append(texte)
             trace["duree_s"] = round(time.time() - debut, 2)
@@ -232,8 +189,6 @@ def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace
             d = json.loads(texte)
             if not isinstance(d, dict) or "cause" not in d or "action" not in d:
                 raise ValueError("champs cause/action absents")
-            if actif("sortie"):
-                d = sortie.reconstruire(d)
             d.setdefault("parametres", {})
             d.setdefault("explication", "")
             d.setdefault("commande_manuelle", "")

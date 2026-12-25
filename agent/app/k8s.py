@@ -238,21 +238,6 @@ def valider(action: str, parametres: dict, faits: dict) -> dict:
     return {}
 
 
-def change_depuis(namespace: str, deployment: str, faits: dict) -> str:
-    """Entre le diagnostic et le clic, quelqu'un a-t-il touché au Deployment ? Renvoie ce qui a changé, ou une chaîne vide (TP7)."""
-    dep = _apps().read_namespaced_deployment(deployment, namespace)
-    avant = {n: (l or {}).get("memory") for n, l in (faits.get("limites") or {}).items()}
-    for c in dep.spec.template.spec.containers:
-        maintenant = ((c.resources.limits or {}) if c.resources else {}).get("memory")
-        if c.name in avant and maintenant != avant[c.name]:
-            return f"mémoire de {c.name} : {avant[c.name] or 'sans limite'} → {maintenant or 'sans limite'}"
-    revs = faits.get("revisions") or []
-    images = {c.name: c.image for c in dep.spec.template.spec.containers}
-    if revs and images != revs[-1]["images"]:
-        return f"image : {', '.join(revs[-1]['images'].values())} → {', '.join(images.values())}"
-    return ""
-
-
 def appliquer(action: str, parametres: dict, namespace: str, deployment: str) -> str:
     """Applique une action DÉJÀ validée. Retourne une phrase décrivant ce qui a été fait."""
     verifier_namespace(namespace)

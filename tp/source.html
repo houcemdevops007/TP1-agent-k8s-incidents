@@ -613,20 +613,25 @@ kubectl -n agent-ia set env deploy/agent-ia --from=secret/agent-ia-smtp   # red�
 <h3 id="s8-5">8.5 Mesurer l'agent</h3>
 <p>Un agent en production se supervise comme n'importe quel service : combien d'incidents, combien d'actions approuvées (si on n'en approuve aucune, l'agent ne sert à rien), en combien de temps les pannes se résolvent.</p>
 
-<label class="etape"><input type="checkbox"><span>Ajouter vos métriques à /metrics</span></label>
-<p>La bibliothèque <code>prometheus-client</code> et la route <code>/metrics</code> sont déjà dans l'agent : le TP7 y compte les tokens. Ajoutez dans <code>main.py</code> les trois métriques de votre équipe :</p>
+<label class="etape"><input type="checkbox"><span>Exposer /metrics</span></label>
+<p>Ajoutez <code>prometheus-client</code> à <code>requirements.txt</code>, puis dans <code>main.py</code> trois métriques et une route :</p>
 <table>
 <tr><th>Métrique</th><th>Type</th><th>Où l'incrémenter</th></tr>
 <tr><td><code>agent_ia_incidents_total{alerte}</code></td><td>Counter</td><td><code>recevoir</code>, à la création d'un incident</td></tr>
 <tr><td><code>agent_ia_actions_approuvees_total{action}</code></td><td>Counter</td><td><code>approuver</code>, après l'action</td></tr>
 <tr><td><code>agent_ia_resolution_secondes</code></td><td>Histogram</td><td><code>resoudre</code>, avec <code>fin - debut</code></td></tr>
 </table>
-<details class="reponse"><summary>Correction</summary><pre><code>from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+<details class="reponse"><summary>Correction</summary><pre><code>from fastapi.responses import HTMLResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 INCIDENTS = Counter("agent_ia_incidents", "Incidents ouverts par l'agent", ["alerte"])
 ACTIONS_APPROUVEES = Counter("agent_ia_actions_approuvees", "Actions approuvées puis appliquées", ["action"])
 RESOLUTION = Histogram("agent_ia_resolution_secondes", "Durée entre ouverture et résolution",
                        buckets=(60, 120, 300, 600, 1200, 1800, 3600, 7200))
+
+@app.get("/metrics")
+def metriques() -&gt; Response:
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 # recevoir()  : INCIDENTS.labels(alerte=inc.alerte).inc()
 # approuver() : ACTIONS_APPROUVEES.labels(action=d["action"]).inc()
@@ -684,7 +689,6 @@ kubectl -n agent-ia set env deploy/agent-ia --from=secret/agent-ia-llm
 kubectl -n agent-ia set env deploy/agent-ia LLM_API=openai \
   OLLAMA_URL=http://IP_VLLM:8000 OLLAMA_MODELE=Qwen/Qwen2.5-7B-Instruct
 # OpenRouter : OLLAMA_URL=https://openrouter.ai/api  OLLAMA_MODELE=&lt;nom exact du modèle&gt;</code></pre></div>
-<div class="note"><b>Et en production ?</b> Le <a href="optimisation.html"><b>TP7</b></a> place une passerelle devant les modèles : secours, budget par jour, secrets masqués, coût par incident.</div>
 <div class="note"><b>Et avec AWS ?</b> Amazon Bedrock parle aussi l'API compatible OpenAI. L'annexe <a href="bedrock.html"><b>Brancher l'agent sur Amazon Bedrock</b></a> décrit toute la configuration dans la console AWS (région, modèle, clé d'API, budget, journalisation), puis le suivi de chaque incident dans CloudWatch, CloudTrail et la facturation. Les scripts sont dans le dossier <code>bedrock/</code> du dépôt.</div>
 <p>Rejouez les trois pannes du TP et comparez avec Ollama : temps d'analyse (heure de l'alerte et heure de l'email), cause trouvée, action proposée. La page <b>Paramètres</b> de la console (partie 9) fait la même chose à chaud, et son <b>banc de test</b> compare deux moteurs sur toutes les pannes.</p>
 <div class="question"><b>Question.</b> Qu'est-ce qui n'a pas changé entre Ollama et vLLM ? Et que faudrait-il vérifier avant de passer à une API en ligne ?</div>

@@ -6,7 +6,6 @@ import time
 import uuid
 
 from . import config, llm
-from .optim import actif, allegement, boucle, gardes, mesures, routage
 
 # Les bibliothèques du TP2 (langgraph, langchain, mcp) sont importées dans les fonctions :
 # tant que le module est désactivé, l'agent du TP1 ne les charge pas.
@@ -35,12 +34,10 @@ TOTAL_MAX = 12000     # et pour toute l'enquête, dans le message du diagnostic
 
 def modele(r: dict):
     """Le même moteur que le diagnostic (page Paramètres), dans une version qui sait demander des outils."""
-    r = {**r, "modele": routage.modele(r["modele"])}
     if r["llm_api"] == "openai":
         from langchain_openai import ChatOpenAI
         return ChatOpenAI(model=r["modele"], temperature=float(r["temperature"]), base_url=f"{r['llm_url'].rstrip('/')}/v1",
                           api_key=config.secret("llm_cle") or "aucune", timeout=config.OLLAMA_TIMEOUT_S, max_retries=1,
-                          include_response_headers=True,        # le coût annoncé par la passerelle (TP7)
                           use_responses_api=False,      # la même API que le diagnostic, comprise par tous les moteurs
                           **llm.options_raisonnement(r["modele"]))
     from langchain_ollama import ChatOllama
@@ -92,47 +89,20 @@ def verifications_oubliees(messages: list, noms: set[str]) -> list[str]:
             if re.search(constat, lu) and noms & outils and not re.search(appel, demandes)]
 
 
-def _a_lire(messages: list) -> list:
-    """Ce que le modèle relit à chaque tour : les résultats d'outils nettoyés et allégés (TP7). La conversation d'origine n'est pas modifiée."""
-    if not (actif("gardes") or actif("compression")):
-        return messages
-
-    def alleger(m):
-        if m.type != "tool":
-            return m
-        texte = texte_de(m.content)
-        if actif("gardes"):
-            texte = gardes.nettoyer(texte)[0]
-        return m.model_copy(update={"content": allegement.resultat_outil(texte) if actif("compression") else texte})
-    return [alleger(m) for m in messages]
-
-
 def construire_graphe(moteur, outils):
     """La boucle ReAct : START → modele ⇄ outils → END."""
-    from langchain_core.messages import AIMessage, HumanMessage
+    from langchain_core.messages import HumanMessage
     from langgraph.graph import END, START, MessagesState, StateGraph
     from langgraph.prebuilt import ToolNode
-    llm_outille, noms, garde = moteur.bind_tools(outils), {t.name for t in outils}, boucle.Garde()
-
-    async def demander(messages: list):
-        if actif("boucle"):
-            garde.verifier()
-        reponse = await llm_outille.ainvoke(_a_lire(messages))
-        garde.compter(reponse)
-        return recuperer_appels(reponse, noms)
+    llm_outille, noms = moteur.bind_tools(outils), {t.name for t in outils}
 
     async def appeler_modele(etat: MessagesState) -> dict:
-        reponse = await demander(etat["messages"])
-        if actif("boucle") and garde.deja_faits(reponse, etat["messages"]):
-            mesures.compter("appel_repete")
-            reponse = await demander([*etat["messages"], HumanMessage("Tu as déjà ces réponses plus haut. Appelle un AUTRE outil, ou conclus.")])
-            if garde.deja_faits(reponse, etat["messages"]):
-                reponse = AIMessage("CONCLUSION : le modèle tourne en rond, voir les faits lus.")
+        reponse = recuperer_appels(await llm_outille.ainvoke(etat["messages"]), noms)
         if not reponse.tool_calls and (oublis := verifications_oubliees(etat["messages"], noms)):
             # une consigne s'oublie : le code la rappelle, le modèle choisit l'outil et lit la réponse lui-même
             relance = [*etat["messages"], reponse, HumanMessage("Avant de conclure, il te manque : " + " ; ".join(oublis)
                                                                 + ". Appelle les outils qui le donnent, puis conclus.")]
-            reponse = await demander(relance)
+            reponse = recuperer_appels(await llm_outille.ainvoke(relance), noms)
         return {"messages": [reponse]}
 
     def suite(etat: MessagesState) -> str:
@@ -191,8 +161,6 @@ async def _boucle(alerte: dict, r: dict, noter, rappels: list | None = None) -> 
     from langgraph.errors import GraphRecursionError
     async with session_mcp() as session:
         outils = await _outils_mcp(session)
-        if actif("outils"):
-            outils = boucle.choisir_outils(alerte, outils)
         noter({"type": "outils", "noms": sorted(t.name for t in outils)})
         graphe, vus, tours = construire_graphe(modele(r), outils), 2, int(r["mcp_tours"])
         depart = {"messages": [SystemMessage(methode(r)), HumanMessage("ALERTE:\n" + json.dumps(alerte, ensure_ascii=False))]}
@@ -210,8 +178,6 @@ async def _boucle(alerte: dict, r: dict, noter, rappels: list | None = None) -> 
                         noter({"type": "resultat", "id": m.tool_call_id, "outil": m.name, "caracteres": len(texte),
                                "texte": texte[:TEXTE_MAX]})
                 vus = len(etat["messages"])
-        except boucle.BudgetAtteint as e:
-            noter({"type": "limite", "etapes": tours, "raison": str(e)})
         except GraphRecursionError:
             noter({"type": "limite", "etapes": tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni
 

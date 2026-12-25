@@ -73,8 +73,3 @@ script = source[fin:].replace("var cle='tp1-agent-k8s-incidents'", "var cle='tp1
 assert tete != source[:debut] and script != source[fin:], "repères de source.html introuvables"
 (RACINE / "bedrock.html").write_text(tete + (RACINE / "tp/bedrock.frag.html").read_text() + "\n\n" + script)
 print("bedrock.html généré")
-
-# TP7 : l'atelier d'optimisation, même style, contenu de tp/optimisation.frag.html.
-tete7 = tete.replace("L'agent d'incidents avec Amazon Bedrock", "TP7 : optimiser l'agent IA et n8n")
-(RACINE / "optimisation.html").write_text(tete7 + (RACINE / "tp/optimisation.frag.html").read_text() + "\n\n" + script.replace("-bedrock'", "-optimisation'"))
-print("optimisation.html généré")

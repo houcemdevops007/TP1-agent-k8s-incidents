@@ -1,6 +1,6 @@
 # TP1 — Agent IA d'incidents Kubernetes
 
-**Énoncé :** ouvrir `index.html`. Annexe AWS : `bedrock.html`. **TP7, optimiser l'agent et n8n : `optimisation.html`** (régénération des trois pages : `python3 tp/build.py`).
+**Énoncé :** ouvrir `index.html`. Annexe AWS : `bedrock.html` (régénération des deux pages : `python3 tp/build.py`).
 
 ```bash
 git clone https://github.com/houcemdevops007/TP1-agent-k8s-incidents.git
@@ -78,16 +78,3 @@ Sept exercices guidés dans l'énoncé (alerte au niveau du Deployment, action `
 `bedrock.html` : configurer Bedrock dans la console AWS (région, modèle `gpt-oss`, clé d'API longue durée, politique IAM restreinte, budget, journalisation des appels), brancher l'agent par l'API compatible OpenAI (`https://bedrock-runtime.<région>.amazonaws.com/openai`), rejouer les pannes et les retrouver dans CloudWatch (métriques et journaux), CloudTrail et Cost Explorer, puis comparer avec Ollama et nettoyer. Scripts et fichiers dans `bedrock/`. Les images de `assets/bedrock/` sont des captures réelles de la console AWS (compte et clé masqués).
 
 Khlifi Houcem — Lead DevSecOps & Cloud
-
-## TP7 : optimiser l'agent et n8n
-
-`optimisation.html` : audit de vingt pratiques, puis installation et mesure, une par une.
-
-| Dossier | Contenu |
-|---|---|
-| `agent/app/optim/` | Douze options, éteintes par défaut (`OPTIMISATIONS=cache,routage,…`) |
-| `optimisation/passerelle/` | LiteLLM : modèles, secours, budget, masquage des secrets |
-| `optimisation/installer.sh` | Passerelle, base PostgreSQL de l'agent, options, supervision |
-| `optimisation/quantifier.sh` | Compare plusieurs quantifications d'un modèle : vitesse, mémoire, note |
-
-Tests avec PostgreSQL : `TEST_BASE_URL=postgresql://… python -m pytest agent/tests` (sans cette variable, les tests du cache et de la file sont sautés).
