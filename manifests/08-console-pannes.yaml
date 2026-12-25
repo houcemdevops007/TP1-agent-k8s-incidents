@@ -1,0 +1,69 @@
+# Page « Démo : pannes », pannes du TP2 : les droits en plus pour la console. À appliquer seulement dans un lab.
+# Rien d'autre à installer : les boutons créent les objets.   kubectl apply -f manifests/08-console-pannes.yaml
+apiVersion: v1
+kind: Namespace
+metadata: {name: demo-quota}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: agent-ia-console-pannes, namespace: demo}
+rules:
+  - apiGroups: [""]
+    resources: [services, persistentvolumeclaims, configmaps]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [monitoring.coreos.com]
+    resources: [probes]
+    verbs: [get, create, patch, delete]
+  # le certificat de démonstration : la console l'écrit, elle ne lit aucun Secret
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [vitrine-tls]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: agent-ia-console-pannes, namespace: demo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-ia-console-pannes}
+subjects: [{kind: ServiceAccount, name: agent-ia-console, namespace: agent-ia}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: agent-ia-console-pannes, namespace: demo-quota}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, create, patch]
+  - apiGroups: [""]
+    resources: [resourcequotas]
+    verbs: [get, create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: agent-ia-console-pannes, namespace: demo-quota}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-ia-console-pannes}
+subjects: [{kind: ServiceAccount, name: agent-ia-console, namespace: agent-ia}]
+---
+# Le nœud fantôme : « create » ne peut pas être limité par nom ; lire, modifier et supprimer le sont.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: agent-ia-console-pannes}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [nodes]
+    resourceNames: [noeud-fantome]
+    verbs: [get, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: agent-ia-console-pannes}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: agent-ia-console-pannes}
+subjects: [{kind: ServiceAccount, name: agent-ia-console, namespace: agent-ia}]

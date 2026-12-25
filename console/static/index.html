@@ -291,6 +291,7 @@ td.ok{color:var(--vert);font-weight:600}td.ko{color:var(--rouge);font-weight:600
 .choix label{display:flex;gap:8px;align-items:center;font-size:13px;padding:3px 0;overflow-wrap:anywhere}
 .choix .titre-choix{display:block;font-weight:600}.choix .detail-choix{display:block;color:var(--doux);font-size:12.5px;line-height:1.4}
 .choix label:has(.detail-choix){align-items:flex-start;padding:5px 0}.choix label:has(.detail-choix) input{margin-top:3px}
+.cartes-pannes{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}.cartes-pannes .carte>.boutons:first-child{margin-top:0}.titre-pannes{margin:22px 0 10px;font-size:15px}.titre-pannes span{font-weight:400;color:var(--doux);font-size:13px;margin-left:6px}.regle-absente{border-left:3px solid var(--ambre);padding-left:9px}.commandes-panne{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 .choix.pannes{margin-top:12px}.choix.pannes>div{max-height:none}#m-pannes{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:0 18px}
 .raccourcis{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 6px}
 .reglages-examen{display:grid;grid-template-columns:repeat(3,minmax(0,170px)) 1fr;gap:12px;align-items:end;margin-top:12px}
@@ -441,8 +442,11 @@ body.projecteur{--doux:#38444d;--pale:#5d6a74;--trait:#c3ccd3}
 
 <!-- ============================================================ pannes -->
 <section class="vue" id="v-pannes">
-  <p style="margin:0 0 16px;color:var(--doux)">Les trois pannes du TP, dans le namespace <code id="p-ns">demo</code>. L'alerte se déclenche 1 à 2 minutes après la panne, puis l'agent analyse : suivez l'incident dans la frise ou dans <a href="#incidents">Incidents</a>.</p>
-  <div class="cartes" id="cartes-pannes"><div class="charge">Chargement…</div></div>
+  <p style="margin:0 0 16px;color:var(--doux)">Des pannes à provoquer dans le lab. L'alerte part 1 à 3 minutes après, puis l'agent analyse : suivez l'incident dans la frise ou dans <a href="#incidents">Incidents</a>. Une panne à la fois : l'enquête est plus facile à lire.</p>
+  <h3 class="titre-pannes">Dans un pod <span>TP1, namespace <code id="p-ns">demo</code></span></h3>
+  <div class="cartes cartes-pannes" id="cartes-pannes"><div class="charge">Chargement…</div></div>
+  <h3 class="titre-pannes">Autour des pods <span>TP2 : réseau, stockage, quota, tâches, nœuds, certificats</span></h3>
+  <div class="cartes cartes-pannes" id="cartes-pannes-tp2"></div>
   <div class="message" id="p-message" role="status"></div>
 </section>
 
@@ -1078,17 +1082,22 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") { fermerTi
 async function chargerPannes() {
   const r = await api("/api/pannes");
   $("#p-ns").textContent = r.namespace;
-  const couleur = {saine: "var(--vert)", en_panne: "var(--rouge)", absente: "var(--trait-fort)", inconnu: "var(--ambre)"};
-  const texte = {saine: "saine", en_panne: "en panne", absente: "absente", inconnu: "inconnu"};
-  $("#cartes-pannes").style.gridTemplateColumns = r.pannes.length > 3 ? "repeat(auto-fill,minmax(280px,1fr))" : "";
-  $("#cartes-pannes").innerHTML = r.pannes.map((p) => `<div class="carte" style="--c:${couleur[p.etat]}">
+  const couleur = {saine: "var(--vert)", en_panne: "var(--rouge)", absente: "var(--trait-fort)", inconnu: "var(--ambre)", installee: "var(--ambre)"};
+  const texte = {installee: "installée", saine: "saine", en_panne: "en panne", absente: "absente", inconnu: "inconnu"};
+  const carte = (p) => `<div class="carte" style="--c:${couleur[p.etat]}">
     <div class="boutons"><h3>${esc(p.titre)}</h3>${etiquette(p.etat === "en_panne" ? "critical" : p.etat === "saine" ? "Appliquee" : "absente", texte[p.etat])}</div>
     <p>${esc(p.explication || "")}</p>
     <p class="mono">${esc(p.deployment || "")} · ${esc(p.detail || "")}</p>
     <p>Alerte attendue : <code>${esc(p.alerte || "")}</code></p>
-    <div class="boutons ecriture"><button class="bouton rouge" type="button" data-panne="${p.cle}" data-action="casser">Casser</button>
-      <button class="bouton" type="button" data-panne="${p.cle}" data-action="reparer">Réparer</button></div></div>`).join("");
-  $$("#cartes-pannes [data-panne]").forEach((b) => b.addEventListener("click", () => occupe(b, async () => {
+    ${p.regle === false ? `<p class="regle-absente">Prometheus ne connaît pas encore cette alerte. ${p.cle === "pvc" ? `Déclarez-la dans <a href="#regles">Règles et silences</a>, modèle « Pod impossible à placer ».` : p.tp === "TP2" ? "Dans le dossier TP2 : <code>kubectl apply -f manifests/objets/</code>" : "Appliquez <code>manifests/02-regles-alertes.yaml</code>."}</p>` : ""}
+    ${p.manuel ? `<details class="repli"><summary>Les commandes à lancer</summary><pre class="commandes-panne">${esc(p.manuel)}</pre></details>`
+      : `<div class="boutons ecriture"><button class="bouton rouge" type="button" data-panne="${p.cle}" data-action="casser">Casser</button>
+      <button class="bouton" type="button" data-panne="${p.cle}" data-action="reparer">Réparer</button></div>`}</div>`;
+  const ouverts = $$("#cartes-pannes-tp2 details[open]").length > 0;            // la page se rafraîchit : garder les commandes ouvertes
+  $("#cartes-pannes").innerHTML = r.pannes.filter((p) => p.tp !== "TP2").map(carte).join("");
+  $("#cartes-pannes-tp2").innerHTML = r.pannes.filter((p) => p.tp === "TP2").map(carte).join("");
+  if (ouverts) $$("#cartes-pannes-tp2 details").forEach((d) => { d.open = true; });
+  $$(".cartes-pannes [data-panne]").forEach((b) => b.addEventListener("click", () => occupe(b, async () => {
     try { const x = await api(`/api/pannes/${b.dataset.panne}/${b.dataset.action}`, {method: "POST"}); message("#p-message", x.message, "ok"); setTimeout(chargerPannes, 2500); }
     catch (e) { message("#p-message", e.message, "ko"); }
   })));

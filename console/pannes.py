@@ -1,11 +1,14 @@
 """Pannes de démonstration : casser et réparer les applications du namespace demo depuis la console.
 
 Mêmes Deployments que manifests/scenarios/ ; la console n'a des droits d'écriture que dans ce namespace.
+Les pannes du TP2 (Service, PVC, quota, tâche, nœud, certificat) sont dans pannes_objets.py.
 """
 import copy
 import os
 
 import kubernetes
+
+from console import pannes_objets as objets
 
 NAMESPACE = os.environ.get("PANNES_NAMESPACE", "demo")
 IMAGE_SAINE, IMAGE_CASSEE = "nginx:1.27", "nginx:9.99-nexiste-pas"
@@ -63,6 +66,8 @@ PANNES = {
     },
 }
 
+TOUTES = {**PANNES, **objets.PANNES}
+
 
 def _apps():
     return kubernetes.client.AppsV1Api()
@@ -82,6 +87,8 @@ def _lire(nom: str):
 
 
 def etat(cle: str) -> dict:
+    if cle in objets.PANNES:
+        return objets.etat(cle)
     p = PANNES[cle]
     dep = _lire(p["deployment"])
     base = {"cle": cle, "titre": p["titre"], "alerte": p["alerte"], "deployment": p["deployment"],
@@ -104,6 +111,8 @@ def etat(cle: str) -> dict:
 
 
 def casser(cle: str) -> str:
+    if cle in objets.PANNES:
+        return objets.casser(cle)
     p = PANNES[cle]
     nom = p["deployment"]
     if cle == "image":
@@ -123,6 +132,8 @@ def casser(cle: str) -> str:
 
 
 def reparer(cle: str) -> str:
+    if cle in objets.PANNES:
+        return objets.reparer(cle)
     p = PANNES[cle]
     nom = p["deployment"]
     if cle == "image":

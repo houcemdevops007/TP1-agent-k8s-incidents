@@ -277,6 +277,7 @@ def test_pannes(plus, monkeypatch):
     monkeypatch.setattr(pannes, "_core", lambda: N(list_namespaced_pod=lambda ns, label_selector: N(items=[N(status=N(
         container_statuses=[N(state=N(waiting=N(reason="ImagePullBackOff")), last_state=None)]))])))
     monkeypatch.setattr(web, "_charger_k8s", lambda: None)
+    monkeypatch.setattr(pannes.objets, "lire", lambda *a: None)
     assert {p["cle"]: p["etat"] for p in client.get("/api/pannes").json()["pannes"]}["image"] == "absente"
     client.post("/api/pannes/image/casser")
     assert actions[:2] == [("create", "web"), ("patch", "web", pannes.IMAGE_CASSEE)]

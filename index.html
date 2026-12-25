@@ -639,7 +639,7 @@ def verifier_namespace(namespace: str) -&gt; None:
         apps.patch_namespaced_deployment_scale(deployment, namespace, {&quot;spec&quot;: {&quot;replicas&quot;: parametres[&quot;replicas&quot;]}})
         return f&quot;Deployment {namespace}/{deployment} passé à {parametres[&#x27;replicas&#x27;]} réplicas&quot;
     raise ActionRefusee(f&quot;rien à appliquer pour {action}&quot;)</code></pre></div><div class="explication"><p>Applique une action <b>déjà validée</b> avec des <i>patchs</i> : on n'envoie que la partie à changer du Deployment, et Kubernetes fusionne avec le reste.</p><ul><li><code>redemarrer</code> : on change l'annotation <code>kubectl.kubernetes.io/restartedAt</code> du modèle de pod. Le modèle ayant changé, Kubernetes remplace les pods un par un. C'est exactement ce que fait <code>kubectl rollout restart</code>.</li><li><code>revenir_version_precedente</code> et <code>augmenter_memoire</code> : patch de la liste <code>containers</code>. Kubernetes fusionne les conteneurs <b>par leur nom</b> (<code>name</code>), donc on ne réécrit que le champ visé.</li><li><code>ajuster_replicas</code> passe par la sous-ressource <code>scale</code>, comme <code>kubectl scale</code>.</li></ul><p>On revérifie le namespace : une fonction qui modifie le cluster ne doit pas supposer que l'appelant a déjà tout vérifié. Chaque branche renvoie une phrase lisible, reprise dans l'email [ACTION].</p></div></div></div></details>
-<details class="fichier"><summary>agent/app/enquete.py <span>— 245 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Laisser le modèle chercher lui-même les faits, avec les outils du serveur MCP, dans une boucle LangGraph. C'est le module du TP2 : désactivé par défaut, vous pouvez sauter ce fichier jusque-là.</p><div class="morceau"><div class="lignes">lignes 1 à 8</div><div class="bloc"><pre><code>&quot;&quot;&quot;TP2 dans l&#x27;agent — le modèle enquête lui-même avec les outils MCP avant de conclure. Désactivé par défaut.&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/enquete.py <span>— 247 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Laisser le modèle chercher lui-même les faits, avec les outils du serveur MCP, dans une boucle LangGraph. C'est le module du TP2 : désactivé par défaut, vous pouvez sauter ce fichier jusque-là.</p><div class="morceau"><div class="lignes">lignes 1 à 8</div><div class="bloc"><pre><code>&quot;&quot;&quot;TP2 dans l&#x27;agent — le modèle enquête lui-même avec les outils MCP avant de conclure. Désactivé par défaut.&quot;&quot;&quot;
 import asyncio
 import json
 import re
@@ -691,7 +691,7 @@ TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagno
     return AIMessage(&quot;&quot;, tool_calls=appels) if appels else message</code></pre></div><div class="explication">Certains modèles écrivent l'appel d'outil en texte au lieu de le déclencher. On le reconnaît et on en refait un vrai appel, seulement si le nom correspond à un outil proposé.</div></div><div class="morceau"><div class="lignes">lignes 64 à 67</div><div class="bloc"><pre><code>def methode(r: dict) -&gt; str:
     &quot;&quot;&quot;La démarche, plus les consignes de l&#x27;équipe (page « Agent et prompt ») : elles guident aussi le choix des outils.&quot;&quot;&quot;
     consignes = str(r.get(&quot;consignes&quot;) or &quot;&quot;).strip()
-    return METHODE + (f&quot;\n\nCONSIGNES DE L&#x27;ÉQUIPE (à suivre pendant l&#x27;enquête) :\n{consignes}&quot; if consignes else &quot;&quot;)</code></pre></div><div class="explication">Ajoute les consignes de l'équipe à la démarche : « lis toujours le PVC » doit agir au moment où le modèle choisit ses outils, pas seulement au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 71 à 87</div><div class="bloc"><pre><code>VERIFICATIONS = [
+    return METHODE + (f&quot;\n\nCONSIGNES DE L&#x27;ÉQUIPE (à suivre pendant l&#x27;enquête) :\n{consignes}&quot; if consignes else &quot;&quot;)</code></pre></div><div class="explication">Ajoute les consignes de l'équipe à la démarche : « lis toujours le PVC » doit agir au moment où le modèle choisit ses outils, pas seulement au diagnostic.</div></div><div class="morceau"><div class="lignes">lignes 71 à 89</div><div class="bloc"><pre><code>VERIFICATIONS = [
     (&quot;ImagePullBackOff|ErrImagePull&quot;, {&quot;historique_deployment&quot;, &quot;resources_list&quot;}, &quot;historique|ReplicaSet&quot;,
      &quot;l&#x27;historique du Deployment, pour connaître la dernière version qui fonctionnait&quot;),
     (&quot;OOMKilled&quot;, {&quot;memoire_pod&quot;}, &quot;memoire_pod&quot;, &quot;la mémoire du conteneur : limite, commande lancée, pic mesuré&quot;),
@@ -705,9 +705,11 @@ TOTAL_MAX = 12000     # et pour toute l&#x27;enquête, dans le message du diagno
 def verifications_oubliees(messages: list, noms: set[str]) -&gt; list[str]:
     &quot;&quot;&quot;Ce que le modèle aurait dû vérifier avant de conclure, si un outil du serveur MCP le permet.&quot;&quot;&quot;
     lu = &quot;\n&quot;.join(texte_de(m.content) for m in messages if m.type == &quot;tool&quot;)
+    if VERIFICATIONS and not lu and (constater := sorted(n for n in noms if n.startswith(&quot;decrire_&quot;))):
+        return [f&quot;l&#x27;état de l&#x27;objet en alerte : tu n&#x27;as encore consulté AUCUN outil ({&#x27; ou &#x27;.join(constater)})&quot;]
     demandes = &quot;\n&quot;.join(f&quot;{a[&#x27;name&#x27;]} {a[&#x27;args&#x27;]}&quot; for m in messages for a in getattr(m, &quot;tool_calls&quot;, None) or [])
     return [manque for constat, outils, appel, manque in VERIFICATIONS
-            if re.search(constat, lu) and noms &amp; outils and not re.search(appel, demandes)]</code></pre></div><div class="explication">Une consigne s'oublie, surtout par un petit modèle. Cette table dit ce qu'un ingénieur vérifie toujours : l'historique pour une image introuvable, la mémoire et les logs pour un <code>OOMKilled</code>. Si le modèle conclut trop tôt, le code lui dit ce qui manque. Il ne donne pas la réponse : c'est le modèle qui appelle l'outil et lit le résultat. Une vérification qu'aucun outil du serveur ne permet est ignorée.</div></div><div class="morceau"><div class="lignes">lignes 90 à 115</div><div class="bloc"><pre><code>def construire_graphe(moteur, outils):
+            if re.search(constat, lu) and noms &amp; outils and not re.search(appel, demandes)]</code></pre></div><div class="explication">Une consigne s'oublie, surtout par un petit modèle. Cette table dit ce qu'un ingénieur vérifie toujours : l'historique pour une image introuvable, la mémoire et les logs pour un <code>OOMKilled</code>. Si le modèle conclut trop tôt, le code lui dit ce qui manque. Il ne donne pas la réponse : c'est le modèle qui appelle l'outil et lit le résultat. Une vérification qu'aucun outil du serveur ne permet est ignorée.</div></div><div class="morceau"><div class="lignes">lignes 92 à 117</div><div class="bloc"><pre><code>def construire_graphe(moteur, outils):
     &quot;&quot;&quot;La boucle ReAct : START → modele ⇄ outils → END.&quot;&quot;&quot;
     from langchain_core.messages import HumanMessage
     from langgraph.graph import END, START, MessagesState, StateGraph
@@ -732,11 +734,11 @@ def verifications_oubliees(messages: list, noms: set[str]) -&gt; list[str]:
     graphe.add_edge(START, &quot;modele&quot;)
     graphe.add_conditional_edges(&quot;modele&quot;, suite, [&quot;outils&quot;, END])
     graphe.add_edge(&quot;outils&quot;, &quot;modele&quot;)
-    return graphe.compile()</code></pre></div><div class="explication"><p>La boucle <b>ReAct</b>, la même qu'au TP2 : deux nœuds et trois arêtes.</p><ul><li><code>modele</code> : le modèle lit la conversation et décide.</li><li><code>outils</code> : <code>ToolNode</code> exécute les appels demandés sur le serveur MCP.</li><li><code>suite</code> : des outils demandés → <code>outils</code> ; sinon → <code>END</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 118 à 122</div><div class="bloc"><pre><code>def texte_de(contenu) -&gt; str:
+    return graphe.compile()</code></pre></div><div class="explication"><p>La boucle <b>ReAct</b>, la même qu'au TP2 : deux nœuds et trois arêtes.</p><ul><li><code>modele</code> : le modèle lit la conversation et décide.</li><li><code>outils</code> : <code>ToolNode</code> exécute les appels demandés sur le serveur MCP.</li><li><code>suite</code> : des outils demandés → <code>outils</code> ; sinon → <code>END</code>.</li></ul></div></div><div class="morceau"><div class="lignes">lignes 120 à 124</div><div class="bloc"><pre><code>def texte_de(contenu) -&gt; str:
     &quot;&quot;&quot;Le texte d&#x27;un message : une chaîne, ou une liste de blocs {&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: …} (format MCP).&quot;&quot;&quot;
     if isinstance(contenu, str):
         return contenu
-    return &quot;\n&quot;.join(b.get(&quot;text&quot;, &quot;&quot;) if isinstance(b, dict) else str(b) for b in contenu or [])</code></pre></div><div class="explication">Les résultats MCP arrivent en liste de blocs ; on en tire le texte.</div></div><div class="morceau"><div class="lignes">lignes 125 à 140</div><div class="bloc"><pre><code>FRANCAIS = re.compile(r&quot;\b(le|la|les|des|du|une|est|dans|par|sur|avec|cause que)\b|[éèêàçù]&quot;, re.I)
+    return &quot;\n&quot;.join(b.get(&quot;text&quot;, &quot;&quot;) if isinstance(b, dict) else str(b) for b in contenu or [])</code></pre></div><div class="explication">Les résultats MCP arrivent en liste de blocs ; on en tire le texte.</div></div><div class="morceau"><div class="lignes">lignes 127 à 142</div><div class="bloc"><pre><code>FRANCAIS = re.compile(r&quot;\b(le|la|les|des|du|une|est|dans|par|sur|avec|cause que)\b|[éèêàçù]&quot;, re.I)
 ANGLAIS = re.compile(r&quot;\b(the|we|is|are|was|has|of|to|so|need|should|likely|provide|already|let)\b&quot;, re.I)
 
 
@@ -751,7 +753,7 @@ def conclusion(texte: str) -&gt; str:
     for i, p in enumerate(phrases):
         if len(FRANCAIS.findall(p)) &gt; len(ANGLAIS.findall(p)):
             return &quot;&quot;.join(phrases[i:]).strip()
-    return texte</code></pre></div><div class="explication">Certains modèles (gpt-oss par exemple) écrivent leur réflexion avant la réponse, souvent en anglais. La méthode leur demande de commencer par <code>CONCLUSION :</code> ; <code>conclusion</code> garde ce qui suit. Si le modèle oublie le repère, on retire les phrases anglaises du début.</div></div><div class="morceau"><div class="lignes">lignes 143 à 153</div><div class="bloc"><pre><code>async def _outils_mcp(session) -&gt; list:
+    return texte</code></pre></div><div class="explication">Certains modèles (gpt-oss par exemple) écrivent leur réflexion avant la réponse, souvent en anglais. La méthode leur demande de commencer par <code>CONCLUSION :</code> ; <code>conclusion</code> garde ce qui suit. Si le modèle oublie le repère, on retire les phrases anglaises du début.</div></div><div class="morceau"><div class="lignes">lignes 145 à 155</div><div class="bloc"><pre><code>async def _outils_mcp(session) -&gt; list:
     &quot;&quot;&quot;Les outils que le serveur MCP annonce en lecture seule : l&#x27;enquête ne peut rien modifier.&quot;&quot;&quot;
     from langchain_mcp_adapters.tools import load_mcp_tools
     lecture = {t.name for t in (await session.list_tools()).tools if t.annotations and t.annotations.readOnlyHint}
@@ -761,7 +763,7 @@ def conclusion(texte: str) -&gt; str:
 def session_mcp():
     &quot;&quot;&quot;La connexion au serveur MCP du TP2 (adresse : page Intégrations de la console).&quot;&quot;&quot;
     from langchain_mcp_adapters.client import MultiServerMCPClient
-    return MultiServerMCPClient({&quot;k8s&quot;: {&quot;transport&quot;: &quot;streamable_http&quot;, &quot;url&quot;: config.adresse_mcp()}}).session(&quot;k8s&quot;)</code></pre></div><div class="explication">Demande au serveur la liste de ses outils (<code>tools/list</code>) et ne garde que ceux marqués en lecture seule. L'agent <b>enquête</b> par MCP, mais il <b>agit</b> toujours par le chemin du TP1 : garde-fous, puis accord humain.</div></div><div class="morceau"><div class="lignes">lignes 156 à 180</div><div class="bloc"><pre><code>async def _boucle(alerte: dict, r: dict, noter, rappels: list | None = None) -&gt; None:
+    return MultiServerMCPClient({&quot;k8s&quot;: {&quot;transport&quot;: &quot;streamable_http&quot;, &quot;url&quot;: config.adresse_mcp()}}).session(&quot;k8s&quot;)</code></pre></div><div class="explication">Demande au serveur la liste de ses outils (<code>tools/list</code>) et ne garde que ceux marqués en lecture seule. L'agent <b>enquête</b> par MCP, mais il <b>agit</b> toujours par le chemin du TP1 : garde-fous, puis accord humain.</div></div><div class="morceau"><div class="lignes">lignes 158 à 182</div><div class="bloc"><pre><code>async def _boucle(alerte: dict, r: dict, noter, rappels: list | None = None) -&gt; None:
     &quot;&quot;&quot;Fait tourner le graphe et transmet chaque étape à noter(dict).&quot;&quot;&quot;
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
     from langgraph.errors import GraphRecursionError
@@ -785,7 +787,7 @@ def session_mcp():
                                &quot;texte&quot;: texte[:TEXTE_MAX]})
                 vus = len(etat[&quot;messages&quot;])
         except GraphRecursionError:
-            noter({&quot;type&quot;: &quot;limite&quot;, &quot;etapes&quot;: tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni</code></pre></div><div class="explication">Ouvre la session MCP, fait tourner le graphe et transmet chaque étape à <code>noter</code>. <code>recursion_limit</code> est le garde-fou de la boucle : au bout du nombre de tours réglé dans la console, on arrête et le diagnostic se fait avec ce qui a été trouvé.</div></div><div class="morceau"><div class="lignes">lignes 183 à 216</div><div class="bloc"><pre><code>def mener(alerte: dict, r: dict, suivre=lambda evenements: None, rappels: list | None = None) -&gt; dict:
+            noter({&quot;type&quot;: &quot;limite&quot;, &quot;etapes&quot;: tours})      # assez cherché : le diagnostic se fera avec ce qui est réuni</code></pre></div><div class="explication">Ouvre la session MCP, fait tourner le graphe et transmet chaque étape à <code>noter</code>. <code>recursion_limit</code> est le garde-fou de la boucle : au bout du nombre de tours réglé dans la console, on arrête et le diagnostic se fait avec ce qui a été trouvé.</div></div><div class="morceau"><div class="lignes">lignes 185 à 218</div><div class="bloc"><pre><code>def mener(alerte: dict, r: dict, suivre=lambda evenements: None, rappels: list | None = None) -&gt; dict:
     &quot;&quot;&quot;L&#x27;enquête complète. suivre(evenements) est appelée à chaque étape (la console l&#x27;affiche en direct).
     rappels : observateurs LangChain (Langfuse, voir suivi.py).
 
@@ -818,10 +820,10 @@ def cause(e: BaseException) -&gt; str:
         e = e.exceptions[0]
     if isinstance(e, TimeoutError):
         return f&quot;enquête arrêtée après {config.MCP_DUREE_MAX_S} s&quot;
-    return f&quot;{type(e).__name__} : {str(e)[:200]}&quot;</code></pre></div><div class="explication">L'enquête complète, avec une durée maximale. <code>asyncio.run</code> fait le lien entre <code>main.py</code> (code classique) et les bibliothèques MCP (asynchrones). Si aucun outil n'a rien rapporté, la fonction lève une exception et <code>main.py</code> revient aux faits du TP1.</div></div><div class="morceau"><div class="lignes">lignes 219 à 222</div><div class="bloc"><pre><code>def compter_tours(evenements: list[dict]) -&gt; int:
+    return f&quot;{type(e).__name__} : {str(e)[:200]}&quot;</code></pre></div><div class="explication">L'enquête complète, avec une durée maximale. <code>asyncio.run</code> fait le lien entre <code>main.py</code> (code classique) et les bibliothèques MCP (asynchrones). Si aucun outil n'a rien rapporté, la fonction lève une exception et <code>main.py</code> revient aux faits du TP1.</div></div><div class="morceau"><div class="lignes">lignes 221 à 224</div><div class="bloc"><pre><code>def compter_tours(evenements: list[dict]) -&gt; int:
     &quot;&quot;&quot;Un tour commence quand un appel d&#x27;outil ne suit pas un autre appel.&quot;&quot;&quot;
     types = [e[&quot;type&quot;] for e in evenements]
-    return sum(t == &quot;appel&quot; and (i == 0 or types[i - 1] != &quot;appel&quot;) for i, t in enumerate(types))</code></pre></div><div class="explication">Un tour = une demande d'outils (un ou plusieurs) et ses résultats.</div></div><div class="morceau"><div class="lignes">lignes 225 à 237</div><div class="bloc"><pre><code>def observations(evenements: list[dict]) -&gt; list[dict]:
+    return sum(t == &quot;appel&quot; and (i == 0 or types[i - 1] != &quot;appel&quot;) for i, t in enumerate(types))</code></pre></div><div class="explication">Un tour = une demande d'outils (un ou plusieurs) et ses résultats.</div></div><div class="morceau"><div class="lignes">lignes 227 à 239</div><div class="bloc"><pre><code>def observations(evenements: list[dict]) -&gt; list[dict]:
     &quot;&quot;&quot;Chaque appel avec son résultat : ce que le diagnostic lira. Les plus anciens sont coupés si l&#x27;ensemble est trop long.&quot;&quot;&quot;
     appels = {e[&quot;id&quot;]: e for e in evenements if e[&quot;type&quot;] == &quot;appel&quot;}
     obs, reste = [], TOTAL_MAX
@@ -833,7 +835,7 @@ def cause(e: BaseException) -&gt; str:
         except ValueError:
             pass                           # du texte simple (logs), ou un résultat coupé
         obs.append({&quot;outil&quot;: e[&quot;outil&quot;], &quot;arguments&quot;: appels.get(e[&quot;id&quot;], {}).get(&quot;arguments&quot;, {}), &quot;resultat&quot;: texte})
-    return obs[::-1]</code></pre></div><div class="explication">Chaque appel d'outil avec son résultat. Si l'ensemble est trop long, ce sont les premiers résultats, les moins précis, qui sont raccourcis.</div></div><div class="morceau"><div class="lignes">lignes 240 à 245</div><div class="bloc"><pre><code>def faits_pour_diagnostic(enquete: dict, faits: dict) -&gt; dict:
+    return obs[::-1]</code></pre></div><div class="explication">Chaque appel d'outil avec son résultat. Si l'ensemble est trop long, ce sont les premiers résultats, les moins précis, qui sont raccourcis.</div></div><div class="morceau"><div class="lignes">lignes 242 à 247</div><div class="bloc"><pre><code>def faits_pour_diagnostic(enquete: dict, faits: dict) -&gt; dict:
     &quot;&quot;&quot;Ce que reçoit le diagnostic du TP1 : les observations de l&#x27;enquête à la place des faits choisis par le code.
     Le Deployment et les limites viennent toujours du code : les garde-fous s&#x27;en servent.&quot;&quot;&quot;
     cible = {k: faits[k] for k in (&quot;objet&quot;, &quot;nom&quot;, &quot;a_savoir&quot;) if faits.get(k)} or {&quot;pod&quot;: faits.get(&quot;pod&quot;)}
@@ -1014,7 +1016,7 @@ def incident(inc, modele: str):
     for lf in _clients.values():
         with contextlib.suppress(Exception):
             lf.shutdown()</code></pre></div><div class="explication">Les envois sont groupés. À l'arrêt du pod, on envoie ce qui attend encore.</div></div></div></details>
-<details class="fichier"><summary>agent/app/llm.py <span>— 198 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Demander un diagnostic au modèle et obtenir une réponse que le programme peut exploiter (du JSON), pas un texte libre.</p><div class="morceau"><div class="lignes">lignes 1 à 10</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.3 — demander un diagnostic structuré au modèle (Ollama).&quot;&quot;&quot;
+<details class="fichier"><summary>agent/app/llm.py <span>— 201 lignes</span></summary><div class="contenu"><p class="role"><b>Rôle du fichier.</b> Demander un diagnostic au modèle et obtenir une réponse que le programme peut exploiter (du JSON), pas un texte libre.</p><div class="morceau"><div class="lignes">lignes 1 à 10</div><div class="bloc"><pre><code>&quot;&quot;&quot;Étape 4.3 — demander un diagnostic structuré au modèle (Ollama).&quot;&quot;&quot;
 import json
 import math
 import re
@@ -1137,7 +1139,7 @@ def ecart_memoire(d: dict) -&gt; str:
     attendu = math.ceil(besoin * 1.25)
     if attendu &lt;= memoire &lt;= attendu * 1.2:
         return &quot;&quot;
-    return f&quot;memoire {p[&#x27;memoire&#x27;]} ne suit pas la règle : besoin {p[&#x27;besoin&#x27;]} plus un quart = {attendu}Mi&quot;</code></pre></div><div class="explication">Un modèle de langage calcule mal, et une addition se vérifie : on la refait en code. Le modèle donne le <code>besoin</code> qu'il a lu et la <code>memoire</code> qu'il propose ; <code>ecart_memoire</code> compare avec « besoin plus un quart ». S'il y a un écart, <code>diagnostiquer</code> le renvoie une fois au modèle, qui corrige lui-même.</div></div><div class="morceau"><div class="lignes">lignes 144 à 198</div><div class="bloc"><pre><code>def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
+    return f&quot;memoire {p[&#x27;memoire&#x27;]} ne suit pas la règle : besoin {p[&#x27;besoin&#x27;]} plus un quart = {attendu}Mi&quot;</code></pre></div><div class="explication">Un modèle de langage calcule mal, et une addition se vérifie : on la refait en code. Le modèle donne le <code>besoin</code> qu'il a lu et la <code>memoire</code> qu'il propose ; <code>ecart_memoire</code> compare avec « besoin plus un quart ». S'il y a un écart, <code>diagnostiquer</code> le renvoie une fois au modèle, qui corrige lui-même.</div></div><div class="morceau"><div class="lignes">lignes 144 à 201</div><div class="bloc"><pre><code>def diagnostiquer(alerte: dict, faits: dict, reglages: dict | None = None, trace: dict | None = None,
                   demande=None, runbooks: list[dict] | None = None) -&gt; dict:
     &quot;&quot;&quot;Retourne le diagnostic du modèle (dict). Une nouvelle tentative si la réponse n&#x27;est pas exploitable.
 
@@ -1180,6 +1182,9 @@ def ecart_memoire(d: dict) -&gt; str:
             d.setdefault(&quot;commande_manuelle&quot;, &quot;&quot;)
             if runbooks:
                 d[&quot;runbook&quot;] = rag.citation(d.get(&quot;runbook&quot;), runbooks)
+            if d[&quot;action&quot;] not in ACTIONS:         # null, mot inventé… : la cause est peut-être juste, on redemande seulement l&#x27;action
+                a_corriger = a_corriger or d
+                raise ValueError(f&quot;action {d[&#x27;action&#x27;]!r} inconnue, choisis exactement une valeur parmi {&#x27;, &#x27;.join(ACTIONS)}&quot;)
             ecart = &quot;&quot; if regle_equipe or a_corriger else ecart_memoire(d)
             if not ecart:
                 return d
@@ -2229,7 +2234,7 @@ kubectl -n agent-ia exec deploy/agent-ia -- cat /etc/agent/reglages.json</code><
 <tr><th>Page</th><th>Ce qu'on y voit ou fait</th><th>D'où viennent les données</th></tr>
 <tr><td>Vue d'ensemble</td><td>Chiffres clés ; qualité de l'agent (temps d'analyse, part des propositions approuvées, diagnostics jugés justes) ; <b>frise</b> des incidents sur 1, 6 ou 24 h, colorée par état ; réglages en vigueur</td><td>Agent : <code>/api/incidents</code>, <code>/api/etat</code></td></tr>
 <tr><td>Incidents</td><td>Liste filtrable (dont « À décider ») ; un clic ouvre la <b>fiche</b> ; export du jeu d'évaluation</td><td>Agent : <code>/api/incidents/{empreinte}</code>, <code>/api/evaluation</code></td></tr>
-<tr><td>Démo : pannes</td><td>Casser et réparer les trois applications du TP, et voir leur état</td><td>API Kubernetes, namespace <code>demo</code></td></tr>
+<tr><td>Démo : pannes</td><td>Casser et réparer les applications du TP, et voir leur état. Les pannes du TP2 (Service, PVC, quota, tâche, nœud, certificat) demandent <code>manifests/08-console-pannes.yaml</code></td><td>API Kubernetes, namespaces <code>demo</code> et <code>demo-quota</code></td></tr>
 <tr><td>Règles et silences</td><td>Créer une alerte (modèles prêts à l'emploi), la tester, <b>rejouer sa requête sur la dernière heure</b>, la supprimer ; mettre des alertes en <b>sourdine</b></td><td><code>RegleAlerte</code>, Prometheus, Alertmanager</td></tr>
 <tr><td>Agent et prompt</td><td>Température, consignes, garde-fous ; aperçu du prompt ; synchronisation ; <b>historique des versions</b> avec écart et retour arrière</td><td><code>ConfigurationAgent</code>, ConfigMap <code>agent-ia-historique</code></td></tr>
 <tr><td>Bac à sable et banc</td><td>Deux diagnostics côte à côte et leur <b>écart</b> ; <b>banc de test</b> de deux ou trois variantes sur toutes les pannes</td><td>Moteur LLM, garde-fous de l'agent ; rien sur le cluster</td></tr>
@@ -2307,7 +2312,7 @@ kubectl apply -f manifests/scenarios/02-traitement-lots.yaml</code></pre></div>
 <h3>9.7 Suivre un incident en direct et décider depuis la console</h3>
 <label class="etape"><input type="checkbox"><span>Provoquer une panne depuis la console</span></label>
 <p>Page <b>Démo : pannes</b>, carte « Mémoire insuffisante », <b>Casser</b>. La carte passe « en panne » au bout de quelques secondes. Restez sur la Vue d'ensemble : en 1 à 2 minutes, une notification « Nouvel incident : PodOOMKilled » apparaît et une barre bleue (« en analyse ») puis orange (« en attente de décision ») s'ajoute à la frise.</p>
-<figure class="schema"><a href="assets/console-pannes.png" target="_blank" rel="noopener"><img src="assets/console-pannes.png" alt="Page Démo : pannes, trois cartes (image introuvable en panne, mémoire insuffisante saine, configuration absente non déployée) avec les boutons Casser et Réparer" width="1440" height="900" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Les trois pannes du TP, à un clic.</figcaption></figure>
+<figure class="schema"><a href="assets/console-pannes.png" target="_blank" rel="noopener"><img src="assets/console-pannes.png" alt="Page Démo : pannes, deux groupes de cartes, pannes dans un pod et pannes autour des pods, avec les boutons Casser et Réparer" width="1440" height="1520" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Les pannes du TP1 dans un pod ; dessous, celles du TP2, autour des pods.</figcaption></figure>
 <label class="etape"><input type="checkbox"><span>Lire la fiche de l'incident</span></label>
 <p>Cliquez sur la barre. La fiche s'ouvre avec la <b>chronologie</b> horodatée : alerte reçue, faits collectés, diagnostic (durée et nombre d'appels au modèle), décision des garde-fous, email envoyé. Dépliez ensuite « Faits collectés », « Prompt système », « Message envoyé » et « Réponses brutes du modèle ».</p>
 <figure class="schema"><a href="assets/console-fiche-incident.png" target="_blank" rel="noopener"><img src="assets/console-fiche-incident.png" alt="Fiche d'un incident : état, encadré de décision avec Approuver et Refuser, chronologie horodatée de l'alerte au diagnostic, aux garde-fous et à l'email, puis le diagnostic du modèle" width="1440" height="900" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">La fiche d'un incident : décision, chronologie, puis tout ce que le modèle a reçu et répondu.</figcaption></figure>
@@ -2462,6 +2467,8 @@ kubectl -n agent-ia scale statefulset/pgvector --replicas=1</code></pre></div>
 <tr><td>Approuver ou noter : « CONSOLE_JETON absent » ou « décisions depuis la console désactivées »</td><td>Secret <code>agent-ia-console</code> absent ou créé après les pods : le créer (9.3), puis <code>kubectl -n agent-ia rollout restart deploy/agent-ia deploy/agent-ia-console</code></td></tr>
 <tr><td>« jeton de la console invalide »</td><td>Le Secret a été recréé : redémarrer l'agent ET la console pour qu'ils lisent le même jeton</td></tr>
 <tr><td>Démo : pannes « lecture refusée (403) » ou « Kubernetes : Forbidden »</td><td>Le namespace <code>demo</code> n'existait pas quand <code>05-console.yaml</code> a été appliqué : <code>kubectl apply -f manifests/scenarios/00-namespace-demo.yaml</code> puis réappliquer <code>05-console.yaml</code></td></tr>
+<tr><td>Démo : pannes, seulement quatre cartes</td><td>L'image de la console est ancienne : refaites-la avec un nouveau tag (étape 9.3)</td></tr>
+<tr><td>Démo : pannes, « lecture refusée (403) » sur les cartes du TP2</td><td>Droits en plus à donner : <code>kubectl apply -f manifests/08-console-pannes.yaml</code></td></tr>
 <tr><td>Paramètres : « Forbidden » à l'enregistrement</td><td>Droits sur les Secrets <code>agent-ia-secrets</code> et <code>agent-ia-integrations</code> : réappliquer <code>05-console.yaml</code></td></tr>
 <tr><td>Après un changement de moteur, pastille Modèle rouge « modèle absent »</td><td>Le modèle demandé n'existe pas sur ce moteur (erreur 404 dans la fiche d'incident) : page <b>Paramètres</b>, choisissez-en un dans la liste, enregistrez</td></tr>
 <tr><td>« en direct » reste sur « reconnexion… »</td><td>Un proxy coupe les connexions longues (Server-Sent Events) : la page reste utilisable, elle se recharge simplement à chaque navigation</td></tr>

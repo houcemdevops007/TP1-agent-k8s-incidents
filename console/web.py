@@ -838,29 +838,43 @@ def lire_banc(id_: str) -> dict:
 
 # ---------------------------------------------------------------- pannes de démonstration (namespace demo)
 
+def _regles_connues() -> set[str] | None:
+    """Les alertes que Prometheus connaît ; None s'il ne répond pas (on n'affirme alors rien)."""
+    ok, r = _get(f"{regles.PROMETHEUS_URL}/api/v1/rules?type=alert")
+    if not ok or not isinstance(r, dict):
+        return None
+    return {x.get("name") for g in (r.get("data") or {}).get("groups", []) for x in g.get("rules", [])}
+
+
 @app.get("/api/pannes")
 def lister_pannes() -> dict:
     _charger_k8s()
-    sortie = []
-    for cle in pannes.PANNES:
+    sortie, connues = [], _regles_connues()
+    for cle, p in pannes.TOUTES.items():
+        commun = {"cle": cle, "titre": p["titre"], "alerte": p["alerte"], "explication": p["explication"], "deployment": p["deployment"],
+                  "tp": p.get("tp", "TP1"), "manuel": p.get("manuel", ""), "avant": p.get("avant", ""),
+                  "regle": None if connues is None else p["alerte"] in connues}
         try:
-            sortie.append(pannes.etat(cle))
+            sortie.append({**commun, **pannes.etat(cle)})
         except kubernetes.client.ApiException as e:
-            sortie.append({"cle": cle, "titre": pannes.PANNES[cle]["titre"], "etat": "inconnu",
-                           "detail": f"lecture refusée ({e.status}) : droits sur le namespace {pannes.NAMESPACE} ?"})
+            droits = "manifests/08-console-pannes.yaml appliqué ?" if commun["tp"] == "TP2" else f"droits sur le namespace {pannes.NAMESPACE} ?"
+            sortie.append({**commun, "etat": "inconnu", "detail": f"lecture refusée ({e.status}) : {droits}"})
     return {"namespace": pannes.NAMESPACE, "pannes": sortie}
 
 
 @app.post("/api/pannes/{cle}/{action}")
 def agir_panne(cle: str, action: str, _role: str = Depends(exiger_formateur)) -> dict:
-    if cle not in pannes.PANNES or action not in ("casser", "reparer"):
+    if cle not in pannes.TOUTES or action not in ("casser", "reparer"):
         raise HTTPException(404, "panne ou action inconnue")
+    if pannes.TOUTES[cle].get("manuel"):
+        raise HTTPException(409, "cette panne se provoque à la main : la console n'a pas ces droits")
     _charger_k8s()
     try:
         message = (pannes.casser if action == "casser" else pannes.reparer)(cle)
     except kubernetes.client.ApiException as e:
-        raise HTTPException(e.status if e.status in (403, 404, 409) else 500,
-                            f"Kubernetes : {e.reason} (namespace {pannes.NAMESPACE} créé ? droits de la console ?)")
+        aide = ("manifests/08-console-pannes.yaml et les objets du TP2 sont-ils appliqués ?" if pannes.TOUTES[cle].get("tp") == "TP2"
+                else f"namespace {pannes.NAMESPACE} créé ? droits de la console ?")
+        raise HTTPException(e.status if e.status in (403, 404, 409) else 500, f"Kubernetes : {e.reason} ({aide})")
     return {"message": message}
 
 
